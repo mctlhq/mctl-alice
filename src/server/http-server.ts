@@ -649,12 +649,13 @@ async function checkBearer(
           },
         }) : undefined;
       // Only `quasar` puts the cookie behind every tool. An `iot:control`
-      // grant gets it for alice_play_music alone, which sends nothing but
-      // the fixed music prefix plus a validated query (#213, decision D1).
+      // grant gets it for alice_play_music and alice_set_volume alone, which
+      // send nothing but a fixed prefix plus a validated query or level
+      // (#213 decision D1, #218).
       const quasar = scopes.includes("quasar") ? cookieClient() : undefined;
-      const musicQuasar = quasar ?? (scopes.includes("iot:control") ? cookieClient() : undefined);
+      const narrowQuasar = quasar ?? (scopes.includes("iot:control") ? cookieClient() : undefined);
       return { authenticated: true, mode: "hosted", userId, clientId: record.clientId, scope: record.scope,
-        service: new StationService(client, quasar, telemetryStorage?.forUser(userId), "hosted", musicQuasar) };
+        service: new StationService(client, quasar, telemetryStorage?.forUser(userId), "hosted", narrowQuasar) };
     }
     if (!authRequired && defaultService) {
       if (rawToken === process.env.YANDEX_OAUTH_TOKEN) return { authenticated: true, mode: "local", service: defaultService, scope: "*" };

@@ -3,6 +3,14 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.20.2](https://github.com/mctlhq/mctl-alice/compare/2.20.1...2.20.2) (2026-11-28)
+
+
+### Bug Fixes
+
+* give alice_set_volume the narrow Quasar path under iot:control ([b9b7d14](https://github.com/mctlhq/mctl-alice/commit/b9b7d144acda5a12d351408cb5812637f8692ed3))
+* give alice_set_volume the narrow Quasar path under iot:control ([244ee6f](https://github.com/mctlhq/mctl-alice/commit/244ee6f378e11be82775535ce1d559c4a485c846)), closes [#218](https://github.com/mctlhq/mctl-alice/issues/218)
+
 ## [2.20.1](https://github.com/mctlhq/mctl-alice/compare/2.20.0...2.20.1) (2026-11-27)
 
 

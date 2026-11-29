@@ -502,7 +502,7 @@ describe("hosted access boundary", () => {
 
     // An action outside the fixed five sends nothing.
     calls.length = 0;
-    await expect(auth.service.mediaControl("shuffle" as any, id)).rejects.toThrow(/Nothing was sent/);
+    await expect(auth.service.mediaControl("toString" as any, id)).rejects.toThrow(/Nothing was sent/);
     expect(calls.some(c => c.method !== "GET")).toBe(false);
 
     // Yandex not confirming the trigger is an error, and the IoT API is not tried instead.

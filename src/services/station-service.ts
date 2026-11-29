@@ -738,7 +738,7 @@ export class StationService {
     // retried another way and reported as done.
     const quasar = this.quasarClient?.hasCookie() ? this.quasarClient : this.narrowQuasar;
     if (quasar && quasar.hasCookie()) {
-      if (!command) {
+      if (!Object.hasOwn(commandMap, action)) {
         throw new YandexApiError(`Unknown playback action. Nothing was sent.`);
       }
       const triggered = await quasar.sendCommand(speaker.id, command);

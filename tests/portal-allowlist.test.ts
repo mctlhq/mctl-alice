@@ -45,6 +45,7 @@ const mutatingOnPortal: Record<string, string> = {
   alice_set_light: "controls a light's on/off state, brightness, color temperature or scene",
   alice_control_room:
     "batch turns devices in a room or the whole home on/off by category; the widest blast radius of any tool here",
+  alice_play_music: "starts music on one speaker from a short text query",
 };
 
 type Entry = { name: string; enabled?: boolean; reason?: string };

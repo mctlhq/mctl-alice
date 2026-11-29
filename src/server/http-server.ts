@@ -649,9 +649,9 @@ async function checkBearer(
           },
         }) : undefined;
       // Only `quasar` puts the cookie behind every tool. An `iot:control`
-      // grant gets it for alice_play_music and alice_set_volume alone, which
-      // send nothing but a fixed prefix plus a validated query or level
-      // (#213 decision D1, #218).
+      // grant gets it for alice_play_music, alice_set_volume and
+      // alice_media_control alone, which send nothing but a fixed command
+      // (plus a validated query or level) (#213 decision D1, #218, #221).
       const quasar = scopes.includes("quasar") ? cookieClient() : undefined;
       const narrowQuasar = quasar ?? (scopes.includes("iot:control") ? cookieClient() : undefined);
       return { authenticated: true, mode: "hosted", userId, clientId: record.clientId, scope: record.scope,

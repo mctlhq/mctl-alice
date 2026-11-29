@@ -231,11 +231,11 @@ export class StationService {
   private client: YandexIoTClient | null = null;
   private quasarClient: QuasarClient | null = null;
   /**
-   * The Quasar connection only playMusic and setVolume may use: in hosted
-   * mode an `iot:control` token gets no quasarClient, so every other tool
-   * stays on the IoT API. These two send a fixed command prefix plus a
-   * validated value through it, to speakers the IoT API cannot reach
-   * (mctlhq/mctl-alice#213 decision D1, #218).
+   * The Quasar connection only playMusic, setVolume and mediaControl may
+   * use: in hosted mode an `iot:control` token gets no quasarClient, so
+   * every other tool stays on the IoT API. These three send a fixed command
+   * (plus a validated value for the first two) through it, to speakers the
+   * IoT API cannot reach (mctlhq/mctl-alice#213 decision D1, #218, #221).
    */
   private narrowQuasar: QuasarClient | null = null;
   private cachedUserInfo: YandexUserInfo | null = null;
@@ -729,19 +729,29 @@ export class StationService {
 
     const command = commandMap[action];
 
-    if (this.quasarClient && this.quasarClient.hasCookie()) {
-      try {
-        const response = await this.sendCommand(command, targetSpeaker);
-        return {
-          status: "ok",
-          speaker: { id: speaker.id, name: speaker.name },
-          action,
-          commandSent: command,
-          apiResponse: response,
-        };
-      } catch {
-        // Fall through to official IoT API
+    // A Yandex Station answers a text_action sent through the IoT API with
+    // an error (mctlhq/mctl-alice#221, as #218 found for volume), so the
+    // Quasar session is used whenever one is connected. Under `iot:control`
+    // the narrow connection carries only one of the five fixed commands
+    // above, picked by an action already checked against them, never caller
+    // text. No fallback to the IoT API: a Quasar failure is reported, not
+    // retried another way and reported as done.
+    const quasar = this.quasarClient?.hasCookie() ? this.quasarClient : this.narrowQuasar;
+    if (quasar && quasar.hasCookie()) {
+      if (!Object.hasOwn(commandMap, action)) {
+        throw new YandexApiError(`Unknown playback action. Nothing was sent.`);
       }
+      const triggered = await quasar.sendCommand(speaker.id, command);
+      if (triggered?.status !== "ok") {
+        throw new YandexApiError(`Yandex did not confirm the playback action on "${speaker.name}".`);
+      }
+      return {
+        status: "ok",
+        speaker: { id: speaker.id, name: speaker.name },
+        action,
+        commandSent: command,
+        method: "quasar_scenario" as const,
+      };
     }
 
     const response = await this.getClient().sendDeviceActions([

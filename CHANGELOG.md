@@ -3,6 +3,15 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.20.3](https://github.com/mctlhq/mctl-alice/compare/2.20.2...2.20.3) (2026-11-29)
+
+
+### Bug Fixes
+
+* check playback actions against commandMap own keys ([b383fa4](https://github.com/mctlhq/mctl-alice/commit/b383fa4c95f68e3c835124ec166edeb83097b86c))
+* send alice_media_control through the narrow Quasar path ([19d512a](https://github.com/mctlhq/mctl-alice/commit/19d512a9cf62b47a9f38f1dc1ccc98c1e51b28f3))
+* send alice_media_control through the narrow Quasar path ([b8b2326](https://github.com/mctlhq/mctl-alice/commit/b8b23269bd8f0b9a85f70919683da05b877b0b2e))
+
 ## [2.20.2](https://github.com/mctlhq/mctl-alice/compare/2.20.1...2.20.2) (2026-11-28)
 
 

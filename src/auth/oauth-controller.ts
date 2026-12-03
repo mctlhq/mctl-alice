@@ -1,5 +1,7 @@
 import { readBodyCapped } from "../server/request-body.js";
 import { validScope } from "../tools/handlers.js";
+import { logEvent } from "../log.js";
+import { RedirectAllowlist, refusedHost } from "./redirect-allowlist.js";
 import crypto from "node:crypto";
 import dns from "node:dns";
 import https from "node:https";
@@ -29,6 +31,8 @@ export interface OAuthControllerOptions {
   yandexClientSecret?: string;
   storage: IStorage;
   yandexCallbackUri?: string;
+  /** Limits which client hosts and redirect URIs are accepted; undefined = no limit. */
+  redirectAllowlist?: RedirectAllowlist;
 }
 
 export type AuthorizeResult =
@@ -233,6 +237,7 @@ export class OAuthController {
   private storage: IStorage;
   private yandexCallbackUri: string;
   private fetchMetadata: (url: string) => Promise<MetadataResponse>;
+  private redirectAllowlist?: RedirectAllowlist;
 
   constructor(options: OAuthControllerOptions) {
     this.authRequired = options.authRequired ?? false;
@@ -241,6 +246,7 @@ export class OAuthController {
     this.yandexClientSecret = options.yandexClientSecret;
     this.storage = options.storage;
     this.fetchMetadata = options.fetchMetadataDocument ?? fetchMetadataDocument;
+    this.redirectAllowlist = options.redirectAllowlist;
     this.yandexCallbackUri =
       options.yandexCallbackUri ||
       process.env.YANDEX_CALLBACK_URL ||
@@ -307,6 +313,11 @@ export class OAuthController {
 
     const clientSecret = crypto.randomUUID().replace(/-/g, "");
     const redirectUris = validateRedirectUris(body.redirect_uris);
+    const refused = this.redirectAllowlist && redirectUris.find((uri) => !this.redirectAllowlist!.allowsRedirect(uri));
+    if (refused !== undefined) {
+      logEvent("warn", "oauth client refused", { stage: "register", reason: "redirect_not_allowed", host: refusedHost(refused) });
+      throw new OAuthError("invalid_redirect_uri", "redirect_uri is not on this server's allowlist");
+    }
     const clientName = sanitizeClientName(body.client_name, "MCP Client");
 
     await this.storage.saveClient({
@@ -342,6 +353,19 @@ export class OAuthController {
    */
   async isAllowedRedirectUri(redirectUri: string, clientId?: string): Promise<boolean> {
     if (!redirectUri) return false;
+
+    // Applies to stored clients too, so narrowing the list takes effect on the
+    // next authorization without deleting registrations.
+    if (this.redirectAllowlist) {
+      if (!this.redirectAllowlist.allowsRedirect(redirectUri)) {
+        logEvent("warn", "oauth client refused", { stage: "authorize", reason: "redirect_not_allowed", host: refusedHost(redirectUri) });
+        return false;
+      }
+      if (clientId?.startsWith("https://") && !this.redirectAllowlist.allowsMetadataDocument(clientId)) {
+        logEvent("warn", "oauth client refused", { stage: "authorize", reason: "client_host_not_allowed", host: refusedHost(clientId) });
+        return false;
+      }
+    }
 
     // Hosted mode: only URIs registered for this exact client (DCR or client metadata document).
     if (this.authRequired) {
@@ -397,6 +421,8 @@ export class OAuthController {
    */
   async resolveClientMetadata(clientId: string): Promise<boolean> {
     if (!clientId.startsWith("https://")) return false;
+    // Refused before any outbound request to a host the operator did not list.
+    if (this.redirectAllowlist && !this.redirectAllowlist.allowsMetadataDocument(clientId)) return false;
 
     // Check if already in storage
     const existing = await this.storage.getClient(clientId);

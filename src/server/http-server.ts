@@ -7,6 +7,7 @@ import { FORM_BODY_LIMIT, MCP_BODY_LIMIT, PayloadTooLargeError, parseRequestBody
 import { RateLimiter, clientAddress, rateLimitBucket, resolveRateLimits, trustProxyHopsFromEnv, clientIpHeaderFromEnv, type RateLimitBucket } from "./rate-limit.js";
 import { UpstreamCancelledError, UpstreamError, UpstreamTimeoutError, userRef } from "../client/upstream.js";
 import { authFailures, rateLimited, recordHttpRequest, registerSseStreamsSource, routeTemplate } from "../metrics.js";
+import { parseRedirectAllowlist } from "../auth/redirect-allowlist.js";
 import { QUIET_ROUTES, logEvent, requestId, toolLabel, uaFamily } from "../log.js";
 
 export { isLocalOrigin };
@@ -856,6 +857,7 @@ export function createHttpServer(
     storage: oauthStorage,
     yandexCallbackUri,
     authRequired,
+    redirectAllowlist: parseRedirectAllowlist(process.env.OAUTH_ALLOWED_REDIRECT_HOSTS),
   });
 
   let quasarClient = authRequired ? undefined : new QuasarClient();

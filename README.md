@@ -38,6 +38,8 @@ Set `PUBLIC_BASE_URL` to the exact origin browsers use to reach the server. With
 
 ### Request limits
 
+With `AUTH_REQUIRED=true` any client may register by default. Set `OAUTH_ALLOWED_REDIRECT_HOSTS` to a comma-separated list to limit this. An entry is a host (`claude.ai`: any https redirect on it, and client metadata documents served from it), a host with a path prefix (`example.com/r/custom-`: redirects only), or a full redirect URI matched exactly (`cursor://anysphere.cursor-mcp/oauth/callback`). Loopback `http` redirects are always accepted. The list is also applied at authorization, so an already registered client outside it can no longer start a new authorization; issued tokens keep refreshing. A malformed entry stops startup.
+
 Bodies are capped at 64 KiB (forms) and 1 MiB (MCP/REST JSON, `MAX_MCP_BODY_BYTES`), and OAuth, sign-in and MCP routes are rate limited per client (`RATE_LIMIT_REGISTER|TOKEN|AUTHORIZE|LOGIN|QR|QRSTATUS|ACCOUNT|MCP`, requests per minute). Behind a reverse proxy set `CLIENT_IP_HEADER` to a header the proxy overwrites with the client address (`cf-connecting-ip` behind Cloudflare), or `TRUST_PROXY_HOPS` to the number of trusted proxies so the address is taken from `X-Forwarded-For`; set either only behind a proxy you control, since otherwise clients can spoof their rate-limit key. See `SECURITY.md` for the defaults.
 
 ### Telemetry retention

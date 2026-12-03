@@ -3,6 +3,14 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.21.0](https://github.com/mctlhq/mctl-alice/compare/2.20.3...2.21.0) (2026-12-03)
+
+
+### Features
+
+* **auth:** optional allowlist for OAuth client hosts ([53079dd](https://github.com/mctlhq/mctl-alice/commit/53079ddd1a85f9d6d05b3413aeb3d81ac139ab9a))
+* **auth:** optional allowlist for OAuth client hosts ([31c35ea](https://github.com/mctlhq/mctl-alice/commit/31c35eaeddfeca90deeae9bab2653f39df2f0c93))
+
 ## [2.20.3](https://github.com/mctlhq/mctl-alice/compare/2.20.2...2.20.3) (2026-11-29)
 
 

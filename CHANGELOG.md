@@ -3,6 +3,14 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.22.0](https://github.com/mctlhq/mctl-alice/compare/2.21.0...2.22.0) (2026-12-04)
+
+
+### Features
+
+* watchdog that keeps a configured smart socket on ([2816463](https://github.com/mctlhq/mctl-alice/commit/28164635bfca861d6b4323cebb4f5a60358bc575))
+* watchdog that keeps a configured smart socket on ([c687c39](https://github.com/mctlhq/mctl-alice/commit/c687c39abaf6d487ddc7bb37855c7506d02d8f51))
+
 ## [2.21.0](https://github.com/mctlhq/mctl-alice/compare/2.20.3...2.21.0) (2026-12-03)
 
 

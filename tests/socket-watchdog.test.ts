@@ -3,6 +3,7 @@ import { SocketWatchdog, readSocket, watchdogConfigFromEnv, type WatchdogConfig 
 import { renderMetrics, watchdogChecks, watchdogTurnOns } from "../src/metrics.js";
 import { OAuthStorage } from "../src/storage/oauth-storage.js";
 import { createHttpServer } from "../src/server/http-server.js";
+import { YandexIoTClient } from "../src/client/yandex-api.js";
 
 const DEVICE = "device-secret-id";
 const USER = "user-secret-id";
@@ -133,6 +134,27 @@ describe("socket watchdog", () => {
     await watchdog.check();
     expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).toContain("account_not_found");
     expect(renderMetrics()).toContain("mctl_alice_watchdog_last_success_timestamp_seconds 0");
+  });
+
+  it("finds the account by the ID its owner sees, not by the storage key", async () => {
+    const storage = new OAuthStorage(":memory:");
+    storage.saveUser({ id: "usr_internal", yandexUid: USER, createdAt: 1, updatedAt: 1 });
+    storage.saveUserCredentials("usr_internal", { yandexAccessToken: "token" });
+    const getDevice = vi.spyOn(YandexIoTClient.prototype, "getDevice").mockResolvedValue(socket());
+    const ok = count(watchdogChecks, "ok");
+    const watchdog = new SocketWatchdog(config, storage, { initialDelayMs: 3_600_000 });
+    running.push(watchdog);
+    watchdog.start();
+    await watchdog.check();
+    expect(getDevice).toHaveBeenCalledWith(DEVICE);
+    expect(count(watchdogChecks, "ok")).toBe((ok ?? 0) + 1);
+  });
+
+  it("counts an answer without an action result as a failed turn-on", async () => {
+    const { watchdog } = tracked(async () => socket({}, false), async () => ({ status: "ok", request_id: "r", devices: [
+      { id: DEVICE, capabilities: [{ type: "devices.capabilities.on_off" }] }] }));
+    await watchdog.check();
+    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).toContain("action_not_done");
   });
 
   it("publishes nothing once stopped", () => {

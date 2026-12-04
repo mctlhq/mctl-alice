@@ -3,6 +3,14 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.22.1](https://github.com/mctlhq/mctl-alice/compare/2.22.0...2.22.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **watchdog:** look the account up by its Yandex account ID ([44b0318](https://github.com/mctlhq/mctl-alice/commit/44b0318b44d15821335c0ac30c3119d5c6088423))
+* **watchdog:** look the account up by its Yandex account ID ([d0c2ee4](https://github.com/mctlhq/mctl-alice/commit/d0c2ee4c5ffdd03398d511e1d03430b71a485a47)), closes [#230](https://github.com/mctlhq/mctl-alice/issues/230)
+
 ## [2.22.0](https://github.com/mctlhq/mctl-alice/compare/2.21.0...2.22.0) (2026-12-04)
 
 

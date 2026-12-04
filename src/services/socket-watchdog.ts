@@ -99,7 +99,7 @@ export class SocketWatchdog {
 
   constructor(
     private readonly config: WatchdogConfig,
-    private readonly storage: Pick<IStorage, "getUser" | "getUserCredentials" | "saveUserCredentials">,
+    private readonly storage: Pick<IStorage, "getUser" | "getUserByYandexUid" | "getUserCredentials" | "saveUserCredentials">,
     private readonly options: SocketWatchdogOptions = {},
   ) {}
 
@@ -136,8 +136,11 @@ export class SocketWatchdog {
 
   private async client(): Promise<WatchdogClient> {
     if (this.options.clientFactory) return this.options.clientFactory();
-    const { userId } = this.config;
-    if (!await this.storage.getUser(userId)) throw new ReadingError("account_not_found");
+    // The configured ID is the one an account owner can see (account page,
+    // alice_get_my_identity): the Yandex account ID, not the storage key.
+    const account = await this.storage.getUserByYandexUid(this.config.userId);
+    if (!account) throw new ReadingError("account_not_found");
+    const userId = account.id;
     const creds = await this.storage.getUserCredentials(userId);
     if (!creds?.yandexAccessToken) throw new ReadingError("account_not_connected");
     return hostedIoTClient(this.storage, userId, creds);
@@ -192,7 +195,7 @@ export class SocketWatchdog {
       { id: this.config.deviceId, actions: [{ type: ON_OFF, state: { instance: "on", value: true } }] },
     ]);
     const device = response.devices?.find((d) => d.id === this.config.deviceId);
-    const result = device?.capabilities?.find((c) => c.type === ON_OFF)?.state.action_result ?? device?.action_result;
+    const result = device?.capabilities?.find((c) => c.type === ON_OFF)?.state?.action_result ?? device?.action_result;
     if (response.status !== "ok" || result?.status !== "DONE") {
       throw new ReadingError(/^[A-Z_]{2,40}$/.test(result?.error_code ?? "") ? result!.error_code! : "action_not_done");
     }

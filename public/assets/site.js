@@ -106,14 +106,16 @@
   // ── Multi-language (i18n) ────────────────────────────────────────────────
   var translations = {
     ru: {
-      meta_title: "mctl-alice — Управление Яндекс Станцией и умным домом через AI (MCP)",
-      meta_desc: "Model Context Protocol (MCP) сервер для Яндекс Станций и умного дома. Управляйте колонками Алиса, отправляйте голосовые команды, воспроизводите произвольный текст TTS через Claude, ChatGPT и другие MCP-клиенты.",
+      meta_title: "Алиса MCP — Управление Яндекс Станцией и умным домом | mctl-alice",
+      meta_desc: "Готовый MCP-сервер для колонок Яндекс Станция с Алисой. Голосовые команды текстом, музыка, сценарии умного дома, громкость и TTS через Claude и Cursor.",
       nav_login: "Вход (OAuth)",
       nav_cookie: "Quasar Cookie",
       nav_github: "GitHub",
       hero_eyebrow: "Model Context Protocol",
       hero_title: "Голосовое управление Яндекс Станцией<br>и умным домом для AI-ассистентов",
       hero_lead: "mctl-alice соединяет ваших AI-ассистентов (Claude, ChatGPT и другие MCP-клиенты) с умными колонками Яндекс Станция и устройствами умного дома. Произносите произвольные фразы (TTS), симулируйте голосовые команды текстом, управляйте громкостью, музыкой и сценариями.",
+      meta_og_image_alt: "mctl-alice: AI-ассистенты для колонок Алиса и Умного дома Яндекса",
+      jsonld_description: "Алиса MCP: Model Context Protocol сервер для колонок Яндекс Станция и умного дома",
       hero_copy_idle: "Скопировать MCP URL",
       hero_copy_done: "Скопировано!",
       hero_login_btn: "Войти через Яндекс",
@@ -187,6 +189,10 @@
       faq_a3: "API Умного дома Яндекса — официальный и документированный: он показывает устройства, их состояние и сценарии и управляет ими. Quasar — неофициальный внутренний API, которым пользуется веб-интерфейс Яндекса. Для него нужна ваша веб-сессия Яндекса, и через него работают синтез речи (TTS) и текстовые команды. Яндекс не поддерживает Quasar для сторонних сервисов, а сессия даёт доступ шире, чем OAuth, поэтому подключайте его только если вам нужны эти функции.",
       faq_q4: "Можно ли управлять устройствами умного дома других брендов?",
       faq_a4: "Да! Любое устройство (лампочки, розетки, реле, роботы-пылесосы, кондиционеры), привязанное к вашему умному дому в приложении «Дом с Алисой», доступно для симуляции команд и запуска через сценарии.",
+      faq_q5: "Как подключить Алису к ChatGPT?",
+      faq_a5: "В ChatGPT откройте пользовательские подключения (Plugins / Custom MCP) и укажите адрес сервера: <code>https://alice.mctl.ai/mcp</code>. Авторизуйтесь через Яндекс ID и подтвердите доступ к устройствам. После этого ChatGPT сможет отвечать на вопросы о состоянии умного дома и управлять им. Пошаговые действия описаны в <a href=\"/setup\">инструкции по подключению</a>.",
+      faq_q6: "Как подключить Яндекс Станцию к ChatGPT и воспроизводить речь?",
+      faq_a6: "Для управления колонками и синтеза речи подключите режим Quasar в <a href=\"/account\">личном кабинете</a>. Это позволит ChatGPT передавать фразы для озвучивания на колонку через инструмент <code>alice_say_phrase</code> (TTS) или запускать команды через <code>alice_send_command</code>.",
       footer_part: "mctl-alice — часть платформы <a href=\"https://mctl.ai\" target=\"_blank\" rel=\"noopener\">mctl</a>. Независимый проект, не связан с ООО «Яндекс» и не одобрен им; «Яндекс», «Алиса» и «Яндекс Станция» — товарные знаки их владельцев.",
       nav_home: "Главная",
       cookie_page_title: "mctl-alice — Настройка Quasar Cookie",
@@ -244,6 +250,9 @@
       oauth_retention_revoke: "Отозвать доступ приложения или удалить аккаунт можно в любой момент в личном кабинете; резервные копии хранятся около 14 дней.",
       oauth_btn_approve: "Разрешить доступ",
       oauth_btn_deny: "Отклонить",
+      oauth_continue_title: "Возврат в приложение",
+      oauth_continue_lead: "Сейчас вы вернётесь в приложение. Если этого не произошло, нажмите кнопку.",
+      oauth_continue_link: "Продолжить",
 
       // Navigation & Footer
       nav_account: "Аккаунт",
@@ -338,21 +347,25 @@
       nav_setup: "Подключение",
       footer_setup: "Подключение",
       hero_connect_btn: "Подключить ассистента",
-      setup_more_link: "Другие клиенты, пошаговый сценарий и как отозвать доступ →",
-      setup_page_title: "Алиса MCP — подключение Яндекс Станции к Claude, ChatGPT и Cursor",
-      setup_page_description: "Пошаговое руководство по подключению Яндекс Станции и умного дома с Алисой к Claude, ChatGPT и Cursor через протокол MCP с авторизацией OAuth 2.1.",
+      setup_more_link: "Как подключить Алису к ChatGPT или Claude: пошаговая инструкция →",
+      setup_page_title: "Как подключить Алису к ChatGPT и Claude через MCP | mctl-alice",
+      setup_page_description: "Пошагово: добавьте MCP-адрес в ChatGPT или Claude, войдите через Яндекс ID, выберите разрешения и проверьте список устройств «Дома с Алисой».",
       about_page_description: "О сервисе mctl-alice: независимый открытый MCP-сервер для интеграции голосового ассистента Алиса и умного дома Яндекса с искусственным интеллектом.",
       security_page_description: "Политика безопасности и архитектура авторизации mctl-alice: OAuth 2.1, PKCE, шифрование токенов в покое и модель изолированных разрешений.",
-      setup_page_h1: "Подключите Алису и Яндекс Станцию к Claude или ChatGPT",
-      setup_page_lead: "mctl-alice подключает Яндекс Станцию и устройства из приложения «Дом с Алисой» к AI-ассистенту через MCP. Добавьте адрес сервера, войдите через Яндекс ID и выберите разрешения. После подключения ассистент сможет показывать устройства и выполнять разрешённые действия.",
+      setup_page_h1: "Как подключить Алису и Яндекс Станцию к ChatGPT или Claude",
+      setup_page_lead: "mctl-alice — независимый MCP-сервер: он подключает Яндекс Станцию и устройства из «Дома с Алисой» к ChatGPT или Claude. Добавьте адрес сервера, войдите через Яндекс ID и выберите разрешения. После подключения ассистент сможет показывать устройства и выполнять разрешённые действия.",
       setup_prerequisites_title: "Что понадобится",
       setup_prerequisites_desc: "Нужны Яндекс Станция или устройства, уже добавленные в «Дом с Алисой», и доступ к тому же аккаунту Яндекса. Используйте Claude или ChatGPT с возможностью добавления удалённого MCP-сервера. Для просмотра устройств достаточно разрешения iot:view. Quasar не нужен для этой первой проверки.",
       setup_check_title: "Первая проверка без управления устройствами",
       setup_check_desc: "После авторизации попросите ассистента: «Покажи мои устройства умного дома». Он должен вызвать alice_list_devices и показать устройства из вашего аккаунта Яндекса. Если список пуст, проверьте, что вошли в тот же аккаунт, где настроен «Дом с Алисой», и выдали iot:view. Для управления устройствами отдельно разрешите iot:control; речь и текстовые команды на колонках требуют необязательного подключения Quasar.",
       setup_tested_title: "Проверенные клиенты",
-      setup_tested_list: "<li><strong>Claude</strong> (claude.ai и Claude Desktop): <em>Customize → Connectors → «+» → Add custom connector</em>, вставьте MCP URL и нажмите <em>Add</em>, затем <em>Connect</em>.</li><li><strong>ChatGPT</strong>: <em>Plugins → «+» → custom MCP server</em>, вставьте MCP URL и пройдите авторизацию Яндекса.</li><li><strong>Cursor IDE</strong>: добавьте сервер в <code>.cursor/mcp.json</code> (см. конфигурацию ниже).</li><li><strong>Claude Code</strong>: подключите через команду <code>claude mcp add</code> в терминале (см. конфигурацию ниже).</li>",
+      setup_tested_list: "<li><strong>ChatGPT</strong>: откройте <em>Plugins</em> (chatgpt.com/plugins), нажмите <em>«+»</em>, выберите добавление custom MCP-сервера и вставьте MCP URL. ChatGPT сам откроет вход через Яндекс ID.</li><li><strong>Claude</strong> (claude.ai и Claude Desktop): <em>Customize → Connectors → «+» → Add custom connector</em>, вставьте MCP URL и нажмите <em>Add</em>, затем <em>Connect</em>.</li>",
+      setup_voice_faq_title: "Частый вопрос: заменяет ли это Алису на ChatGPT?",
+      setup_voice_faq_desc: "Нет, сервис не меняет прошивку колонки. Яндекс Станция продолжает штатно работать с Алисой. При этом ваш внешний ИИ-ассистент (ChatGPT, Claude) получает возможность видеть устройства умного дома и управлять ими, а при подключённом Quasar — передавать на колонку фразы для озвучивания (TTS) и текстовые команды.",
+      setup_chatgpt_faq_title: "Подключение ChatGPT к Яндекс Станции и колонкам с Алисой",
+      setup_chatgpt_faq_desc: "Чтобы ChatGPT мог управлять устройствами и воспроизводить речь на колонках Яндекс Станция, добавьте сервер <code class=\"mcp-url-slot\">" + mcpUrl + "</code> в ChatGPT. Для просмотра и управления умным домом достаточно войти через Яндекс ID. Если требуется озвучивать ответы через колонку (TTS) или отдавать ей голосовые команды, подключите Quasar в <a href=\"/account\">личном кабинете</a>.",
       setup_other_title: "Конфигурации для других MCP-клиентов",
-      setup_other_desc: "Подойдёт любой клиент, который подключает удалённые MCP-серверы с авторизацией OAuth 2.1 (Claude Code, Cursor, Windsurf, Zed). Скопируйте нужный формат:",
+      setup_other_desc: "Другие клиенты, которые подключают удалённые MCP-серверы с авторизацией OAuth 2.1 (Claude Code, Cursor, Windsurf, Zed), должны подойти, но мы их не проверяли. Скопируйте нужный формат:",
       setup_walk_title: "Как это проходит",
       setup_walk_list: "<li>Вы добавляете MCP URL, и ассистент открывает окно входа.</li><li>Вы входите через Яндекс ID и разрешаете mctl-alice доступ к Умному дому.</li><li>На странице согласия вы видите, какой ассистент просит доступ, и можете снять лишние разрешения: <code>iot:view</code> (смотреть устройства), <code>iot:control</code> (управлять ими), <code>quasar</code> (речь и текстовые команды на колонках).</li><li>Вы возвращаетесь в ассистента и пишете, например: «Какие у меня колонки?» или «Выключи весь свет на кухне».</li><li>По желанию подключаете Quasar в <a href=\"/account\">личном кабинете</a>, чтобы колонки могли произносить фразы и выполнять текстовые команды. Без него остальные функции работают.</li>",
       setup_data_title: "Ваши данные и как отозвать доступ",
@@ -363,14 +376,16 @@
       notfound_desc: "Такой страницы нет. Возможно, ссылка устарела или в адресе опечатка."
     },
     en: {
-      meta_title: "mctl-alice — Yandex Station & Smart Home Control via AI (MCP)",
-      meta_desc: "Model Context Protocol (MCP) server for Yandex Station smart speakers and smart home devices. Control Alice speakers, issue voice commands, synthesize text-to-speech (TTS) via Claude, ChatGPT and other MCP clients.",
+      meta_title: "Alice MCP — Yandex Station & Smart Home Control | mctl-alice",
+      meta_desc: "Hosted Model Context Protocol (MCP) server for Yandex Station and Alice smart home. Voice commands via text, music, volume, and TTS via Claude and Cursor.",
       nav_login: "Sign In (OAuth)",
       nav_cookie: "Quasar Cookie",
       nav_github: "GitHub",
       hero_eyebrow: "Model Context Protocol",
       hero_title: "Voice Control for Yandex Station<br>& Smart Home for AI Assistants",
       hero_lead: "mctl-alice connects your AI assistants (Claude, ChatGPT and other MCP clients) to Yandex Station smart speakers and smart home devices. Speak arbitrary text (TTS), simulate voice commands via text, adjust volume, control music playback, and run routines.",
+      meta_og_image_alt: "mctl-alice: AI assistants for Alice speakers and Yandex Smart Home",
+      jsonld_description: "Alice MCP: a Model Context Protocol server for Yandex Station speakers and smart home",
       hero_copy_idle: "Copy MCP URL",
       hero_copy_done: "Copied!",
       hero_login_btn: "Log in with Yandex",
@@ -444,6 +459,10 @@
       faq_a3: "The Yandex Smart Home API is official and documented: it lists and controls devices, their state and scenarios. Quasar is an unofficial internal API used by the Yandex web interface. It needs your Yandex web session, and it is what powers text-to-speech (TTS) and text commands. Yandex does not support Quasar for third-party services, and the session grants broader access than OAuth, so connect it only if you need these features.",
       faq_q4: "Can I control smart home devices from other brands?",
       faq_a4: "Yes! Any device (lights, plugs, relays, robot vacuums, ACs) connected to your smart home in the 'Home with Alice' app can be controlled via command simulation and routines.",
+      faq_q5: "How do I connect Alice to ChatGPT?",
+      faq_a5: "In ChatGPT, open custom integrations (Plugins / Custom MCP) and enter the server address: <code>https://alice.mctl.ai/mcp</code>. Sign in with Yandex ID and grant access to your devices. Afterwards, ChatGPT can answer questions about your smart home and control it. Step-by-step instructions are in the <a href=\"/setup\">setup guide</a>.",
+      faq_q6: "How do I connect a Yandex Station to ChatGPT to play spoken responses?",
+      faq_a6: "To control speakers and play speech, connect the Quasar mode in your <a href=\"/account\">account area</a>. This allows ChatGPT to speak phrases through any Yandex Station via <code>alice_say_phrase</code> (TTS) or run voice commands via <code>alice_send_command</code>.",
       footer_part: "mctl-alice is part of the <a href=\"https://mctl.ai\" target=\"_blank\" rel=\"noopener\">mctl</a> platform. An independent project, not affiliated with or endorsed by Yandex; Yandex, Alice and Yandex Station are trademarks of their respective owners.",
       nav_home: "Home",
       cookie_page_title: "mctl-alice — Quasar Cookie Setup",
@@ -501,6 +520,9 @@
       oauth_retention_revoke: "You can revoke the app's access or delete your account at any time on your account page; backups are kept for about 14 days.",
       oauth_btn_approve: "Authorize Access",
       oauth_btn_deny: "Cancel",
+      oauth_continue_title: "Returning to the application",
+      oauth_continue_lead: "You are being sent back to the application. If nothing happens, use the button.",
+      oauth_continue_link: "Continue",
 
       // Navigation & Footer
       nav_account: "Account",
@@ -595,21 +617,25 @@
       nav_setup: "Connect",
       footer_setup: "Connect",
       hero_connect_btn: "Connect your assistant",
-      setup_more_link: "Other clients, a walkthrough and how to revoke access →",
-      setup_page_title: "Alice MCP — connect Yandex Station to Claude, ChatGPT, and Cursor",
-      setup_page_description: "Step-by-step guide to connect Yandex Station and Alice Smart Home to Claude, ChatGPT, and Cursor via Model Context Protocol (MCP) with OAuth 2.1.",
+      setup_more_link: "How to connect Alice to ChatGPT or Claude: step-by-step guide →",
+      setup_page_title: "How to connect Yandex Alice to ChatGPT and Claude via MCP | mctl-alice",
+      setup_page_description: "Step by step: add the MCP URL in ChatGPT or Claude, sign in with Yandex ID, choose permissions and check the list of your Yandex Smart Home devices.",
       about_page_description: "About mctl-alice: independent open-source MCP server connecting Yandex Alice smart home to LLMs and AI assistants.",
       security_page_description: "Security architecture and authorization policy of mctl-alice: OAuth 2.1, PKCE, token encryption at rest, and granular permission boundaries.",
-      setup_page_h1: "Connect Alice and Yandex Station to Claude or ChatGPT",
-      setup_page_lead: "mctl-alice connects Yandex Station and devices in the Yandex Smart Home app to an AI assistant through MCP. Add the server URL, sign in with Yandex ID and choose permissions. Once connected, the assistant can list devices and perform the actions you allow.",
+      setup_page_h1: "How to connect Alice and Yandex Station to ChatGPT or Claude",
+      setup_page_lead: "mctl-alice is an independent MCP server: it connects Yandex Station and devices in Yandex Smart Home to ChatGPT or Claude. Add the server URL, sign in with Yandex ID and choose permissions. Once connected, the assistant can list devices and perform the actions you allow.",
       setup_prerequisites_title: "Before you connect",
       setup_prerequisites_desc: "You need a Yandex Station or devices already added to Yandex Smart Home, and access to the same Yandex account. Use Claude or ChatGPT with the ability to add a remote MCP server. The iot:view permission is enough to list devices. Quasar is not needed for this first check.",
       setup_check_title: "First check without controlling devices",
       setup_check_desc: "After signing in, ask the assistant: “Show my smart home devices.” It should call alice_list_devices and show the devices in your Yandex account. If the list is empty, check that you signed in to the account used by Yandex Smart Home and granted iot:view. Device control separately requires iot:control; speech and text commands on speakers require the optional Quasar connection.",
       setup_tested_title: "Tested clients",
-      setup_tested_list: "<li><strong>Claude</strong> (claude.ai and Claude Desktop): <em>Customize → Connectors → “+” → Add custom connector</em>, paste the MCP URL, click <em>Add</em>, then <em>Connect</em>.</li><li><strong>ChatGPT</strong>: <em>Plugins → “+” → custom MCP server</em>, paste the MCP URL and complete the Yandex authorization.</li><li><strong>Cursor IDE</strong>: add server to <code>.cursor/mcp.json</code> (see configuration below).</li><li><strong>Claude Code</strong>: connect using the <code>claude mcp add</code> command in your terminal (see configuration below).</li>",
+      setup_tested_list: "<li><strong>ChatGPT</strong>: open <em>Plugins</em> (chatgpt.com/plugins), click <em>“+”</em>, choose to add a custom MCP server and paste the MCP URL. ChatGPT opens the Yandex ID sign-in for you.</li><li><strong>Claude</strong> (claude.ai and Claude Desktop): <em>Customize → Connectors → “+” → Add custom connector</em>, paste the MCP URL, click <em>Add</em>, then <em>Connect</em>.</li>",
+      setup_voice_faq_title: "Common question: does this replace Alice with ChatGPT?",
+      setup_voice_faq_desc: "No, this service does not modify the speaker's firmware. The Yandex Station keeps working normally with Alice. Meanwhile, your external AI assistant (ChatGPT, Claude) can see your smart home devices and control them, and with Quasar connected it can send phrases for the speaker to say (TTS) and text commands.",
+      setup_chatgpt_faq_title: "Connecting ChatGPT to Yandex Station and Alice speakers",
+      setup_chatgpt_faq_desc: "To connect ChatGPT to your Yandex Station, add the MCP URL (<code class=\"mcp-url-slot\">" + mcpUrl + "</code>) in ChatGPT, sign in with your Yandex ID, and choose your permissions. For device control and scenarios, standard access is sufficient. If you want ChatGPT to play voice responses on your Yandex Station, connect Quasar in the account area to enable speech synthesis (TTS) and text commands.",
       setup_other_title: "Configurations for other MCP clients",
-      setup_other_desc: "Any client that connects to remote MCP servers with OAuth 2.1 authorization (Claude Code, Cursor, Windsurf, Zed) will work. Copy the configuration format below:",
+      setup_other_desc: "Other clients that connect to remote MCP servers with OAuth 2.1 authorization (Claude Code, Cursor, Windsurf, Zed) should work, but we have not tested them. Copy the configuration format below:",
       setup_walk_title: "What happens",
       setup_walk_list: "<li>You add the MCP URL and the assistant opens a sign-in window.</li><li>You sign in with Yandex ID and allow mctl-alice to access your Smart Home.</li><li>The consent page shows which assistant is asking, and you can untick permissions you do not want: <code>iot:view</code> (see devices), <code>iot:control</code> (control them), <code>quasar</code> (speech and text commands on speakers).</li><li>You go back to the assistant and write, for example: “Which speakers do I have?” or “Turn off all the lights in the kitchen”.</li><li>Optionally, connect Quasar on the <a href=\"/account\">account page</a> so speakers can say phrases and run text commands. Everything else works without it.</li>",
       setup_data_title: "Your data and how to revoke access",
@@ -647,6 +673,9 @@
     if (pageTitleKey && dict[pageTitleKey]) {
       document.title = dict[pageTitleKey];
     }
+    var ogTitle = document.querySelector('meta[property="og:title"]');
+    var targetTitle = (pageTitleKey && dict[pageTitleKey]) || dict.meta_title;
+    if (ogTitle && targetTitle) ogTitle.setAttribute("content", targetTitle);
 
     // Update copy button dataset
     if (copy) {
@@ -746,7 +775,20 @@
     });
   }
 
-  applyLanguage(initialLang);
+  if (root.hasAttribute("data-lang-static")) {
+    // The page is already rendered in its language at its own URL, and the
+    // switcher is a pair of real links. The text is not touched here; a click
+    // only records the choice so the account and sign-in pages, which have no
+    // per-language URL, open in the same language.
+    Array.prototype.forEach.call(document.querySelectorAll(".lang-switcher a[hreflang]"), function (link) {
+      link.addEventListener("click", function () {
+        try { localStorage.setItem("alice-lang", link.getAttribute("hreflang")); } catch (e) {}
+      });
+    });
+    updateUrls();
+  } else {
+    applyLanguage(initialLang);
+  }
 
   // ── Live usage numbers (home page only) ─────────────────────────────────
   // The strip stays hidden until the first successful answer, so a failed or

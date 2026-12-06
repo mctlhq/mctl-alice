@@ -6,7 +6,9 @@ import { isLocalOrigin } from "./origin.js";
 import { FORM_BODY_LIMIT, MCP_BODY_LIMIT, PayloadTooLargeError, parseRequestBody, readRequestBody, sendPayloadTooLarge } from "./request-body.js";
 import { RateLimiter, clientAddress, rateLimitBucket, resolveRateLimits, trustProxyHopsFromEnv, clientIpHeaderFromEnv, type RateLimitBucket } from "./rate-limit.js";
 import { UpstreamCancelledError, UpstreamError, UpstreamTimeoutError, userRef } from "../client/upstream.js";
-import { authFailures, rateLimited, recordHttpRequest, registerSseStreamsSource } from "../metrics.js";
+import { authFailures, rateLimited, recordHttpRequest, registerSseStreamsSource, routeTemplate } from "../metrics.js";
+import { parseRedirectAllowlist } from "../auth/redirect-allowlist.js";
+import { QUIET_ROUTES, logEvent, requestId, toolLabel, uaFamily } from "../log.js";
 
 export { isLocalOrigin };
 import http from "node:http";
@@ -21,10 +23,12 @@ import {
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { ALICE_TOOLS } from "../tools/definitions.js";
-import { handleToolCall, checkScope, validScope, TOOL_SCOPES } from "../tools/handlers.js";
+import { handleToolCall, checkScope, validScope, TOOL_SCOPES, type ToolCallContext } from "../tools/handlers.js";
 import { StationService } from "../services/station-service.js";
 import { YandexIoTClient } from "../client/yandex-api.js";
 import { QuasarClient } from "../client/quasar-client.js";
+import { hostedIoTClient } from "../client/hosted-iot-client.js";
+import { SocketWatchdog, watchdogConfigFromEnv, type WatchdogConfig } from "../services/socket-watchdog.js";
 import {
   buildOAuthUrl,
   exchangeCodeForToken,
@@ -45,6 +49,7 @@ import { IStorage, createStorage, createTelemetryStorage, OAuthStorage } from ".
 import { OAuthController, OAuthError } from "../auth/oauth-controller.js";
 import { initQrAuth, checkQrAuthStatus } from "../auth/yandex-qr-auth.js";
 import { fetchYandexProfile } from "../auth/oauth-helper.js";
+import { loadTranslations, localizePage, matchLocalizedPath, enPath, type Lang, type Translations } from "./localize.js";
 import { renderAboutPage, renderPrivacyPage, renderTermsPage, renderSecurityPage, renderSetupPage, renderNotFoundPage, renderRobotsTxt, renderSitemapXml } from "./pages.js";
 import { renderAccountPage } from "./account-page.js";
 import { PublicStatsCache, publicStatsRefreshMs } from "./public-stats.js";
@@ -63,6 +68,17 @@ const publicDirCandidates = [
   path.resolve(__dirname, "../public"),
 ];
 const publicDir = publicDirCandidates.find((d) => fs.existsSync(d)) || publicDirCandidates[0];
+
+const translationsCache = new Map<string, Translations>();
+/** The RU/EN string table of public/assets/site.js, read once per origin. */
+function translations(origin: string): Translations {
+  let table = translationsCache.get(origin);
+  if (!table) {
+    table = loadTranslations(path.join(publicDir, "assets", "site.js"), origin);
+    translationsCache.set(origin, table);
+  }
+  return table;
+}
 
 const STATIC_MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -96,7 +112,8 @@ function serveStaticFile(
   reqPath: string,
   res: http.ServerResponse,
   fallbackContentType = "application/octet-stream",
-  siteUrl = ""
+  siteUrl = "",
+  transformHtml: (html: string) => string = (html) => html
 ): boolean {
   let decoded = reqPath;
   try {
@@ -126,7 +143,7 @@ function serveStaticFile(
     if (stats.isDirectory()) {
       const indexPath = path.join(filePath, "index.html");
       if (fs.existsSync(indexPath)) {
-        const content = withAssetVersion(fs.readFileSync(indexPath, "utf8"), siteUrl);
+        const content = withAssetVersion(transformHtml(fs.readFileSync(indexPath, "utf8")), siteUrl);
         res.writeHead(200, {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-cache",
@@ -139,7 +156,7 @@ function serveStaticFile(
 
     const ext = path.extname(filePath).toLowerCase();
     const contentType = STATIC_MIME_TYPES[ext] || fallbackContentType;
-    const content = ext === ".html" ? withAssetVersion(fs.readFileSync(filePath, "utf8"), siteUrl) : fs.readFileSync(filePath);
+    const content = ext === ".html" ? withAssetVersion(transformHtml(fs.readFileSync(filePath, "utf8")), siteUrl) : fs.readFileSync(filePath);
 
     // Font files never change in place (a new font gets a new file name), so
     // they are cached for a week instead of revalidated every minute.
@@ -256,7 +273,7 @@ ${indexing}
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "Cloud",
   "url": "https://alice.mctl.ai",
-  "description": "Model Context Protocol (MCP) сервер для Яндекс Станций и умного дома",
+  "description": "Алиса MCP: Model Context Protocol сервер для колонок Яндекс Станция и умного дома",
   "provider": {
     "@type": "Organization",
     "@id": "https://mctl.ai/#organization",
@@ -408,6 +425,46 @@ export function formActionSourceFor(redirectUri: string): string | undefined {
   }
   if (UNSAFE_FORM_ACTION_SCHEMES.has(parsed.protocol)) return undefined;
   return /^[a-z][a-z0-9+.\-]*:$/.test(parsed.protocol) ? parsed.protocol : undefined;
+}
+
+/**
+ * Sends the browser back to the OAuth client after the consent form was
+ * submitted. Browsers apply the consent page's form-action to every redirect
+ * that follows the form submission, and a client callback may redirect onward
+ * to a host of its own that the page cannot know about (a hosted agent's
+ * callback relays to the agent's host). Answering the POST with a redirect
+ * would let the browser stop at that second hop, so for http(s) callbacks the
+ * POST gets a page that moves on as a new navigation instead. Other schemes
+ * (native app callbacks) keep the plain redirect: a refresh to a custom scheme
+ * is not reliably followed.
+ */
+function sendClientRedirect(res: http.ServerResponse, redirectUrl: string): void {
+  let protocol = "";
+  try {
+    protocol = new URL(redirectUrl).protocol;
+  } catch {
+    // Falls through to the plain redirect below.
+  }
+  if (protocol !== "http:" && protocol !== "https:") {
+    res.writeHead(302, { Location: redirectUrl });
+    res.end();
+    return;
+  }
+  setSecurityHeaders(res);
+  res.writeHead(200, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+    Refresh: `0;url=${redirectUrl}`,
+  });
+  res.end(renderAuthPage({
+    title: "mctl-alice — Возврат в приложение",
+    titleKey: "oauth_continue_title",
+    contentHtml: `
+            <h2 data-i18n="oauth_continue_title">Возврат в приложение</h2>
+            <p class="s-de799f" data-i18n="oauth_continue_lead">Сейчас вы вернётесь в приложение. Если этого не произошло, нажмите кнопку.</p>
+            <p><a href="${escapeHtml(redirectUrl)}" class="btn btn-primary" rel="noreferrer" data-i18n="oauth_continue_link">Продолжить</a></p>
+          `,
+  }));
 }
 
 function setSecurityHeaders(res: http.ServerResponse, formActionExtra?: string): void {
@@ -573,18 +630,9 @@ async function checkBearer(
           !await oauthStorage!.getUser(userId)) return fail("invalid_grant", "Invalid token owner or grant");
       const creds = await oauthStorage!.getUserCredentials(userId);
       if (!creds || (!creds.yandexAccessToken && !creds.quasarCookie)) return fail("reconnect_required", "Reconnect your Yandex account");
-      const client = creds.yandexAccessToken ? new YandexIoTClient(creds.yandexAccessToken, {
-        credentialsMode: "hosted", refreshToken: creds.yandexRefreshToken, userRef: userRef(userId),
-        onRefresh: async (accessToken, refreshToken, expiresIn) => {
-          if (!await oauthStorage!.getUser(userId)) throw new Error("Account deleted");
-          const current = await oauthStorage!.getUserCredentials(userId);
-          if (!current || current.yandexAccessToken !== creds.yandexAccessToken) throw new Error("Connection changed; retry");
-          await oauthStorage!.saveUserCredentials(userId, { ...current, yandexAccessToken: accessToken,
-            yandexRefreshToken: refreshToken || undefined,
-            yandexExpiresAt: expiresIn ? Date.now() + expiresIn * 1000 : undefined });
-        },
-      }) : undefined;
-      const quasar = record.scope.split(/\s+/).includes("quasar") && creds.quasarCookie
+      const client = creds.yandexAccessToken ? hostedIoTClient(oauthStorage!, userId, creds) : undefined;
+      const scopes = record.scope.split(/\s+/);
+      const cookieClient = () => creds.quasarCookie
         ? new QuasarClient({ credentialsMode: "hosted", cookie: creds.quasarCookie, userId, storage: oauthStorage,
           onCookieRefresh: async cookie => {
             const current = await oauthStorage!.getUserCredentials(userId);
@@ -593,8 +641,14 @@ async function checkBearer(
             creds.quasarCookie = cookie;
           },
         }) : undefined;
+      // Only `quasar` puts the cookie behind every tool. An `iot:control`
+      // grant gets it for alice_play_music, alice_set_volume and
+      // alice_media_control alone, which send nothing but a fixed command
+      // (plus a validated query or level) (#213 decision D1, #218, #221).
+      const quasar = scopes.includes("quasar") ? cookieClient() : undefined;
+      const narrowQuasar = quasar ?? (scopes.includes("iot:control") ? cookieClient() : undefined);
       return { authenticated: true, mode: "hosted", userId, clientId: record.clientId, scope: record.scope,
-        service: new StationService(client, quasar, telemetryStorage?.forUser(userId), "hosted") };
+        service: new StationService(client, quasar, telemetryStorage?.forUser(userId), "hosted", narrowQuasar) };
     }
     if (!authRequired && defaultService) {
       if (rawToken === process.env.YANDEX_OAUTH_TOKEN) return { authenticated: true, mode: "local", service: defaultService, scope: "*" };
@@ -616,9 +670,53 @@ export async function getAuthenticatedService(
   return auth.service;
 }
 
+/** The id each in-flight request is logged under, so a tool_call line can be tied to its http line. */
+const requestIds = new WeakMap<http.IncomingMessage, string>();
+
+/**
+ * One line per finished request, emitted from the response's "close" event so
+ * it carries the final status and the full duration, including early
+ * refusals (403, 429) that return before any routing. The route is the
+ * template from metrics.ts, never the raw path or query. status is 0 and
+ * aborted true when the client went away before headers were written.
+ */
+function logHttpRequest(req: http.IncomingMessage, rid: string, status: number, headersSent: boolean, durationMs: number): void {
+  let pathname = "";
+  try { pathname = new URL(req.url || "/", "http://localhost").pathname; } catch { /* unparsable: logged as "other" */ }
+  const route = routeTemplate(pathname);
+  if (QUIET_ROUTES.has(route)) return;
+  logEvent("info", "http", {
+    request_id: rid,
+    method: req.method,
+    route,
+    status: headersSent ? status : 0,
+    aborted: !headersSent,
+    duration_ms: Math.round(durationMs),
+    ua: uaFamily(req.headers["user-agent"]),
+  });
+}
+
+/**
+ * The caller context a tool call gets. Only a hosted request has a real
+ * account behind its access token; for any other request the account read
+ * answers null and alice_get_my_identity returns an error. `current` is asked
+ * on every read, so a long-lived session answers for the authentication that
+ * admitted the call being served, not for the one that opened the session.
+ */
+function toolCallContext(current: () => { mode: "hosted" | "local"; userId?: string }, storage: Pick<IStorage, "getUser">): ToolCallContext {
+  return {
+    getAccount: async () => {
+      const auth = current();
+      const userId = auth.mode === "hosted" ? auth.userId : undefined;
+      return userId ? storage.getUser(userId) : null;
+    },
+  };
+}
+
 export function createMcpServer(
   service: StationService | (() => StationService | Promise<StationService>),
-  scope: string = "*"
+  scope: string = "*",
+  context?: ToolCallContext
 ): Server {
   const getService = typeof service === "function" ? service : () => service;
   const server = new Server(
@@ -641,8 +739,16 @@ export function createMcpServer(
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
-    try { return await handleToolCall(name, args, await getService(), scope); }
-    catch (error) { return { isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : "Access check failed" }] }; }
+    const started = performance.now();
+    const logTool = (isError: boolean) => logEvent("info", "tool_call", {
+      transport: "sse", tool: toolLabel(name), is_error: isError, duration_ms: Math.round(performance.now() - started),
+    });
+    try {
+      const result = await handleToolCall(name, args, await getService(), scope, context);
+      logTool(!!(result as { isError?: boolean }).isError);
+      return result;
+    }
+    catch (error) { logTool(true); return { isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : "Access check failed" }] }; }
   });
 
   return server;
@@ -665,6 +771,8 @@ export interface HttpServerOptions {
   expiredRecordPruning?: ExpiredRecordPrunerOptions | false;
   storage?: ITelemetryStorage;
   enableSampler?: boolean;
+  /** Socket watchdog; defaults to DEVICE_WATCHDOG_* (off under Vitest), `false` turns it off. Hosted mode only. */
+  watchdog?: WatchdogConfig | false;
   /** Retention schedule for telemetry samples; runs in every mode. `false` turns it off (the default under Vitest). */
   retention?: TelemetryRetentionOptions | false;
   oauthStorage?: IStorage;
@@ -743,6 +851,7 @@ export function createHttpServer(
     storage: oauthStorage,
     yandexCallbackUri,
     authRequired,
+    redirectAllowlist: parseRedirectAllowlist(process.env.OAUTH_ALLOWED_REDIRECT_HOSTS),
   });
 
   let quasarClient = authRequired ? undefined : new QuasarClient();
@@ -770,6 +879,10 @@ export function createHttpServer(
   const pruningOptions = options.expiredRecordPruning ?? (underTest ? false : {});
   const expiredRecords = pruningOptions === false ? null : new ExpiredRecordPruner(oauthStorage, pruningOptions);
   expiredRecords?.start();
+  // Hosted only: it acts with one stored account's credentials, named by the operator.
+  const watchdogConfig = options.watchdog ?? (underTest ? false : authRequired ? watchdogConfigFromEnv() : false);
+  const watchdog = watchdogConfig ? new SocketWatchdog(watchdogConfig, oauthStorage) : null;
+  watchdog?.start();
 
   // Keep track of active legacy SSE transports
   const sseTransports = new Map<string, SSEServerTransport>();
@@ -936,16 +1049,26 @@ export function createHttpServer(
 
     if (method === "tools/call") {
       const { name, arguments: args } = rpcReq.params || {};
+      const toolStarted = performance.now();
+      const logTool = (isError: boolean, extra: Record<string, unknown> = {}) => logEvent("info", "tool_call", {
+        request_id: requestIds.get(req), tool: toolLabel(name), is_error: isError,
+        duration_ms: Math.round(performance.now() - toolStarted), ...extra,
+      });
       try {
         const fresh = admitted && Date.now() - admitted.at < REAUTH_AFTER_MS
           ? admitted.auth
           : await authenticateRequest(req, stationService, quasarClient, oauthStorage, telemetryStorage, authRequired);
-        if (!fresh.authenticated) return { jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text: fresh.errorMessage }] } };
+        if (!fresh.authenticated) {
+          logTool(true, { reason: "unauthenticated" });
+          return { jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text: fresh.errorMessage }] } };
+        }
         const activeSvc = fresh.service;
         scope = fresh.scope;
-        const result = await handleToolCall(name, args, activeSvc, scope);
+        const result = await handleToolCall(name, args, activeSvc, scope, toolCallContext(() => fresh, oauthStorage));
+        logTool(!!(result as { isError?: boolean }).isError);
         // Counted off the response path; a failed write must never fail the call.
-        if (fresh.mode === "hosted" && !(result as { isError?: boolean }).isError) {
+        // alice_get_my_identity is not counted: it promises to write nothing.
+        if (fresh.mode === "hosted" && !(result as { isError?: boolean }).isError && name !== "alice_get_my_identity") {
           Promise.resolve(oauthStorage.recordToolCall(fresh.userId)).catch(() => {});
         }
         return {
@@ -954,6 +1077,7 @@ export function createHttpServer(
           result,
         };
       } catch (err: any) {
+        logTool(true, { error: typeof err?.name === "string" ? err.name : "Error" });
         return {
           jsonrpc: "2.0",
           id,
@@ -973,7 +1097,14 @@ export function createHttpServer(
   }
 
   const server = http.createServer(async (req, res) => {
-    res.once("close", () => recordHttpRequest(req.url, req.method, res.statusCode, res.headersSent));
+    const startedAt = performance.now();
+    const rid = requestId(req.headers["cf-ray"]);
+    requestIds.set(req, rid);
+    res.setHeader("X-Request-Id", rid);
+    res.once("close", () => {
+      recordHttpRequest(req.url, req.method, res.statusCode, res.headersSent);
+      logHttpRequest(req, rid, res.statusCode, res.headersSent, performance.now() - startedAt);
+    });
     try {
     const url = new URL(req.url || "/", baseUrl);
     if (req.method === "POST" && (url.pathname.startsWith("/account/") || ["/oauth/authorize", "/auth/save-cookie", "/auth/save-token"].includes(url.pathname))) {
@@ -1088,8 +1219,6 @@ export function createHttpServer(
       return;
     }
 
-    console.log(`[HTTP] ${req.method} ${url.pathname}`);
-
     // Static assets
     if (url.pathname.startsWith("/assets/") && req.method === "GET") {
       const served = serveStaticFile(url.pathname, res);
@@ -1110,6 +1239,26 @@ export function createHttpServer(
       const served = serveStaticFile(url.pathname, res);
       if (served) return;
     }
+
+    // English variants of the public pages live under /en/. Each is rendered
+    // by the Russian route's own handler and then localized, so a path is
+    // never negotiated by Accept-Language and the two variants cannot drift.
+    let pageLang: Lang = "ru";
+    if (req.method === "GET" || req.method === "HEAD") {
+      if (url.pathname === "/en") {
+        res.writeHead(301, { Location: "/en/" });
+        res.end();
+        return;
+      }
+      const localizedRoute = matchLocalizedPath(url.pathname);
+      if (localizedRoute?.lang === "en") {
+        pageLang = "en";
+        url.pathname = localizedRoute.path;
+      }
+    }
+    const pagePathFor = (p: string) => (pageLang === "en" ? enPath(p) : p);
+    const finishPage = (html: string, pagePath: string) =>
+      localizePage(html, { lang: pageLang, path: pagePath, base: publicSiteUrl, dict: translations(siteUrl)[pageLang] });
 
     // robots.txt and the sitemap name absolute URLs, so they are built from
     // the configured public origin rather than shipped as static files.
@@ -1340,15 +1489,13 @@ export function createHttpServer(
         }
         if (action === "deny") {
           const result = await oauthController.denyAuthorization(sessionId);
-          res.writeHead(302, { Location: result.redirectUrl });
-          res.end();
+          sendClientRedirect(res, result.redirectUrl);
           return;
         }
 
         const user = await getSessionUser(req, oauthStorage);
         const result = await oauthController.approveAuthorization(sessionId, user?.id, authRequired ? ["iot:view", "iot:control", "quasar"].filter(scope => body[`scope_${scope}`] === "yes").join(" ") : undefined);
-        res.writeHead(302, { Location: result.redirectUrl });
-        res.end();
+        sendClientRedirect(res, result.redirectUrl);
         return;
       } catch (err: any) {
         if (err instanceof PayloadTooLargeError) throw err;
@@ -1561,12 +1708,15 @@ export function createHttpServer(
           sseOwners.delete(sessionId);
         };
 
+        // Re-authenticated before every call; the identity tool reads the latest.
+        let latest: { mode: "hosted" | "local"; userId?: string } = auth;
         const mcpServer = createMcpServer(async () => {
           const fresh = await authenticateRequest(req, stationService, quasarClient, oauthStorage, telemetryStorage, authRequired);
           if (!fresh.authenticated) throw new Error(fresh.errorMessage);
           if (fresh.scope !== auth.scope) throw new Error("Grant changed; reconnect");
+          latest = fresh;
           return fresh.service;
-        }, auth.scope);
+        }, auth.scope, toolCallContext(() => latest, oauthStorage));
         await mcpServer.connect(transport);
       } catch (err: any) {
         if (!res.headersSent) {
@@ -1822,16 +1972,16 @@ export function createHttpServer(
     if (url.pathname === "/setup" && (req.method === "GET" || req.method === "HEAD")) {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(
-        renderAuthPage({
-          title: "Алиса MCP — подключение Яндекс Станции к Claude, ChatGPT и Cursor",
+        finishPage(renderAuthPage({
+          title: "Как подключить Алису к ChatGPT и Claude через MCP | mctl-alice",
           titleKey: "setup_page_title",
-          description: "Пошаговая инструкция по подключению Яндекс Станции и умного дома с Алисой к Claude Desktop, ChatGPT, Cursor и другим AI-ассистентам через протокол MCP.",
+          description: "Пошагово: добавьте MCP-адрес в ChatGPT или Claude, войдите через Яндекс ID, выберите разрешения и проверьте список устройств «Дома с Алисой».",
           descriptionKey: "setup_page_description",
           contentHtml: renderSetupPage(siteUrl),
-          canonical: canonicalFor("/setup"),
+          canonical: canonicalFor(pagePathFor("/setup")),
           indexable: true,
           withAnalytics: true,
-        })
+        }), "/setup")
       );
       return;
     }
@@ -1839,16 +1989,16 @@ export function createHttpServer(
     if (url.pathname === "/about" && (req.method === "GET" || req.method === "HEAD")) {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(
-        renderAuthPage({
+        finishPage(renderAuthPage({
           title: "mctl-alice — О сервисе",
           titleKey: "about_title",
           description: "mctl-alice — открытый облачный MCP-сервер для интеграции умного дома Яндекса и колонок с Алисой в современные LLM-ассистенты.",
           descriptionKey: "about_page_description",
           contentHtml: renderAboutPage(baseUrl),
-          canonical: canonicalFor("/about"),
+          canonical: canonicalFor(pagePathFor("/about")),
           indexable: true,
           withAnalytics: true,
-        })
+        }), "/about")
       );
       return;
     }
@@ -1859,15 +2009,15 @@ export function createHttpServer(
         "X-Robots-Tag": "noindex, follow",
       });
       res.end(
-        renderAuthPage({
+        finishPage(renderAuthPage({
           title: "mctl-alice — Политика конфиденциальности",
           titleKey: "privacy_title",
           contentHtml: renderPrivacyPage(baseUrl),
-          canonical: canonicalFor("/privacy"),
+          canonical: canonicalFor(pagePathFor("/privacy")),
           indexable: false,
           robotsDirective: "noindex, follow",
           withAnalytics: true,
-        })
+        }), "/privacy")
       );
       return;
     }
@@ -1878,15 +2028,15 @@ export function createHttpServer(
         "X-Robots-Tag": "noindex, follow",
       });
       res.end(
-        renderAuthPage({
+        finishPage(renderAuthPage({
           title: "mctl-alice — Условия использования",
           titleKey: "terms_title",
           contentHtml: renderTermsPage(baseUrl),
-          canonical: canonicalFor("/terms"),
+          canonical: canonicalFor(pagePathFor("/terms")),
           indexable: false,
           robotsDirective: "noindex, follow",
           withAnalytics: true,
-        })
+        }), "/terms")
       );
       return;
     }
@@ -1894,16 +2044,16 @@ export function createHttpServer(
     if (url.pathname === "/security" && (req.method === "GET" || req.method === "HEAD")) {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(
-        renderAuthPage({
+        finishPage(renderAuthPage({
           title: "mctl-alice — Безопасность",
           titleKey: "security_title",
           description: "Архитектура безопасности mctl-alice: авторизация OAuth 2.1, шифрование токенов, отсутствие хранения истории устройств и прямой вызов API Яндекса.",
           descriptionKey: "security_page_description",
           contentHtml: renderSecurityPage(baseUrl),
-          canonical: canonicalFor("/security"),
+          canonical: canonicalFor(pagePathFor("/security")),
           indexable: true,
           withAnalytics: true,
-        })
+        }), "/security")
       );
       return;
     }
@@ -2495,9 +2645,13 @@ export function createHttpServer(
     // Web Landing Page
     if (url.pathname === "/" && (req.method === "GET" || req.method === "HEAD")) {
       const accept = req.headers.accept || "";
-      const prefersJson = accept.includes("application/json") && !accept.includes("text/html");
+      const prefersJson = pageLang === "ru" && accept.includes("application/json") && !accept.includes("text/html");
       if (!prefersJson) {
-        const served = serveStaticFile("index.html", res, undefined, publicSiteUrl);
+        // "__BASE_URL__" is the static file's own placeholder: filled in, or
+        // stripped together with the canonical when no public origin is set.
+        const served = serveStaticFile("index.html", res, undefined, publicSiteUrl, (html) =>
+          localizePage(html, { lang: pageLang, path: "/", base: "__BASE_URL__", dict: translations(siteUrl)[pageLang] })
+        );
         if (served) return;
       }
     }
@@ -2550,6 +2704,8 @@ export function createHttpServer(
         else res.end();
         return;
       }
+      // The only record of why a request ended in a 503: the class of the error, never its message.
+      logEvent("error", "request_failed", { request_id: rid, error: err instanceof Error ? err.name : "unknown" });
       if (!res.headersSent) { res.writeHead(503, { "Content-Type": "application/json" }); res.end(JSON.stringify({ error: "temporarily_unavailable" })); }
       else res.end();
     }
@@ -2562,6 +2718,7 @@ export function createHttpServer(
     unregisterSseStreams();
     retention?.stop();
     expiredRecords?.stop();
+    watchdog?.stop();
     if (!options.storage) void telemetryStorage.close();
   });
 

@@ -157,7 +157,7 @@ describe("hosted access boundary", () => {
       { jsonrpc: "2.0", id: 1, method: "tools/list" },
       { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "alice_set_light", arguments: { device: "same" } } },
     ]) });
-    const data = await batch.json(); expect(data[0].result.tools).toHaveLength(4); expect(data[1].result.isError).toBe(true);
+    const data = await batch.json(); expect(data[0].result.tools).toHaveLength(5); expect(data[1].result.isError).toBe(true);
     const cookie = await realFetch(base + "/mcp", { headers: { ...headers, "x-yandex-cookie": "Session_id=other" } }); expect(cookie.status).toBe(401);
     vi.spyOn(db, "getToken").mockImplementation(() => { throw new Error("offline"); });
     expect((await realFetch(base + "/mcp", { headers })).status).toBe(503);
@@ -227,7 +227,7 @@ describe("hosted access boundary", () => {
     const body = `session_id=${id}&action=approve&scope_iot%3Aview=yes`;
     const forged = await realFetch(base + "/oauth/authorize", { method: "POST", headers: { Cookie: "mctl_session=browser-a", "Content-Type": "application/x-www-form-urlencoded" }, body }); expect(forged.status).toBe(403);
     const wrong = await realFetch(base + "/oauth/authorize", { method: "POST", headers: { Cookie: "mctl_session=browser-b", Origin: "http://localhost", "Content-Type": "application/x-www-form-urlencoded" }, body }); expect(wrong.status).toBe(400);
-    const ok = await realFetch(base + "/oauth/authorize", { method: "POST", headers: { Cookie: "mctl_session=browser-a", Origin: "http://localhost", "Content-Type": "application/x-www-form-urlencoded" }, body, redirect: "manual" }); expect(ok.status).toBe(302); expect(ok.headers.get("location")).toContain("code=");
+    const ok = await realFetch(base + "/oauth/authorize", { method: "POST", headers: { Cookie: "mctl_session=browser-a", Origin: "http://localhost", "Content-Type": "application/x-www-form-urlencoded" }, body, redirect: "manual" }); expect(ok.status).toBe(200); expect(ok.headers.get("refresh")).toMatch(/^0;url=http:\/\/localhost\/callback\?.*code=/);
   });
   it("account grant revocation closes an already open SSE connection", async () => {
     await start(); await storage.saveWebSession("browser-a", "alice", Date.now() + 60000);
@@ -384,6 +384,133 @@ describe("hosted access boundary", () => {
       vi.restoreAllMocks();
     }
   });
+  it("an iot:control grant reaches Quasar for alice_play_music only", async () => {
+    const calls: Array<{ url: string; method: string; body: any; cookie: string | null }> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input); const method = init?.method ?? "GET";
+      calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined, cookie: new Headers(init?.headers).get("cookie") });
+      if (url === "https://yandex.ru/iot/") return new Response('{"csrfToken2":"test-csrf"}');
+      if (url.includes("/user/info")) return new Response(JSON.stringify({ status: "ok", rooms: [], scenarios: [{ id: "scn-1", name: "Synthetic", is_active: true }], devices: [
+        // Reports no text_action, like a Station Midi.
+        { id: "d2b45847-0000-4000-8000-000000000001", name: "Speaker", type: "devices.types.smart_speaker.yandex.station.midi", capabilities: [] },
+      ] }));
+      if (url === "https://iot.quasar.yandex.ru/m/user/scenarios" && method === "GET") return Response.json({ status: "ok", scenarios: [] });
+      return Response.json({ status: "ok", scenario_id: "proxy-1", devices: [] });
+    });
+    const record = db.getToken("mcp-alice")!;
+    db.saveToken({ ...record, scope: "iot:control" });
+    const auth = await authenticate(storage, "mcp-alice"); if (!auth.authenticated) throw new Error("Expected success");
+
+    expect(auth.service.getQuasarClient()).toBeNull();
+    const result = await auth.service.playMusic("d2b45847-0000-4000-8000-000000000001", "jazz");
+    expect(result).toMatchObject({ method: "quasar_scenario", commandSent: "включи музыку jazz" });
+    const quasarCalls = calls.filter(c => c.url.includes("quasar.yandex.ru"));
+    expect(quasarCalls.length).toBeGreaterThan(0);
+    expect(quasarCalls.every(c => c.cookie === "Session_id=alice")).toBe(true);
+    const put = quasarCalls.filter(c => c.method === "PUT");
+    expect(put).toHaveLength(1);
+    expect(JSON.stringify(put[0].body)).toContain("включи музыку jazz");
+    expect(quasarCalls.filter(c => c.method === "POST" && c.url.endsWith("/actions"))).toHaveLength(1);
+    expect(calls.some(c => c.url.includes("/devices/actions"))).toBe(false);
+
+    // Every other tool stays off the cookie under the same grant.
+    calls.length = 0;
+    await expect(auth.service.sendCommand("выключи свет", "d2b45847-0000-4000-8000-000000000001")).rejects.toThrow(/Connect Quasar/);
+    await expect(auth.service.sayPhrase("test", "d2b45847-0000-4000-8000-000000000001")).rejects.toThrow(/Connect Quasar/);
+    await auth.service.triggerScenario("scn-1");
+    expect(calls.some(c => c.url.includes("quasar.yandex.ru"))).toBe(false);
+    expect(calls.every(c => c.cookie === null)).toBe(true);
+
+    // A read-only grant gets no cookie path at all.
+    calls.length = 0;
+    db.saveToken({ ...record, scope: "iot:view" });
+    const view = await authenticate(storage, "mcp-alice"); if (!view.authenticated) throw new Error("Expected success");
+    await expect(view.service.playMusic("d2b45847-0000-4000-8000-000000000001", "jazz")).rejects.toThrow(/Quasar is not connected/);
+    expect(calls.some(c => c.url.includes("quasar.yandex.ru"))).toBe(false);
+  });
+
+  it("an iot:control grant sets volume through Quasar with the fixed command only, never falling back", async () => {
+    const calls: Array<{ url: string; method: string; body: any; cookie: string | null }> = [];
+    let triggerStatus = "ok";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input); const method = init?.method ?? "GET";
+      calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined, cookie: new Headers(init?.headers).get("cookie") });
+      if (url === "https://yandex.ru/iot/") return new Response('{"csrfToken2":"test-csrf"}');
+      if (url.includes("/user/info")) return new Response(JSON.stringify({ status: "ok", rooms: [], scenarios: [], devices: [
+        { id: "d2b45847-0000-4000-8000-000000000001", name: "Speaker", type: "devices.types.smart_speaker.yandex.station.midi", capabilities: [] },
+      ] }));
+      if (url === "https://iot.quasar.yandex.ru/m/user/scenarios" && method === "GET") return Response.json({ status: "ok", scenarios: [] });
+      if (method === "POST" && url.endsWith("/actions")) return Response.json({ status: triggerStatus });
+      return Response.json({ status: "ok", scenario_id: "proxy-1", devices: [] });
+    });
+    const record = db.getToken("mcp-alice")!;
+    db.saveToken({ ...record, scope: "iot:control" });
+    const auth = await authenticate(storage, "mcp-alice"); if (!auth.authenticated) throw new Error("Expected success");
+    const id = "d2b45847-0000-4000-8000-000000000001";
+
+    const result = await auth.service.setVolume(2, id);
+    expect(result).toMatchObject({ status: "ok", volume: 2, method: "quasar_scenario", commandSent: "сделай громкость 2" });
+    const quasarCalls = calls.filter(c => c.url.includes("quasar.yandex.ru"));
+    expect(quasarCalls.every(c => c.cookie === "Session_id=alice")).toBe(true);
+    const put = quasarCalls.filter(c => c.method === "PUT");
+    expect(put).toHaveLength(1);
+    expect(JSON.stringify(put[0].body)).toContain("сделай громкость 2");
+    expect(quasarCalls.filter(c => c.method === "POST" && c.url.endsWith("/actions"))).toHaveLength(1);
+    expect(calls.some(c => c.url.includes("/devices/actions"))).toBe(false);
+
+    // A level outside the scale or not whole is refused before anything reaches Quasar.
+    for (const level of [0, 11, 2.5, Number.NaN]) {
+      calls.length = 0;
+      await expect(auth.service.setVolume(level, id)).rejects.toThrow(/Nothing was sent/);
+      expect(calls.some(c => c.method !== "GET")).toBe(false);
+    }
+
+    // Yandex not confirming the trigger is an error, and the IoT API is not tried instead.
+    calls.length = 0; triggerStatus = "error";
+    await expect(auth.service.setVolume(3, id)).rejects.toThrow(/did not confirm/);
+    expect(calls.some(c => c.url.includes("/devices/actions"))).toBe(false);
+  });
+
+  it("an iot:control grant controls playback through Quasar with a fixed command only, never falling back", async () => {
+    const calls: Array<{ url: string; method: string; body: any; cookie: string | null }> = [];
+    let triggerStatus = "ok";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input); const method = init?.method ?? "GET";
+      calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined, cookie: new Headers(init?.headers).get("cookie") });
+      if (url === "https://yandex.ru/iot/") return new Response('{"csrfToken2":"test-csrf"}');
+      if (url.includes("/user/info")) return new Response(JSON.stringify({ status: "ok", rooms: [], scenarios: [], devices: [
+        { id: "d2b45847-0000-4000-8000-000000000001", name: "Speaker", type: "devices.types.smart_speaker.yandex.station.midi", capabilities: [] },
+      ] }));
+      if (url === "https://iot.quasar.yandex.ru/m/user/scenarios" && method === "GET") return Response.json({ status: "ok", scenarios: [] });
+      if (method === "POST" && url.endsWith("/actions")) return Response.json({ status: triggerStatus });
+      return Response.json({ status: "ok", scenario_id: "proxy-1", devices: [] });
+    });
+    const record = db.getToken("mcp-alice")!;
+    db.saveToken({ ...record, scope: "iot:control" });
+    const auth = await authenticate(storage, "mcp-alice"); if (!auth.authenticated) throw new Error("Expected success");
+    const id = "d2b45847-0000-4000-8000-000000000001";
+
+    const result = await auth.service.mediaControl("pause", id);
+    expect(result).toMatchObject({ status: "ok", action: "pause", method: "quasar_scenario", commandSent: "пауза" });
+    const quasarCalls = calls.filter(c => c.url.includes("quasar.yandex.ru"));
+    expect(quasarCalls.every(c => c.cookie === "Session_id=alice")).toBe(true);
+    const put = quasarCalls.filter(c => c.method === "PUT");
+    expect(put).toHaveLength(1);
+    expect(JSON.stringify(put[0].body)).toContain("пауза");
+    expect(quasarCalls.filter(c => c.method === "POST" && c.url.endsWith("/actions"))).toHaveLength(1);
+    expect(calls.some(c => c.url.includes("/devices/actions"))).toBe(false);
+
+    // An action outside the fixed five sends nothing.
+    calls.length = 0;
+    await expect(auth.service.mediaControl("toString" as any, id)).rejects.toThrow(/Nothing was sent/);
+    expect(calls.some(c => c.method !== "GET")).toBe(false);
+
+    // Yandex not confirming the trigger is an error, and the IoT API is not tried instead.
+    calls.length = 0; triggerStatus = "error";
+    await expect(auth.service.mediaControl("next", id)).rejects.toThrow(/did not confirm/);
+    expect(calls.some(c => c.url.includes("/devices/actions"))).toBe(false);
+  });
+
   it("never uses the shared refresh token when the user has none", async () => {
     vi.stubEnv("YANDEX_CLIENT_ID", "app"); vi.stubEnv("YANDEX_CLIENT_SECRET", "app-secret");
     await storage.saveUserCredentials("alice", { yandexAccessToken: "expired", quasarCookie: undefined });

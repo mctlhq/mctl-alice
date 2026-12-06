@@ -186,6 +186,50 @@ export function registerSseStreamsSource(count: () => number): () => void {
 
 const sseStreams = () => { let n = 0; for (const count of sseStreamSources) n += count(); return n; };
 
+export const watchdogChecks = new Counter(
+  "mctl_alice_watchdog_checks_total",
+  "Socket watchdog state reads by result (ok, error).",
+);
+export const watchdogTurnOns = new Counter(
+  "mctl_alice_watchdog_turn_on_total",
+  "Turn-on commands the socket watchdog sent, by result (ok, error).",
+);
+
+export interface WatchdogSnapshot {
+  mode: string;
+  /** Unix time of the last successful read; 0 until there has been one. */
+  lastSuccessSeconds: number;
+  /** The three below are absent when the latest check did not observe them. */
+  online?: boolean;
+  on?: boolean;
+  powerWatts?: number;
+}
+
+let watchdogSource: (() => WatchdogSnapshot) | undefined;
+/** Registers the running watchdog; the returned function removes it. */
+export function registerWatchdogSource(source: () => WatchdogSnapshot): () => void {
+  watchdogSource = source;
+  return () => { if (watchdogSource === source) watchdogSource = undefined; };
+}
+
+/** Nothing at all while no watchdog runs, so "disabled" never looks like a reading. */
+function watchdogLines(): string[] {
+  const s = watchdogSource?.();
+  if (!s) return [];
+  const gauge = (name: string, help: string, value: number | undefined, labels: Labels = {}) =>
+    value === undefined ? [] : [`# HELP ${name} ${help}`, `# TYPE ${name} gauge`, `${name}${formatLabels(labels)} ${value}`];
+  const bit = (b: boolean | undefined) => (b === undefined ? undefined : b ? 1 : 0);
+  return [
+    ...gauge("mctl_alice_watchdog_info", "The running socket watchdog; always 1.", 1, { mode: s.mode }),
+    ...gauge("mctl_alice_watchdog_last_success_timestamp_seconds", "Unix time of the last successful read; 0 until there has been one.", s.lastSuccessSeconds),
+    ...gauge("mctl_alice_watchdog_socket_online", "1 online, 0 offline; absent when the latest check did not observe it.", bit(s.online)),
+    ...gauge("mctl_alice_watchdog_socket_on", "1 on, 0 off; absent when the latest check did not observe it.", bit(s.on)),
+    ...gauge("mctl_alice_watchdog_socket_power_watts", "Power drawn through the socket; absent when not reported.", s.powerWatts),
+    watchdogChecks.render(),
+    watchdogTurnOns.render(),
+  ];
+}
+
 export function renderMetrics(): string {
   return [
     "# HELP mctl_alice_build_info The running version; always 1.",
@@ -199,6 +243,7 @@ export function renderMetrics(): string {
     rateLimited.render(),
     upstreamRequests.render(),
     upstreamDuration.render(),
+    ...watchdogLines(),
   ].join("\n") + "\n";
 }
 

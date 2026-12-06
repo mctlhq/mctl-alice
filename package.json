@@ -1,6 +1,6 @@
 {
   "name": "mctl-alice",
-  "version": "2.11.2",
+  "version": "2.22.1",
   "description": "Model Context Protocol (MCP) server for controlling Yandex Alice smart speakers via Yandex Cloud IoT API",
   "type": "module",
   "bin": {
@@ -16,7 +16,9 @@
     "start:http": "PORT=8080 node dist/index.js",
     "test": "vitest run",
     "sync:tokens": "node scripts/sync-tokens.mjs",
-    "check:tokens": "node scripts/sync-tokens.mjs --check"
+    "check:tokens": "node scripts/sync-tokens.mjs --check",
+    "update:tool-descriptors": "UPDATE_TOOL_DESCRIPTORS=1 vitest run tests/tool-descriptors.test.ts",
+    "update:pa-pin": "UPDATE_PA_PIN=1 vitest run tests/pa-pinned-tools.test.ts"
   },
   "keywords": [
     "mcp",
@@ -42,6 +44,6 @@
     "@types/qrcode": "^1.5.6",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.1"
   }
 }

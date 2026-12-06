@@ -30,6 +30,11 @@
       "reason": "Controls playback (play/pause/stop/next/prev) on a speaker; mutating, enabled by owner decision -- see mutatingOnPortal."
     },
     {
+      "name": "alice_play_music",
+      "enabled": true,
+      "reason": "Starts music on one speaker from a short text query; mutating (audible side effect), see mutatingOnPortal. Added for the Personal Assistant (mctlhq/mctl-telegram#1322). Enabled on the shared portal by owner decision (2026-11-29)."
+    },
+    {
       "name": "alice_trigger_scenario",
       "enabled": true,
       "reason": "Runs a predefined Yandex Smart Home scenario by name or ID; mutating (can affect many devices at once), enabled by owner decision -- see mutatingOnPortal."
@@ -46,8 +51,8 @@
     },
     {
       "name": "alice_get_device_history",
-      "enabled": true,
-      "reason": "Reads historical telemetry time-series and energy consumption for a device; read-only."
+      "enabled": false,
+      "reason": "Reads historical telemetry for a device and is read-only, but it always returns an error on the hosted service the portal reaches (alice.mctl.ai samples nothing; history exists only on a self-hosted single-user server). Disabled so the portal does not advertise a tool that cannot work."
     },
     {
       "name": "alice_set_light",
@@ -63,6 +68,11 @@
       "name": "alice_get_home_summary",
       "enabled": true,
       "reason": "Reads a combined status overview (climate, security sensors, lighting, sockets, battery levels) for the home or a room; read-only."
+    },
+    {
+      "name": "alice_get_my_identity",
+      "enabled": true,
+      "reason": "Reads the stable account ID of the token owner; read-only and limited to the caller's own account. Enabled on the shared portal by owner decision (2026-11-29)."
     }
   ]
 }

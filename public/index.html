@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="/assets/theme-init.js?v=__VERSION__"></script>
-<title>mctl-alice — Алиса MCP: Управление Яндекс Станцией и умным домом через AI</title>
-<meta name="description" content="Алиса MCP: Model Context Protocol сервер для колонок Яндекс Станция и умного дома. Голосовые команды, сценарии, громкость и произвольный текст TTS через Claude, ChatGPT и MCP-клиенты.">
+<title>Алиса MCP — Управление Яндекс Станцией и умным домом | mctl-alice</title>
+<meta name="description" content="Готовый MCP-сервер для колонок Яндекс Станция с Алисой. Голосовые команды текстом, музыка, сценарии умного дома, громкость и TTS через Claude и Cursor.">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="icon" type="image/x-icon" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="mctl-alice">
-<meta property="og:title" content="mctl-alice — Алиса MCP: Голосовое управление Яндекс Станцией через AI">
-<meta property="og:description" content="Подключите Claude, ChatGPT или другой MCP-клиент к вашим колонкам Алиса и Умному дому Яндекса: устройства, сценарии, громкость, синтез речи.">
+<meta property="og:title" content="Алиса MCP — Управление Яндекс Станцией и умным домом | mctl-alice">
+<meta property="og:description" content="Готовый MCP-сервер для колонок Яндекс Станция с Алисой. Голосовые команды текстом, музыка, сценарии умного дома, громкость и TTS через Claude и Cursor.">
 <meta property="og:url" content="__BASE_URL__/">
 <meta property="og:image" content="__BASE_URL__/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -72,6 +72,22 @@
           "acceptedAnswer": {
             "@type": "Answer",
             "text": "Да! Любое устройство (лампочки, розетки, реле, роботы-пылесосы, кондиционеры), привязанное к вашему умному дому в приложении «Дом с Алисой», доступно для симуляции команд и запуска через сценарии."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Как подключить Алису к ChatGPT?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "В интерфейсе ChatGPT откройте пользовательские подключения (Plugins / Custom MCP) и добавьте сервер: https://alice.mctl.ai/mcp. Авторизуйтесь через Яндекс ID и подтвердите разрешения iot:view и iot:control. После этого ChatGPT сможет видеть ваши устройства и управлять умным домом."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Как подключить Яндекс Станцию к ChatGPT и воспроизводить речь?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "После подключения ChatGPT к mctl-alice перейдите в личный кабинет на странице /account и подключите режим Quasar (сессию Яндекса). Это позволит ChatGPT озвучивать ответы через колонку с помощью инструмента alice_say_phrase (TTS) и запускать голосовые команды текстом."
           }
         }
       ]
@@ -301,7 +317,7 @@
       <br>
       <div data-i18n-html="setup_step1_chatgpt">• <strong>ChatGPT</strong>: откройте <em>Plugins</em> (chatgpt.com/plugins), нажмите <em>«+»</em> и выберите добавление custom MCP-сервера, укажите URL <code class="mcp-url-slot">https://alice.mctl.ai/mcp</code>. Сервер поддерживает RFC 8414 &amp; OAuth 2.1 — ChatGPT автоматически проведет вас через авторизацию в Яндексе.</div>
       <br>
-      <a href="/setup" data-i18n="setup_more_link">Другие клиенты, пошаговый сценарий и как отозвать доступ →</a>
+      <a href="/setup" data-i18n="setup_more_link">Как подключить Алису к ChatGPT или Claude: пошаговая инструкция →</a>
     </li>
     <li>
       <strong data-i18n="setup_step2_title">Шаг 2. Авторизуйтесь в Яндексе (OAuth):</strong>
@@ -334,6 +350,14 @@
     <details class="faq-item">
       <summary data-i18n="faq_q4">Можно ли управлять устройствами умного дома других брендов?</summary>
       <p data-i18n="faq_a4">Да! Любое устройство (лампочки, розетки, реле, роботы-пылесосы, кондиционеры), привязанное к вашему умному дому в приложении «Дом с Алисой», доступно для симуляции команд и запуска через сценарии.</p>
+    </details>
+    <details class="faq-item">
+      <summary data-i18n="faq_q5">Как подключить Алису к ChatGPT?</summary>
+      <p data-i18n-html="faq_a5">В ChatGPT откройте пользовательские подключения (Plugins / Custom MCP) и укажите адрес сервера: <code>https://alice.mctl.ai/mcp</code>. Авторизуйтесь через Яндекс ID и подтвердите доступ к устройствам. После этого ChatGPT сможет отвечать на вопросы о состоянии умного дома и управлять им. Пошаговые действия описаны в <a href="/setup">инструкции по подключению</a>.</p>
+    </details>
+    <details class="faq-item">
+      <summary data-i18n="faq_q6">Как подключить Яндекс Станцию к ChatGPT и воспроизводить речь?</summary>
+      <p data-i18n-html="faq_a6">Для управления колонками и синтеза речи подключите режим Quasar в <a href="/account">личном кабинете</a>. Это позволит ChatGPT передавать фразы для озвучивания на колонку через инструмент <code>alice_say_phrase</code> (TTS) или запускать команды через <code>alice_send_command</code>.</p>
     </details>
   </div>
 </section>

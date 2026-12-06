@@ -1,3 +1,5 @@
+import { enPath } from "./localize.js";
+
 function escapeHtml(str: string): string {
   return str
     .replace(/&/g, "&amp;")
@@ -188,10 +190,20 @@ export function renderRobotsTxt(siteUrl: string): string {
   ].join("\n");
 }
 
+/** Every page lists both language variants (self included) and x-default, as Google's hreflang sitemap format asks. */
 export function renderSitemapXml(siteUrl: string): string {
-  const urls = SITEMAP_PAGE_PATHS.map((p) => `  <url><loc>${escapeHtml(siteUrl + p)}</loc></url>`).join("\n");
+  const urls = SITEMAP_PAGE_PATHS.flatMap((p) => {
+    const ru = escapeHtml(siteUrl + p);
+    const en = escapeHtml(siteUrl + enPath(p));
+    const alternates = [
+      `    <xhtml:link rel="alternate" hreflang="ru" href="${ru}"/>`,
+      `    <xhtml:link rel="alternate" hreflang="en" href="${en}"/>`,
+      `    <xhtml:link rel="alternate" hreflang="x-default" href="${ru}"/>`,
+    ].join("\n");
+    return [ru, en].map((loc) => `  <url>\n    <loc>${loc}</loc>\n${alternates}\n  </url>`);
+  }).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
 ${urls}
 </urlset>
 `;
@@ -216,8 +228,8 @@ export function renderNotFoundPage(): string {
 export function renderSetupPage(siteUrl: string): string {
   const mcpUrl = escapeHtml(`${siteUrl}/mcp`);
   return `
-    <h1 class="page-title" data-i18n="setup_page_h1">Подключите Алису и Яндекс Станцию к Claude или ChatGPT</h1>
-    <p class="s-d8f4e6" data-i18n="setup_page_lead">mctl-alice подключает Яндекс Станцию и устройства из приложения «Дом с Алисой» к AI-ассистенту через MCP. Добавьте адрес сервера, войдите через Яндекс ID и выберите разрешения. После подключения ассистент сможет показывать устройства и выполнять разрешённые действия.</p>
+    <h1 class="page-title" data-i18n="setup_page_h1">Как подключить Алису и Яндекс Станцию к ChatGPT или Claude</h1>
+    <p class="s-d8f4e6" data-i18n="setup_page_lead">mctl-alice — независимый MCP-сервер: он подключает Яндекс Станцию и устройства из «Дома с Алисой» к ChatGPT или Claude. Добавьте адрес сервера, войдите через Яндекс ID и выберите разрешения. После подключения ассистент сможет показывать устройства и выполнять разрешённые действия.</p>
 
     <div class="endpoint">
       <span class="label">MCP URL</span>
@@ -235,17 +247,22 @@ export function renderSetupPage(siteUrl: string): string {
 
       <section class="s-8f4f37" aria-labelledby="setup-tested">
         <h2 class="section-title s-96cfba" id="setup-tested" data-i18n="setup_tested_title">Проверенные клиенты</h2>
-        <ul class="s-a0190f" data-i18n-html="setup_tested_list">
-          <li><strong>Claude</strong> (claude.ai и Claude Desktop): <em>Customize → Connectors → «+» → Add custom connector</em>, вставьте MCP URL и нажмите <em>Add</em>, затем <em>Connect</em>.</li>
-          <li><strong>ChatGPT</strong>: <em>Plugins → «+» → custom MCP server</em>, вставьте MCP URL и пройдите авторизацию Яндекса.</li>
-          <li><strong>Cursor IDE</strong>: добавьте сервер в <code>.cursor/mcp.json</code> (см. конфигурацию ниже).</li>
-          <li><strong>Claude Code</strong>: подключите через команду <code>claude mcp add</code> в терминале (см. конфигурацию ниже).</li>
-        </ul>
+        <ul class="s-a0190f" data-i18n-html="setup_tested_list"><li><strong>ChatGPT</strong>: откройте <em>Plugins</em> (chatgpt.com/plugins), нажмите <em>«+»</em>, выберите добавление custom MCP-сервера и вставьте MCP URL. ChatGPT сам откроет вход через Яндекс ID.</li><li><strong>Claude</strong> (claude.ai и Claude Desktop): <em>Customize → Connectors → «+» → Add custom connector</em>, вставьте MCP URL и нажмите <em>Add</em>, затем <em>Connect</em>.</li></ul>
+      </section>
+
+      <section class="s-8f4f37" aria-labelledby="setup-voice-faq">
+        <h2 class="section-title s-96cfba" id="setup-voice-faq" data-i18n="setup_voice_faq_title">Частый вопрос: заменяет ли это Алису на ChatGPT?</h2>
+        <p class="s-2a0ca8" data-i18n="setup_voice_faq_desc">Нет, сервис не меняет прошивку колонки. Яндекс Станция продолжает штатно работать с Алисой. При этом ваш внешний ИИ-ассистент (ChatGPT, Claude) получает возможность видеть устройства умного дома и управлять ими, а при подключённом Quasar — передавать на колонку фразы для озвучивания (TTS) и текстовые команды.</p>
+      </section>
+
+      <section class="s-8f4f37" aria-labelledby="setup-chatgpt-faq">
+        <h2 class="section-title s-96cfba" id="setup-chatgpt-faq" data-i18n="setup_chatgpt_faq_title">Подключение ChatGPT к Яндекс Станции и колонкам с Алисой</h2>
+        <p class="s-2a0ca8" data-i18n-html="setup_chatgpt_faq_desc">Чтобы ChatGPT мог управлять устройствами и воспроизводить речь на колонках Яндекс Станция, добавьте сервер <code class="mcp-url-slot">${mcpUrl}</code> в ChatGPT. Для просмотра и управления умным домом достаточно войти через Яндекс ID. Если требуется озвучивать ответы через колонку (TTS) или отдавать ей голосовые команды, подключите Quasar в <a href="/account">личном кабинете</a>.</p>
       </section>
 
       <section class="s-8f4f37" aria-labelledby="setup-other">
         <h2 class="section-title s-96cfba" id="setup-other" data-i18n="setup_other_title">Конфигурации для других MCP-клиентов</h2>
-        <p class="s-2a0ca8" data-i18n="setup_other_desc">Подойдёт любой клиент, который подключает удалённые MCP-серверы с авторизацией OAuth 2.1 (Claude Code, Cursor, Windsurf, Zed). Скопируйте нужный формат:</p>
+        <p class="s-2a0ca8" data-i18n="setup_other_desc">Другие клиенты, которые подключают удалённые MCP-серверы с авторизацией OAuth 2.1 (Claude Code, Cursor, Windsurf, Zed), должны подойти, но мы их не проверяли. Скопируйте нужный формат:</p>
         <p class="s-2a0ca8"><strong>Claude Code CLI:</strong></p>
         <pre><code>claude mcp add --transport http alice <span class="mcp-url-slot">${mcpUrl}</span></code></pre>
         <p class="s-2a0ca8"><strong>Cursor IDE (<code>.cursor/mcp.json</code>) & Windsurf (<code>mcp_config.json</code>):</strong></p>

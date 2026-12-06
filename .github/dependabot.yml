@@ -5,6 +5,13 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # @types/node tracks the runtime's Node LTS line, which moves only in
+      # the deliberate LTS PR described under the docker entry below.
+      # Dependabot otherwise proposes the newest major (#147: 26 while the
+      # runtime is Node 24).
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

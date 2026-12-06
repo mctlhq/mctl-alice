@@ -230,6 +230,14 @@ function withinMs<T>(work: Promise<T>, ms: number): Promise<T> {
 export class StationService {
   private client: YandexIoTClient | null = null;
   private quasarClient: QuasarClient | null = null;
+  /**
+   * The Quasar connection only playMusic, setVolume and mediaControl may
+   * use: in hosted mode an `iot:control` token gets no quasarClient, so
+   * every other tool stays on the IoT API. These three send a fixed command
+   * (plus a validated value for the first two) through it, to speakers the
+   * IoT API cannot reach (mctlhq/mctl-alice#213 decision D1, #218, #221).
+   */
+  private narrowQuasar: QuasarClient | null = null;
   private cachedUserInfo: YandexUserInfo | null = null;
   private cacheTimestamp = 0;
   private readonly CACHE_TTL_MS = 30000; // 30 seconds
@@ -242,8 +250,10 @@ export class StationService {
     client?: YandexIoTClient,
     quasarClient?: QuasarClient,
     storage?: ITelemetryStorage,
-    private credentialsMode: "local" | "hosted" = "local"
+    private credentialsMode: "local" | "hosted" = "local",
+    narrowQuasar?: QuasarClient,
   ) {
+    this.narrowQuasar = narrowQuasar ?? null;
     if (client) {
       this.client = client;
     } else if (credentialsMode === "local") {
@@ -654,18 +664,26 @@ export class StationService {
     requireInRange("Volume level", level, finiteOr(range?.min, 1), finiteOr(range?.max, 10), speaker.name, true);
     const targetValue = level;
 
-    if (this.quasarClient && this.quasarClient.hasCookie()) {
-      try {
-        const response = await this.sendCommand(`сделай громкость ${targetValue}`, targetSpeaker);
-        return {
-          status: "ok",
-          speaker: { id: speaker.id, name: speaker.name },
-          volume: targetValue,
-          apiResponse: response,
-        };
-      } catch {
-        // Fall through to official IoT API
+    // A Yandex Station does not take a volume change through the IoT API
+    // (mctlhq/mctl-alice#218), so the Quasar session is used whenever one is
+    // connected. Under `iot:control` the narrow connection carries only this
+    // fixed command and a whole number already checked against the range
+    // above, never caller text. No fallback to the IoT API: a Quasar failure
+    // is reported, not retried another way and reported as done.
+    const quasar = this.quasarClient?.hasCookie() ? this.quasarClient : this.narrowQuasar;
+    if (quasar && quasar.hasCookie()) {
+      const command = `сделай громкость ${targetValue}`;
+      const triggered = await quasar.sendCommand(speaker.id, command);
+      if (triggered?.status !== "ok") {
+        throw new YandexApiError(`Yandex did not confirm the volume change on "${speaker.name}".`);
       }
+      return {
+        status: "ok",
+        speaker: { id: speaker.id, name: speaker.name },
+        volume: targetValue,
+        commandSent: command,
+        method: "quasar_scenario" as const,
+      };
     }
 
     const response = await this.getClient().sendDeviceActions([
@@ -711,19 +729,29 @@ export class StationService {
 
     const command = commandMap[action];
 
-    if (this.quasarClient && this.quasarClient.hasCookie()) {
-      try {
-        const response = await this.sendCommand(command, targetSpeaker);
-        return {
-          status: "ok",
-          speaker: { id: speaker.id, name: speaker.name },
-          action,
-          commandSent: command,
-          apiResponse: response,
-        };
-      } catch {
-        // Fall through to official IoT API
+    // A Yandex Station answers a text_action sent through the IoT API with
+    // an error (mctlhq/mctl-alice#221, as #218 found for volume), so the
+    // Quasar session is used whenever one is connected. Under `iot:control`
+    // the narrow connection carries only one of the five fixed commands
+    // above, picked by an action already checked against them, never caller
+    // text. No fallback to the IoT API: a Quasar failure is reported, not
+    // retried another way and reported as done.
+    const quasar = this.quasarClient?.hasCookie() ? this.quasarClient : this.narrowQuasar;
+    if (quasar && quasar.hasCookie()) {
+      if (!Object.hasOwn(commandMap, action)) {
+        throw new YandexApiError(`Unknown playback action. Nothing was sent.`);
       }
+      const triggered = await quasar.sendCommand(speaker.id, command);
+      if (triggered?.status !== "ok") {
+        throw new YandexApiError(`Yandex did not confirm the playback action on "${speaker.name}".`);
+      }
+      return {
+        status: "ok",
+        speaker: { id: speaker.id, name: speaker.name },
+        action,
+        commandSent: command,
+        method: "quasar_scenario" as const,
+      };
     }
 
     const response = await this.getClient().sendDeviceActions([
@@ -754,10 +782,28 @@ export class StationService {
    * Starts music on one speaker from a short query (alice_play_music).
    *
    * The speaker is named by its exact id and by nothing else. The command is
-   * a fixed prefix plus the validated query, sent once through the official
-   * IoT API as a quasar.server_action / text_action: there is no Quasar
-   * cookie path and no fallback, so one call reaches the speaker at most
-   * once. Every refusal happens before anything is sent.
+   * a fixed prefix plus the validated query (tools/music-query.ts), and that
+   * validation runs before a transport is chosen, so it binds both:
+   *
+   *   - a speaker that reports text_action gets it through the official IoT
+   *     API as a quasar.server_action;
+   *   - any other speaker (a Station Midi reports none) gets it through the
+   *     account's Quasar proxy scenario, when Quasar is connected;
+   *   - otherwise the call is refused.
+   *
+   * The transport is decided before anything is sent and the call never
+   * falls back to the other one, so one call reaches the speaker at most
+   * once. The Quasar path passes no trigger callback for the same reason: the
+   * client's callback-then-trigger fallback could fire the command twice.
+   *
+   * The Quasar path runs on the account's Yandex session, which otherwise
+   * only `quasar` reaches; this tool is admitted by `iot:control`. What keeps
+   * that from being free text under a weaker scope is the validator, and its
+   * tests are the gate (mctlhq/mctl-alice#213).
+   *
+   * Either way Yandex confirms that it accepted the command, not that music
+   * started: the result says the command was sent. Every refusal happens
+   * before anything is sent.
    */
   async playMusic(deviceId: string, query: string) {
     // Throws on a query that is not plain words; see tools/music-query.ts.
@@ -782,7 +828,22 @@ export class StationService {
       return instance === undefined || instance === "text_action";
     });
     if (!canTakeText) {
-      throw new WriteRefusedError(`Speaker "${speaker.name}" does not report the capability that accepts a text command through the Yandex IoT API.`);
+      const quasar = this.quasarClient?.hasCookie() ? this.quasarClient : this.narrowQuasar;
+      if (!quasar || !quasar.hasCookie()) {
+        throw new WriteRefusedError(`Speaker "${speaker.name}" does not report the capability that accepts a text command through the Yandex IoT API, and Quasar is not connected (connect it in /auth/cookie).`);
+      }
+      // No trigger callback: see the comment above.
+      const triggered = await quasar.sendCommand(speaker.id, command);
+      if (triggered?.status !== "ok") {
+        throw new YandexApiError(`Yandex did not confirm the command on "${speaker.name}".`);
+      }
+      return {
+        status: "ok",
+        speaker: { id: speaker.id, name: speaker.name },
+        query,
+        commandSent: command,
+        method: "quasar_scenario" as const,
+      };
     }
 
     const response = await this.getClient().sendDeviceActions([
@@ -803,6 +864,7 @@ export class StationService {
       speaker: { id: speaker.id, name: speaker.name },
       query,
       commandSent: command,
+      method: "iot" as const,
     };
   }
 

@@ -31,8 +31,8 @@
     },
     {
       "name": "alice_play_music",
-      "enabled": false,
-      "reason": "Starts music on one speaker from a short text query; mutating (audible side effect). Added for the Personal Assistant (mctlhq/mctl-telegram#1322). Disabled until the owner decides whether the shared portal should offer it: enabling it also needs a line in mutatingOnPortal."
+      "enabled": true,
+      "reason": "Starts music on one speaker from a short text query; mutating (audible side effect), see mutatingOnPortal. Added for the Personal Assistant (mctlhq/mctl-telegram#1322). Enabled on the shared portal by owner decision (2026-11-29)."
     },
     {
       "name": "alice_trigger_scenario",
@@ -71,8 +71,8 @@
     },
     {
       "name": "alice_get_my_identity",
-      "enabled": false,
-      "reason": "Reads the stable account ID of the token owner and is read-only, but it exists for a client that links one user's account and must confirm which account it got. Disabled until the owner decides whether the shared portal should show an account ID."
+      "enabled": true,
+      "reason": "Reads the stable account ID of the token owner; read-only and limited to the caller's own account. Enabled on the shared portal by owner decision (2026-11-29)."
     }
   ]
 }

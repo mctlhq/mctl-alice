@@ -3,6 +3,63 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.22.1](https://github.com/mctlhq/mctl-alice/compare/2.22.0...2.22.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **watchdog:** look the account up by its Yandex account ID ([44b0318](https://github.com/mctlhq/mctl-alice/commit/44b0318b44d15821335c0ac30c3119d5c6088423))
+* **watchdog:** look the account up by its Yandex account ID ([d0c2ee4](https://github.com/mctlhq/mctl-alice/commit/d0c2ee4c5ffdd03398d511e1d03430b71a485a47)), closes [#230](https://github.com/mctlhq/mctl-alice/issues/230)
+
+## [2.22.0](https://github.com/mctlhq/mctl-alice/compare/2.21.0...2.22.0) (2026-12-04)
+
+
+### Features
+
+* watchdog that keeps a configured smart socket on ([2816463](https://github.com/mctlhq/mctl-alice/commit/28164635bfca861d6b4323cebb4f5a60358bc575))
+* watchdog that keeps a configured smart socket on ([c687c39](https://github.com/mctlhq/mctl-alice/commit/c687c39abaf6d487ddc7bb37855c7506d02d8f51))
+
+## [2.21.0](https://github.com/mctlhq/mctl-alice/compare/2.20.3...2.21.0) (2026-12-03)
+
+
+### Features
+
+* **auth:** optional allowlist for OAuth client hosts ([53079dd](https://github.com/mctlhq/mctl-alice/commit/53079ddd1a85f9d6d05b3413aeb3d81ac139ab9a))
+* **auth:** optional allowlist for OAuth client hosts ([31c35ea](https://github.com/mctlhq/mctl-alice/commit/31c35eaeddfeca90deeae9bab2653f39df2f0c93))
+
+## [2.20.3](https://github.com/mctlhq/mctl-alice/compare/2.20.2...2.20.3) (2026-11-29)
+
+
+### Bug Fixes
+
+* check playback actions against commandMap own keys ([b383fa4](https://github.com/mctlhq/mctl-alice/commit/b383fa4c95f68e3c835124ec166edeb83097b86c))
+* send alice_media_control through the narrow Quasar path ([19d512a](https://github.com/mctlhq/mctl-alice/commit/19d512a9cf62b47a9f38f1dc1ccc98c1e51b28f3))
+* send alice_media_control through the narrow Quasar path ([b8b2326](https://github.com/mctlhq/mctl-alice/commit/b8b23269bd8f0b9a85f70919683da05b877b0b2e))
+
+## [2.20.2](https://github.com/mctlhq/mctl-alice/compare/2.20.1...2.20.2) (2026-11-28)
+
+
+### Bug Fixes
+
+* give alice_set_volume the narrow Quasar path under iot:control ([b9b7d14](https://github.com/mctlhq/mctl-alice/commit/b9b7d144acda5a12d351408cb5812637f8692ed3))
+* give alice_set_volume the narrow Quasar path under iot:control ([244ee6f](https://github.com/mctlhq/mctl-alice/commit/244ee6f378e11be82775535ce1d559c4a485c846)), closes [#218](https://github.com/mctlhq/mctl-alice/issues/218)
+
+## [2.20.1](https://github.com/mctlhq/mctl-alice/compare/2.20.0...2.20.1) (2026-11-27)
+
+
+### Bug Fixes
+
+* give iot:control grants the Quasar path for play_music only ([718d850](https://github.com/mctlhq/mctl-alice/commit/718d850f6ab61a5dd85aa28d909aebcaa36eba86))
+* give iot:control grants the Quasar path for play_music only ([69b3810](https://github.com/mctlhq/mctl-alice/commit/69b38104a195a4a0b39f775b0eae95c426170c59)), closes [#213](https://github.com/mctlhq/mctl-alice/issues/213)
+
+## [2.20.0](https://github.com/mctlhq/mctl-alice/compare/2.19.0...2.20.0) (2026-11-27)
+
+
+### Features
+
+* play music through the Quasar scenario when IoT has no text_action ([42db525](https://github.com/mctlhq/mctl-alice/commit/42db525274400e5d0952bb8fc27aacd265d26fb4))
+* play music through the Quasar scenario when IoT has no text_action ([ba8d983](https://github.com/mctlhq/mctl-alice/commit/ba8d983be3a2f96a2621597f04e8783d23726f20)), closes [#213](https://github.com/mctlhq/mctl-alice/issues/213)
+
 ## [2.19.0](https://github.com/mctlhq/mctl-alice/compare/2.18.0...2.19.0) (2026-11-24)
 
 

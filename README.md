@@ -38,11 +38,17 @@ Set `PUBLIC_BASE_URL` to the exact origin browsers use to reach the server. With
 
 ### Request limits
 
+With `AUTH_REQUIRED=true` any client may register by default. Set `OAUTH_ALLOWED_REDIRECT_HOSTS` to a comma-separated list to limit this. An entry is a host (`claude.ai`: any https redirect on it, and client metadata documents served from it), a host with a path prefix (`example.com/r/custom-`: redirects only), or a full redirect URI matched exactly (`cursor://anysphere.cursor-mcp/oauth/callback`). Loopback `http` redirects are always accepted. The list is also applied at authorization, so an already registered client outside it can no longer start a new authorization; issued tokens keep refreshing. A malformed entry stops startup.
+
 Bodies are capped at 64 KiB (forms) and 1 MiB (MCP/REST JSON, `MAX_MCP_BODY_BYTES`), and OAuth, sign-in and MCP routes are rate limited per client (`RATE_LIMIT_REGISTER|TOKEN|AUTHORIZE|LOGIN|QR|QRSTATUS|ACCOUNT|MCP`, requests per minute). Behind a reverse proxy set `CLIENT_IP_HEADER` to a header the proxy overwrites with the client address (`cf-connecting-ip` behind Cloudflare), or `TRUST_PROXY_HOPS` to the number of trusted proxies so the address is taken from `X-Forwarded-For`; set either only behind a proxy you control, since otherwise clients can spoof their rate-limit key. See `SECURITY.md` for the defaults.
 
 ### Telemetry retention
 
 Telemetry samples older than `TELEMETRY_RETENTION_DAYS` (default `30`) are deleted in every mode, whether or not this instance samples: one minute after start and then every 6 hours, in batches of 5,000 rows. Each run logs one line with the number of rows deleted and the duration.
+
+### Socket watchdog
+
+Hosted mode only, off by default. It keeps one smart socket of one account switched on, for a socket that powers an always-on host. Set `DEVICE_WATCHDOG_MODE` to `keep-on` (or `observe` to publish readings without sending anything, for maintenance), `DEVICE_WATCHDOG_USER_ID` to the account ID shown on the account page (the one `alice_get_my_identity` returns), `DEVICE_WATCHDOG_DEVICE_ID` to the socket's device ID, and optionally `DEVICE_WATCHDOG_INTERVAL_MS` (default 60000, 10000 to 3600000). It reads the socket with the account's stored Yandex credentials and, when it is not confirmed on, sends "on"; it never sends "off", and it ignores any device that is not a socket. A failed read publishes no state. While the socket has no power or network, commands cannot reach it. Metrics: `mctl_alice_watchdog_info`, `_last_success_timestamp_seconds`, `_socket_online`, `_socket_on`, `_socket_power_watts`, `_checks_total` and `_turn_on_total`.
 
 ### Metrics
 

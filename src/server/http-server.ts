@@ -7,6 +7,7 @@ import { FORM_BODY_LIMIT, MCP_BODY_LIMIT, PayloadTooLargeError, parseRequestBody
 import { RateLimiter, clientAddress, rateLimitBucket, resolveRateLimits, trustProxyHopsFromEnv, clientIpHeaderFromEnv, type RateLimitBucket } from "./rate-limit.js";
 import { UpstreamCancelledError, UpstreamError, UpstreamTimeoutError, userRef } from "../client/upstream.js";
 import { authFailures, rateLimited, recordHttpRequest, registerSseStreamsSource, routeTemplate } from "../metrics.js";
+import { parseRedirectAllowlist } from "../auth/redirect-allowlist.js";
 import { QUIET_ROUTES, logEvent, requestId, toolLabel, uaFamily } from "../log.js";
 
 export { isLocalOrigin };
@@ -26,6 +27,8 @@ import { handleToolCall, checkScope, validScope, TOOL_SCOPES, type ToolCallConte
 import { StationService } from "../services/station-service.js";
 import { YandexIoTClient } from "../client/yandex-api.js";
 import { QuasarClient } from "../client/quasar-client.js";
+import { hostedIoTClient } from "../client/hosted-iot-client.js";
+import { SocketWatchdog, watchdogConfigFromEnv, type WatchdogConfig } from "../services/socket-watchdog.js";
 import {
   buildOAuthUrl,
   exchangeCodeForToken,
@@ -627,18 +630,9 @@ async function checkBearer(
           !await oauthStorage!.getUser(userId)) return fail("invalid_grant", "Invalid token owner or grant");
       const creds = await oauthStorage!.getUserCredentials(userId);
       if (!creds || (!creds.yandexAccessToken && !creds.quasarCookie)) return fail("reconnect_required", "Reconnect your Yandex account");
-      const client = creds.yandexAccessToken ? new YandexIoTClient(creds.yandexAccessToken, {
-        credentialsMode: "hosted", refreshToken: creds.yandexRefreshToken, userRef: userRef(userId),
-        onRefresh: async (accessToken, refreshToken, expiresIn) => {
-          if (!await oauthStorage!.getUser(userId)) throw new Error("Account deleted");
-          const current = await oauthStorage!.getUserCredentials(userId);
-          if (!current || current.yandexAccessToken !== creds.yandexAccessToken) throw new Error("Connection changed; retry");
-          await oauthStorage!.saveUserCredentials(userId, { ...current, yandexAccessToken: accessToken,
-            yandexRefreshToken: refreshToken || undefined,
-            yandexExpiresAt: expiresIn ? Date.now() + expiresIn * 1000 : undefined });
-        },
-      }) : undefined;
-      const quasar = record.scope.split(/\s+/).includes("quasar") && creds.quasarCookie
+      const client = creds.yandexAccessToken ? hostedIoTClient(oauthStorage!, userId, creds) : undefined;
+      const scopes = record.scope.split(/\s+/);
+      const cookieClient = () => creds.quasarCookie
         ? new QuasarClient({ credentialsMode: "hosted", cookie: creds.quasarCookie, userId, storage: oauthStorage,
           onCookieRefresh: async cookie => {
             const current = await oauthStorage!.getUserCredentials(userId);
@@ -647,8 +641,14 @@ async function checkBearer(
             creds.quasarCookie = cookie;
           },
         }) : undefined;
+      // Only `quasar` puts the cookie behind every tool. An `iot:control`
+      // grant gets it for alice_play_music, alice_set_volume and
+      // alice_media_control alone, which send nothing but a fixed command
+      // (plus a validated query or level) (#213 decision D1, #218, #221).
+      const quasar = scopes.includes("quasar") ? cookieClient() : undefined;
+      const narrowQuasar = quasar ?? (scopes.includes("iot:control") ? cookieClient() : undefined);
       return { authenticated: true, mode: "hosted", userId, clientId: record.clientId, scope: record.scope,
-        service: new StationService(client, quasar, telemetryStorage?.forUser(userId), "hosted") };
+        service: new StationService(client, quasar, telemetryStorage?.forUser(userId), "hosted", narrowQuasar) };
     }
     if (!authRequired && defaultService) {
       if (rawToken === process.env.YANDEX_OAUTH_TOKEN) return { authenticated: true, mode: "local", service: defaultService, scope: "*" };
@@ -771,6 +771,8 @@ export interface HttpServerOptions {
   expiredRecordPruning?: ExpiredRecordPrunerOptions | false;
   storage?: ITelemetryStorage;
   enableSampler?: boolean;
+  /** Socket watchdog; defaults to DEVICE_WATCHDOG_* (off under Vitest), `false` turns it off. Hosted mode only. */
+  watchdog?: WatchdogConfig | false;
   /** Retention schedule for telemetry samples; runs in every mode. `false` turns it off (the default under Vitest). */
   retention?: TelemetryRetentionOptions | false;
   oauthStorage?: IStorage;
@@ -849,6 +851,7 @@ export function createHttpServer(
     storage: oauthStorage,
     yandexCallbackUri,
     authRequired,
+    redirectAllowlist: parseRedirectAllowlist(process.env.OAUTH_ALLOWED_REDIRECT_HOSTS),
   });
 
   let quasarClient = authRequired ? undefined : new QuasarClient();
@@ -876,6 +879,10 @@ export function createHttpServer(
   const pruningOptions = options.expiredRecordPruning ?? (underTest ? false : {});
   const expiredRecords = pruningOptions === false ? null : new ExpiredRecordPruner(oauthStorage, pruningOptions);
   expiredRecords?.start();
+  // Hosted only: it acts with one stored account's credentials, named by the operator.
+  const watchdogConfig = options.watchdog ?? (underTest ? false : authRequired ? watchdogConfigFromEnv() : false);
+  const watchdog = watchdogConfig ? new SocketWatchdog(watchdogConfig, oauthStorage) : null;
+  watchdog?.start();
 
   // Keep track of active legacy SSE transports
   const sseTransports = new Map<string, SSEServerTransport>();
@@ -2711,6 +2718,7 @@ export function createHttpServer(
     unregisterSseStreams();
     retention?.stop();
     expiredRecords?.stop();
+    watchdog?.stop();
     if (!options.storage) void telemetryStorage.close();
   });
 

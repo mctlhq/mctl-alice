@@ -1,6 +1,6 @@
 {
   "name": "mctl-alice",
-  "version": "2.19.0",
+  "version": "2.22.1",
   "description": "Model Context Protocol (MCP) server for controlling Yandex Alice smart speakers via Yandex Cloud IoT API",
   "type": "module",
   "bin": {
@@ -33,7 +33,7 @@
   "license": "Apache-2.0",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "dotenv": "^18.0.9",
+    "dotenv": "^18.0.10",
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
     "zod": "^4.6.7"
@@ -44,6 +44,6 @@
     "@types/qrcode": "^1.5.6",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.1"
   }
 }

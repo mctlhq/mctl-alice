@@ -14,4 +14,4 @@ jobs:
     permissions:
       issues: write
       pull-requests: write
-    uses: mctlhq/.github/.github/workflows/agent-trailer.yml@4da1054ff766ca94cc5a0b92f40f384c8bf58d34
+    uses: mctlhq/.github/.github/workflows/agent-trailer.yml@5fea6c74a3319d0ae0468476dcd465a1c9a42035

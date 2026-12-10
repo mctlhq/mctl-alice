@@ -242,12 +242,15 @@ export function renderSetupPage(siteUrl: string): string {
     <div class="s-71e873 setup-sections">
       <section class="s-8f4f37" aria-labelledby="setup-prerequisites">
         <h2 class="section-title s-96cfba" id="setup-prerequisites" data-i18n="setup_prerequisites_title">Что понадобится</h2>
-        <p class="s-2a0ca8" data-i18n="setup_prerequisites_desc">Нужны Яндекс Станция или устройства, уже добавленные в «Дом с Алисой», и доступ к тому же аккаунту Яндекса. Используйте Claude или ChatGPT с возможностью добавления удалённого MCP-сервера. Для просмотра устройств достаточно разрешения iot:view. Quasar не нужен для этой первой проверки.</p>
+        <p class="s-2a0ca8" data-i18n="setup_prerequisites_desc">Нужны Яндекс Станция или устройства, уже добавленные в «Дом с Алисой», и доступ к тому же аккаунту Яндекса. Используйте ChatGPT, Claude или Codex с возможностью добавления удалённого MCP-сервера. Для просмотра устройств достаточно разрешения iot:view. Quasar не нужен для этой первой проверки.</p>
       </section>
 
       <section class="s-8f4f37" aria-labelledby="setup-tested">
         <h2 class="section-title s-96cfba" id="setup-tested" data-i18n="setup_tested_title">Проверенные клиенты</h2>
-        <ul class="s-a0190f" data-i18n-html="setup_tested_list"><li><strong>ChatGPT</strong>: откройте <em>Plugins</em> (chatgpt.com/plugins), нажмите <em>«+»</em>, выберите добавление custom MCP-сервера и вставьте MCP URL. ChatGPT сам откроет вход через Яндекс ID.</li><li><strong>Claude</strong> (claude.ai и Claude Desktop): <em>Customize → Connectors → «+» → Add custom connector</em>, вставьте MCP URL и нажмите <em>Add</em>, затем <em>Connect</em>.</li></ul>
+        <ul class="s-a0190f" data-i18n-html="setup_tested_list"><li><strong>ChatGPT</strong>: откройте <em>Plugins</em> (chatgpt.com/plugins), нажмите <em>«+»</em>, выберите добавление custom MCP-сервера и вставьте MCP URL. ChatGPT сам откроет вход через Яндекс ID.</li><li><strong>Claude</strong> (claude.ai и Claude Desktop): <em>Customize → Connectors → «+» → Add custom connector</em>, вставьте MCP URL и нажмите <em>Add</em>, затем <em>Connect</em>.</li><li><strong>Codex</strong>: выполните в терминале первую команду ниже, и Codex сам откроет вход через Яндекс ID. Если окно входа не открылось, выполните вторую. Расширение Codex для IDE и приложение ChatGPT для компьютера берут ту же настройку.</li></ul>
+        <p class="s-2a0ca8"><strong>Codex CLI:</strong></p>
+        <pre><code>codex mcp add alice --url <span class="mcp-url-slot">${mcpUrl}</span></code></pre>
+        <pre><code>codex mcp login alice</code></pre>
       </section>
 
       <section class="s-8f4f37" aria-labelledby="setup-voice-faq">

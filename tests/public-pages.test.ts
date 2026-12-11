@@ -115,6 +115,9 @@ describe("Public Informational Pages and Account Dashboard", () => {
     expect(value("setup_page_description")).not.toMatch(/Cursor/);
     expect(value("setup_tested_list")).toContain("chatgpt.com/plugins");
     expect(value("setup_tested_list")).not.toMatch(/Cursor|Claude Code|limited/);
+    expect(value("setup_tested_list")).toContain("<strong>Codex</strong>");
+    expect(value("setup_prerequisites_desc")).toContain("Codex");
+    expect(value("setup_other_desc")).not.toContain("Codex");
     expect(value("setup_voice_faq_desc")).not.toContain("Cursor");
     expect(value("setup_other_desc")).toContain("have not tested");
     for (const key of ["setup_page_title", "setup_page_description", "setup_page_h1", "setup_page_lead"]) {

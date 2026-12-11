@@ -286,6 +286,7 @@ describe("CSP, CORS and HTML hardening", () => {
       for (const [key, tag] of [
         ["setup_page_h1", "h1"], ["setup_page_lead", "p"], ["setup_tested_list", "ul"],
         ["setup_voice_faq_desc", "p"], ["setup_other_desc", "p"],
+        ["setup_prerequisites_desc", "p"],
       ]) {
         expect(inner(body, key, tag).trim(), key).toBe(ruDict(key));
       }
@@ -299,6 +300,16 @@ describe("CSP, CORS and HTML hardening", () => {
       expect(inner(setupBody(), "setup_voice_faq_desc", "p")).not.toContain("Cursor");
       expect(inner(setupBody(), "setup_voice_faq_desc", "p")).toContain("Quasar");
       expect(inner(setupBody(), "setup_other_desc", "p")).toContain("не проверяли");
+    });
+
+    it("lists Codex as tested, with commands that carry this server's MCP URL", () => {
+      const body = setupBody();
+      expect(inner(body, "setup_tested_list", "ul")).toContain("<strong>Codex</strong>");
+      const section = body.slice(body.indexOf('id="setup-tested"'), body.indexOf('id="setup-voice-faq"'));
+      expect(section).toContain('codex mcp add alice --url <span class="mcp-url-slot">http://localhost/mcp</span>');
+      expect(section).toContain("codex mcp login alice");
+      expect(inner(body, "setup_prerequisites_desc", "p")).toContain("Codex");
+      expect(inner(body, "setup_other_desc", "p")).not.toContain("Codex");
     });
 
     it("claims nothing official in the head, H1 or intro", () => {

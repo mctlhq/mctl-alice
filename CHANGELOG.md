@@ -3,6 +3,14 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.23.0](https://github.com/mctlhq/mctl-alice/compare/2.22.1...2.23.0) (2026-12-11)
+
+
+### Features
+
+* **setup:** list Codex among the tested clients ([5db32f1](https://github.com/mctlhq/mctl-alice/commit/5db32f106d4c283d2b55d611eab625d28bae07c2))
+* **setup:** list Codex among the tested clients ([f99422b](https://github.com/mctlhq/mctl-alice/commit/f99422b57c62b4cd00f8b33cf82fe6c81f00c283))
+
 ## [2.22.1](https://github.com/mctlhq/mctl-alice/compare/2.22.0...2.22.1) (2026-12-04)
 
 

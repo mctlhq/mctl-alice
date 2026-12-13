@@ -28,6 +28,10 @@ const SERVICE_FIELDS: Record<string, string> = {
   team: "string", name: "string", imageTag: "string", host: "string", port: "string", componentType: "string", hasDatabase: "boolean",
 };
 
+/** ArgoCD's health and sync states; anything else is not a state, so not trusted. */
+const HEALTH_STATES = new Set(["Healthy", "Progressing", "Degraded", "Suspended", "Missing", "Unknown"]);
+const SYNC_STATES = new Set(["Synced", "OutOfSync", "Unknown"]);
+
 /** The mctl API's own "not deployed" note, word for word, for the asked service. */
 function notFoundNote(team: string, service: string): string {
   return `ArgoCD application not found: ${team}-${service} (service may not be deployed yet or uses a different naming convention)`;
@@ -62,7 +66,9 @@ export function parseServiceStatus(data: unknown, asked?: { team: string; servic
   if (!argocd || typeof argocd !== "object" || !service || typeof service !== "object") throw new MalformedStatusError();
   if (Array.isArray(argocd) || Array.isArray(service)) throw new MalformedStatusError();
   if (!knownFields(argocd, ARGOCD_FIELDS) || !knownFields(service, SERVICE_FIELDS)) throw new MalformedStatusError();
-  if (typeof argocd.health !== "string") throw new MalformedStatusError();
+  // Both states are always encoded (no omitempty) and must be real states: a
+  // sync field holding an error text must not leave "Healthy" standing.
+  if (!HEALTH_STATES.has(argocd.health) || !SYNC_STATES.has(argocd.syncStatus)) throw new MalformedStatusError();
   if (typeof service.name !== "string" || !service.name) throw new MalformedStatusError();
   // The answer must be about what was asked: the service, its team and the
   // ArgoCD application the mctl API names <team>-<service>.
@@ -75,8 +81,7 @@ export function parseServiceStatus(data: unknown, asked?: { team: string; servic
   return {
     service: service.name,
     health: unconfirmed ? "Unknown" : argocd.health,
-    // A missing sync state stays missing: the reply then says it is unknown.
-    sync: typeof argocd.syncStatus === "string" ? argocd.syncStatus : "",
+    sync: argocd.syncStatus,
     version: typeof service.imageTag === "string" ? service.imageTag : "",
   };
 }
@@ -121,6 +126,53 @@ function parseJson(text: string): unknown {
   }
   if (hasDuplicateKeys(text)) throw new MalformedStatusError();
   return data;
+}
+
+/**
+ * fetch for the MCP client that refuses any JSON-RPC message repeating a key
+ * inside one object. The SDK parses each message with JSON.parse, which keeps
+ * the last copy silently: {"isError":true,"isError":false} would read as a
+ * success. Plain JSON bodies are checked whole, event streams per event.
+ */
+export async function strictJsonFetch(url: string | URL, init?: RequestInit): Promise<Response> {
+  const res = await fetch(url, init);
+  const type = res.headers.get("content-type") ?? "";
+  if (!res.body) return res;
+  const keep = { status: res.status, statusText: res.statusText, headers: res.headers };
+  if (type.includes("application/json")) {
+    const text = await res.text();
+    if (hasDuplicateKeys(text)) throw new MalformedStatusError();
+    return new Response(text, keep);
+  }
+  if (type.includes("text/event-stream")) {
+    const decoder = new TextDecoder();
+    let pending = "";
+    let data: string[] = [];
+    const line = (l: string) => {
+      if (l === "") {
+        if (data.length && hasDuplicateKeys(data.join("\n"))) throw new MalformedStatusError();
+        data = [];
+      } else if (l.startsWith("data:")) {
+        data.push(l.slice(l.startsWith("data: ") ? 6 : 5));
+      }
+    };
+    const body = res.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        pending += decoder.decode(chunk, { stream: true });
+        const lines = pending.split(/\r\n|\r|\n/);
+        pending = lines.pop() ?? "";
+        lines.forEach(line);
+        controller.enqueue(chunk);
+      },
+      flush() {
+        pending += decoder.decode();
+        if (pending) line(pending);
+        line("");
+      },
+    }));
+    return new Response(body, keep);
+  }
+  return res;
 }
 
 /**
@@ -193,6 +245,7 @@ export class McpStatusSource implements StatusSource {
     if (!this.client) {
       const transport = new StreamableHTTPClientTransport(new URL(this.url), {
         requestInit: { headers: { Authorization: `Bearer ${this.token}` } },
+        fetch: strictJsonFetch,
       });
       const client = new Client({ name: "mctl-alice-dialogs", version: VERSION });
       // The timer bounds the whole handshake (initialize and the initialized

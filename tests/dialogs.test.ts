@@ -328,9 +328,13 @@ describe("mctl service status parsing", () => {
     expect(() => parseServiceStatus({ argocd: { health: "Healthy", syncStatus: "Synced" }, service: {} })).toThrow();
   });
 
-  it("keeps a missing sync state missing", () => {
-    const status = parseServiceStatus({ argocd: { health: "Healthy" }, service: { name: "mctl-alice", imageTag: "1" } });
-    expect(status?.sync).toBe("");
+  it("refuses a missing or unknown health or sync state", () => {
+    const service = { name: "mctl-alice", imageTag: "1" };
+    // mctl-api always encodes both; an error text in place of a state is not a state.
+    expect(() => parseServiceStatus({ argocd: { health: "Healthy" }, service })).toThrow();
+    expect(() => parseServiceStatus({ argocd: { health: "Healthy", syncStatus: "error: ArgoCD read timed out" }, service })).toThrow();
+    expect(() => parseServiceStatus({ argocd: { health: "Fine", syncStatus: "Synced" }, service })).toThrow();
+    expect(parseServiceStatus({ argocd: { health: "Healthy", syncStatus: "Unknown" }, service })?.sync).toBe("Unknown");
   });
 });
 
@@ -474,6 +478,7 @@ describe("McpStatusSource against an MCP server", () => {
     let httpStatus = 0;
     let delayInitMs = 0;
     let hangInitialized = false;
+    let duplicateEnvelope = false;
     let initializes = 0;
     const seen: { auth?: string; args?: unknown; posts: number } = { posts: 0 };
     const httpServer = http.createServer(async (req, res) => {
@@ -536,6 +541,15 @@ describe("McpStatusSource against an MCP server", () => {
       if (httpStatus && parsed?.method === "tools/call") {
         res.writeHead(httpStatus, { "content-type": "text/plain" });
         res.end("slow down");
+        return;
+      }
+      if (duplicateEnvelope && parsed?.method === "tools/call") {
+        // Valid JSON-RPC framing, but "isError" twice: JSON.parse would keep the last.
+        const text = JSON.stringify(JSON.stringify({
+          argocd: { name: "labs-mctl-alice", health: "Healthy", syncStatus: "Synced" }, service: { team: "labs", name: "mctl-alice" },
+        }));
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(`{"jsonrpc":"2.0","id":${JSON.stringify(parsed.id)},"result":{"isError":true,"isError":false,"content":[{"type":"text","text":${text}}]}}`);
         return;
       }
       if (disableTool && parsed?.method === "tools/call") {
@@ -613,6 +627,11 @@ describe("McpStatusSource against an MCP server", () => {
       await expect(source.getStatus("labs", "not-found-other-app")).rejects.toThrow(/unexpected result/);
       // Only one text block is read: an embedded resource may carry a failure.
       await expect(source.getStatus("labs", "structured-and-resource")).rejects.toThrow(/unexpected result/);
+      // A JSON-RPC message that repeats a key is refused before the SDK reads it.
+      duplicateEnvelope = true;
+      await expect(source.getStatus("labs", "mctl-alice")).rejects.toThrow();
+      duplicateEnvelope = false;
+      expect((await source.getStatus("labs", "mctl-alice"))?.health).toBe("Degraded");
       disableTool = true;
       await expect(source.getStatus("labs", "mctl-alice")).rejects.toBeInstanceOf(McpError);
       // -32000 is also the SDK's ConnectionClosed code; sent by a server it is still just an answer.

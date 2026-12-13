@@ -162,8 +162,8 @@ function switcherHtml(lang: Lang, pagePath: string): string {
   const link = (l: Lang, href: string, label: string, short: string): string =>
     `<a class="lang-btn${l === lang ? " is-active" : ""}" lang="${l}" hreflang="${l}" href="${href}" aria-label="${label}"${l === lang ? ' aria-current="page"' : ""}>${short}</a>`;
   return `<nav class="lang-switcher" id="lang-switcher" aria-label="Language / Язык">
-        ${link("ru", pagePath, "Русский", "RU")}
         ${link("en", enPath(pagePath), "English", "EN")}
+        ${link("ru", pagePath, "Русский", "RU")}
       </nav>`;
 }
 

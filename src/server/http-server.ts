@@ -316,8 +316,8 @@ ${breadcrumbs}
     </nav>
     <div class="mx-tools">
       <div class="mx-switch"><div class="lang-switcher" id="lang-switcher" role="group" aria-label="Выбор языка / Language selection">
-        <button class="lang-btn is-active" id="lang-btn-ru" type="button" data-lang="ru" lang="ru" aria-label="Русский" aria-pressed="true">RU</button>
         <button class="lang-btn" id="lang-btn-en" type="button" data-lang="en" lang="en" aria-label="English" aria-pressed="false">EN</button>
+        <button class="lang-btn is-active" id="lang-btn-ru" type="button" data-lang="ru" lang="ru" aria-label="Русский" aria-pressed="true">RU</button>
       </div></div><div class="mx-switch" role="group" aria-label="Тема" data-i18n-aria-label="nav_theme">
         <button type="button" data-mx-theme="light" aria-label="Светлая тема" data-i18n-aria-label="theme_light"><svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
 <button type="button" data-mx-theme="dark" aria-label="Тёмная тема" data-i18n-aria-label="theme_dark"><svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/></svg></button>

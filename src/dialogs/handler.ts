@@ -2,6 +2,7 @@ import type http from "node:http";
 import crypto from "node:crypto";
 import { logEvent } from "../log.js";
 import { FORM_BODY_LIMIT, PayloadTooLargeError, readRequestBody, sendPayloadTooLarge } from "../server/request-body.js";
+import { hasDuplicateKeys } from "./json.js";
 import { TOO_SLOW, UNAVAILABLE, UNSUPPORTED, answerUtterance, type SkillConfig, type StatusSource } from "./skill.js";
 
 export interface DialogsOptions {
@@ -62,8 +63,10 @@ export async function handleDialogs(
   if (!skill || !secret || !secretMatches(secret, skill.secretSha256)) return notFound(res);
 
   let body: any;
+  let raw: string;
   try {
-    body = JSON.parse(await readRequestBody(req, { limit: FORM_BODY_LIMIT }));
+    raw = await readRequestBody(req, { limit: FORM_BODY_LIMIT });
+    body = JSON.parse(raw);
   } catch (err) {
     if (err instanceof PayloadTooLargeError) return sendPayloadTooLarge(res);
     res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
@@ -73,12 +76,15 @@ export async function handleDialogs(
   if (!body || typeof body !== "object" || body.session?.skill_id !== skill.skillId) return notFound(res);
 
   const started = performance.now();
-  const request = body.request && typeof body.request === "object" ? body.request : {};
+  const request = body.request && typeof body.request === "object" && !Array.isArray(body.request) ? body.request : {};
   const utterance = typeof request.original_utterance === "string" ? request.original_utterance
     : typeof request.command === "string" ? request.command : "";
   // A field that is present but not text is a malformed request, not an
   // empty phrase: it must not be greeted and logged as "ok".
-  const malformed = [request.original_utterance, request.command].some((v) => v !== undefined && typeof v !== "string");
+  // So is a request that is not an object, and one that repeats a key, which
+  // JSON.parse would have read as its last copy only.
+  const malformed = request !== body.request || hasDuplicateKeys(raw)
+    || [request.original_utterance, request.command].some((v) => v !== undefined && typeof v !== "string");
   let result = "ok";
   let text: string;
   if (malformed) {

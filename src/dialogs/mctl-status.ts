@@ -218,6 +218,13 @@ export async function strictJsonFetch(url: string | URL, init?: RequestInit): Pr
   // status (404 session expiry, 429, 5xx) goes to the SDK as is, so it still
   // sees the status and reacts to it.
   if (!res.ok || !res.body) return res;
+  // A request is answered with 200 and a notification with 202 (no body).
+  // Any other success, such as 206 Partial Content, is not a whole answer.
+  if (res.status === 202) return res;
+  if (res.status !== 200) {
+    await res.body.cancel().catch(() => {});
+    throw new MalformedStatusError();
+  }
   // The same reading of Content-Type the SDK uses to pick how it parses the body.
   const type = mediaTypeEssence(res.headers.get("content-type"));
   const keep = { status: res.status, statusText: res.statusText, headers: res.headers };

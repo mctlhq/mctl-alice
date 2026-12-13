@@ -457,6 +457,17 @@ describe("mctl service status parsing", () => {
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(once);
   });
 
+  it("refuses a success other than 200 or 202", async () => {
+    const body = new TextEncoder().encode('{"jsonrpc":"2.0","id":1,"result":{}}');
+    const stream = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(body); c.close(); } });
+    vi.stubGlobal("fetch", async () => new Response(stream, { status: 206, headers: { "content-type": "application/json" } }));
+    try {
+      await expect(strictJsonFetch("http://example.invalid/mcp")).rejects.toThrow(/unexpected result/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("leaves a non-2xx answer to the SDK untouched", async () => {
     const body = new TextEncoder().encode(`{"error":"${"x".repeat(1_100_000)}"}`);
     const stream = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(body); c.close(); } });
@@ -608,6 +619,25 @@ describe("POST /dialogs/<skill_id>/<secret>", () => {
       expect(((await res.json()) as any).response.text).toMatch(/Пока я умею только/);
       const line = logged.mock.calls.map((c) => String(c[0])).find((l) => l.includes('"msg":"dialogs"'));
       expect(JSON.parse(line!).result).toBe("malformed");
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it.each([
+    ["a null request", (p: any) => JSON.stringify({ ...p, request: null })],
+    ["a repeated command key", (p: any) => JSON.stringify(p).replace('"command":""', '"command":42,"command":"какой статус"')],
+  ])("answers %s as malformed without a lookup", async (_name, make) => {
+    const logged = vi.spyOn(console, "log").mockImplementation(() => {});
+    const before = source.calls.length;
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/dialogs/${SKILL_ID}/${SECRET}`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: (make as (p: any) => string)(body("")),
+      });
+      expect(((await res.json()) as any).response.text).toMatch(/Пока я умею только/);
+      const line = logged.mock.calls.map((c) => String(c[0])).find((l) => l.includes('"msg":"dialogs"'));
+      expect(JSON.parse(line!).result).toBe("malformed");
+      expect(source.calls.length).toBe(before);
     } finally {
       logged.mockRestore();
     }

@@ -43,17 +43,17 @@ const NAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 /** One URL path segment: Dialogs skill ids are UUIDs. */
 const SKILL_ID = /^[A-Za-z0-9-]{1,64}$/;
 
+/** How a service name is said: one space per run of hyphens, as the phrase's spaces are folded. */
+function spokenForm(service: string): string {
+  return service.split("-").filter(Boolean).join(" ");
+}
+
 /**
  * Parses DIALOGS_SKILLS (a JSON array of SkillConfig). Unset or blank means
  * no skills. Anything malformed throws, naming the entry and field but never
  * a value, so a typo stops startup instead of silently turning every webhook
  * into a 404 or leaving a skill looser than configured.
  */
-/** How a service name is said: one space per run of hyphens, as the phrase's spaces are folded. */
-function spokenForm(service: string): string {
-  return service.split("-").filter(Boolean).join(" ");
-}
-
 export function parseSkillsConfig(raw: string | undefined): SkillConfig[] {
   if (!raw || !raw.trim()) return [];
   const fail = (what: string): never => {
@@ -119,7 +119,7 @@ export const GREETING = "Спросите, какой статус релиза 
 export const HELP = "Я рассказываю о статусе сервисов. Спросите, например: какой статус релиза.";
 export const UNSUPPORTED = "Пока я умею только рассказывать о статусе сервисов. Спросите, какой статус релиза.";
 export const TOO_SLOW = "Не успела получить статус. Спросите ещё раз.";
-const UNAVAILABLE = "Сейчас не получается узнать статус. Попробуйте позже.";
+export const UNAVAILABLE = "Сейчас не получается узнать статус. Попробуйте позже.";
 
 const HEALTH: Record<string, string> = {
   Healthy: "работает нормально",
@@ -162,9 +162,9 @@ const WORD_CHAR = "[\\p{L}\\p{M}\\p{N}\\p{Pc}\\p{Pd}]";
  * name). Checked by code point, so a letter outside the Basic Multilingual
  * Plane next to the fragment also continues the word.
  */
-function hasWords(text: string, fragment: string): boolean {
+function wordsAt(text: string, fragment: string): number {
   const escaped = fragment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?<!${WORD_CHAR})${escaped}(?!${WORD_CHAR})`, "u").test(text);
+  return new RegExp(`(?<!${WORD_CHAR})${escaped}(?!${WORD_CHAR})`, "u").exec(text)?.index ?? -1;
 }
 
 /**
@@ -181,12 +181,18 @@ function pickService(text: string, skill: SkillConfig): string {
     // Spoken form: one space per hyphen run, as the phrase's spaces are folded.
     candidates.push([service, service, true], [spokenForm(service), service, true]);
   }
-  let best: [string, string] | undefined;
+  // The longest match wins; between equally long ones, the one said first.
+  // Neither depends on config order (an alias outranks a name only at the
+  // same place and length, and the list puts aliases first).
+  let best: { fragment: string; service: string; at: number } | undefined;
   for (const [fragment, service, whole] of candidates) {
-    const found = whole ? hasWords(text, fragment) : text.includes(fragment);
-    if (found && (!best || fragment.length > best[0].length)) best = [fragment, service];
+    const at = whole ? wordsAt(text, fragment) : text.indexOf(fragment);
+    if (at < 0) continue;
+    if (!best || fragment.length > best.fragment.length || (fragment.length === best.fragment.length && at < best.at)) {
+      best = { fragment, service, at };
+    }
   }
-  return best?.[1] ?? skill.defaultService;
+  return best?.service ?? skill.defaultService;
 }
 
 /** The reply to one utterance; never throws and never waits past `deadlineMs`. */

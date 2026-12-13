@@ -48,8 +48,8 @@ function knownFields(o: Record<string, unknown>, types: Record<string, string>):
 
 /**
  * Reads the result of mctl_get_service_status. Null only for the tool's
- * explicit "not deployed" answer (both objects null, optionally with the
- * API's exact note for the asked service); any other shape throws, so a
+ * explicit "not deployed" answer (both objects null, with the API's exact
+ * note for the asked service, which is required); any other shape throws, so a
  * broken or partial answer is never reported as "service not found" or as a
  * confirmed healthy state.
  */

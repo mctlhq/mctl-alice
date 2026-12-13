@@ -275,6 +275,17 @@ describe("dialogs skills config", () => {
     expect(() => parseSkillsConfig(JSON.stringify([{ ...skill, aliases: { "бэкенд": name } }]))).toThrow(/alias/);
   });
 
+  it.each([
+    ["какой статус web после обновления api", "labs/frontend"],
+    ["какой статус api после обновления web", "labs/backend"],
+  ])("takes the service said first between equal matches in «%s», whatever the config order", async (phrase, expected) => {
+    for (const aliases of [{ "web": "frontend", "api": "backend" }, { "api": "backend", "web": "frontend" }]) {
+      const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
+      await answerUtterance(phrase, { ...skill, aliases }, source, 1000);
+      expect(source.calls).toEqual([expected]);
+    }
+  });
+
   it("refuses two configured services that sound the same", () => {
     expect(() => parseSkillsConfig(JSON.stringify([{ ...skill, aliases: { "первый": "api-worker", "второй": "api--worker" } }]))).toThrow(/sound the same/);
     expect(() => parseSkillsConfig(JSON.stringify([{ ...skill, defaultService: "mctl-alice", aliases: { "x": "mctl--alice" } }]))).toThrow(/sound the same/);
@@ -553,6 +564,25 @@ describe("POST /dialogs/<skill_id>/<secret>", () => {
     const res = await post(`/dialogs/${SKILL_ID}/${SECRET}`, body("", { isNew: true }));
     const json: any = await res.json();
     expect(json.response.text).toMatch(/статус/);
+  });
+
+  it("logs a failed lookup as unavailable, not ok", async () => {
+    const bare = createHttpServer(0, { publicBaseUrl: "http://localhost", enableSampler: false, dialogs: { skills: [skill], deadlineMs: 1000 } });
+    await new Promise<void>((resolve) => bare.listen(0, "127.0.0.1", resolve));
+    const barePort = (bare.address() as import("node:net").AddressInfo).port;
+    const logged = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const res = await fetch(`http://127.0.0.1:${barePort}/dialogs/${SKILL_ID}/${SECRET}`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body("какой статус")),
+      });
+      expect(((await res.json()) as any).response.text).toMatch(/не получается/i);
+      const line = logged.mock.calls.map((c) => String(c[0])).find((l) => l.includes('"msg":"dialogs"'));
+      expect(JSON.parse(line!).result).toBe("unavailable");
+    } finally {
+      logged.mockRestore();
+      bare.closeAllConnections();
+      await new Promise<void>((r) => bare.close(() => r()));
+    }
   });
 
   it("answers the Dialogs ping without touching the source", async () => {

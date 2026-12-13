@@ -2,7 +2,7 @@ import type http from "node:http";
 import crypto from "node:crypto";
 import { logEvent } from "../log.js";
 import { FORM_BODY_LIMIT, PayloadTooLargeError, readRequestBody, sendPayloadTooLarge } from "../server/request-body.js";
-import { TOO_SLOW, UNSUPPORTED, answerUtterance, type SkillConfig, type StatusSource } from "./skill.js";
+import { TOO_SLOW, UNAVAILABLE, UNSUPPORTED, answerUtterance, type SkillConfig, type StatusSource } from "./skill.js";
 
 export interface DialogsOptions {
   skills: SkillConfig[];
@@ -87,7 +87,9 @@ export async function handleDialogs(
       text = UNSUPPORTED;
     } else {
       text = await answerUtterance(utterance, skill, options.statusSource ?? unavailableSource, options.deadlineMs ?? DEFAULT_DEADLINE_MS);
+      // The log must say what the caller heard: a failed lookup is not "ok".
       if (text === TOO_SLOW) result = "timeout";
+      else if (text === UNAVAILABLE) result = "unavailable";
     }
   }
   reply(res, text, body.version);

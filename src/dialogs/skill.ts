@@ -90,7 +90,8 @@ export function parseSkillsConfig(raw: string | undefined): SkillConfig[] {
 }
 
 const STATUS_QUERY = /статус|верси|релиз|в порядке|работает/;
-const HELP_QUERY = /помощь|помоги|что ты умеешь|что умеешь/;
+// Whole words only: "помощью" or a longer name is not a request for help.
+const HELP_QUERY = /(^|[^а-яё])(помощь|помоги)([^а-яё]|$)|что (ты )?умеешь/;
 
 export const GREETING = "Спросите, какой статус релиза или как работает сервис.";
 export const HELP = "Я рассказываю о статусе сервисов. Спросите, например: какой статус релиза.";
@@ -172,7 +173,7 @@ function hasWords(text: string, fragment: string): boolean {
   for (let at = text.indexOf(fragment); at !== -1; at = text.indexOf(fragment, at + 1)) {
     const before = text[at - 1];
     const after = text[at + fragment.length];
-    if (!(before && /[a-zа-яё0-9-]/.test(before)) && !(after && /[a-z0-9-]/.test(after))) return true;
+    if (!(before && /[a-zа-яё0-9-]/.test(before)) && !(after && /[a-zа-яё0-9-]/.test(after))) return true;
   }
   return false;
 }
@@ -188,7 +189,8 @@ function hasWords(text: string, fragment: string): boolean {
 function pickService(text: string, skill: SkillConfig): string {
   const candidates: Array<[string, string, boolean]> = Object.entries(skill.aliases ?? {}).map(([f, s]) => [f, s, false]);
   for (const service of new Set([skill.defaultService, ...Object.values(skill.aliases ?? {})])) {
-    candidates.push([service, service, true], [service.replace(/-/g, " "), service, true]);
+    // Spoken form: one space per hyphen run, as the phrase's spaces are folded.
+    candidates.push([service, service, true], [service.split("-").filter(Boolean).join(" "), service, true]);
   }
   let best: [string, string] | undefined;
   for (const [fragment, service, whole] of candidates) {

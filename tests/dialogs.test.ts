@@ -223,6 +223,25 @@ describe("dialogs skills config", () => {
     expect(source.calls).toEqual([expected]);
   });
 
+  it.each([
+    // A configured name followed by more letters is not that name.
+    ["статус apiбот", { "бэкенд": "api" }, "labs/mctl-alice"],
+    // A repeated hyphen is one space when said.
+    ["статус api worker", { "бэкенд": "api--worker" }, "labs/api--worker"],
+    // "помощью" is not a request for help.
+    ["статус помощью", { "помощью": "mctl-support" }, "labs/mctl-support"],
+  ])("reads «%s» against configured names", async (phrase, aliases, expected) => {
+    const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
+    await answerUtterance(phrase, { ...skill, aliases }, source, 1000);
+    expect(source.calls).toEqual([expected]);
+  });
+
+  it("still answers a plain request for help", async () => {
+    const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
+    expect(await answerUtterance("помощь", skill, source, 1000)).toBe(await answerUtterance("что ты умеешь", skill, source, 1000));
+    expect(source.calls).toEqual([]);
+  });
+
   it("matches an alias configured with a run of spaces", async () => {
     const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
     const [spaced] = parseSkillsConfig(JSON.stringify([{ ...skill, aliases: { "телеграм  бот": "mctl-bot" } }]));
@@ -259,7 +278,11 @@ describe("mctl service status parsing", () => {
   });
 
   it("returns null when the service is not deployed", () => {
-    expect(parseServiceStatus({ argocd: null, service: null, note: "not found" })).toBeNull();
+    expect(parseServiceStatus({ argocd: null, service: null })).toBeNull();
+    expect(parseServiceStatus({ argocd: null, service: null, note: "ArgoCD application not found: labs-x (service may not be deployed yet)" })).toBeNull();
+    // Any other extra field may carry a failure: not read as "not deployed".
+    expect(() => parseServiceStatus({ argocd: null, service: null, note: "read failed" })).toThrow();
+    expect(() => parseServiceStatus({ argocd: null, service: null, error: "boom" })).toThrow();
   });
 
   it("throws on a partial or unexpected result instead of reporting not found", () => {
@@ -435,6 +458,17 @@ describe("McpStatusSource against an MCP server", () => {
           structuredContent: { argocd: null, service: null },
           content: [{ type: "text" as const, text: JSON.stringify({ argocd: null, service: null }) }],
         };
+        if (args.service === "structured-and-json-note") return {
+          structuredContent: { argocd: null, service: null },
+          content: [{ type: "text" as const, text: JSON.stringify({ argocd: null, service: null, note: "read failed" }) }],
+        };
+        if (args.service === "text-null-with-note") return {
+          content: [{ type: "text" as const, text: JSON.stringify({ argocd: null, service: null, note: "read failed" }) }],
+        };
+        if (args.service === "structured-and-prose") return {
+          structuredContent: { argocd: { health: "Healthy", syncStatus: "Synced" }, service: { team: args.team, name: args.service, imageTag: "2.23.0" } },
+          content: [{ type: "text" as const, text: "mctl-alice is healthy" }],
+        };
         if (args.service === "tool-error") return { isError: true, content: [{ type: "text" as const, text: "boom" }] };
         return { content: [{ type: "text", text: JSON.stringify({
           argocd: { health: "Degraded", syncStatus: "OutOfSync" },
@@ -513,6 +547,11 @@ describe("McpStatusSource against an MCP server", () => {
       // structuredContent must agree with the text: a failure next to "not deployed" is not "not deployed".
       await expect(source.getStatus("labs", "structured-and-failure")).rejects.toThrow(/unexpected result/);
       expect(await source.getStatus("labs", "structured-and-mirror")).toBeNull();
+      // A JSON text that adds anything to "not deployed" is not "not deployed".
+      await expect(source.getStatus("labs", "structured-and-json-note")).rejects.toThrow(/unexpected result/);
+      await expect(source.getStatus("labs", "text-null-with-note")).rejects.toThrow(/unexpected result/);
+      // A prose summary next to a full structured status is set aside.
+      expect((await source.getStatus("labs", "structured-and-prose"))?.health).toBe("Healthy");
       disableTool = true;
       await expect(source.getStatus("labs", "mctl-alice")).rejects.toBeInstanceOf(McpError);
       // -32000 is also the SDK's ConnectionClosed code; sent by a server it is still just an answer.

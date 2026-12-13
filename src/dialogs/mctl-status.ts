@@ -13,6 +13,9 @@ export class MalformedStatusError extends Error {
   }
 }
 
+/** How the mctl API starts the note on its "not deployed" answer. */
+const NOT_FOUND_NOTE = "ArgoCD application not found: ";
+
 /**
  * Reads the result of mctl_get_service_status. Null only for the tool's
  * explicit "not deployed" answer (both objects null); any other shape throws,
@@ -22,7 +25,15 @@ export class MalformedStatusError extends Error {
 export function parseServiceStatus(data: unknown): ServiceStatus | null {
   if (!data || typeof data !== "object") throw new MalformedStatusError();
   const d = data as Record<string, any>;
-  if (d.argocd === null && d.service === null) return null;
+  if (d.argocd === null && d.service === null) {
+    // "Not deployed" must be unambiguous: an extra field may carry a failure.
+    // The mctl API adds only its own fixed not-found note (a failed ArgoCD
+    // read is an error answer there, never this shape).
+    const extra = Object.keys(d).filter((k) => k !== "argocd" && k !== "service");
+    const knownNote = extra.length === 1 && extra[0] === "note" && typeof d.note === "string" && d.note.startsWith(NOT_FOUND_NOTE);
+    if (extra.length > 0 && !knownNote) throw new MalformedStatusError();
+    return null;
+  }
   const argocd = d.argocd;
   const service = d.service;
   if (!argocd || typeof argocd !== "object" || !service || typeof service !== "object") throw new MalformedStatusError();
@@ -37,8 +48,7 @@ export function parseServiceStatus(data: unknown): ServiceStatus | null {
   };
 }
 
-function parseJson(text: unknown): unknown {
-  if (typeof text !== "string") throw new MalformedStatusError();
+function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
@@ -46,29 +56,47 @@ function parseJson(text: unknown): unknown {
   }
 }
 
-/** The status and the team it names, for comparing two copies of one answer. */
-function answerKey(data: unknown): string {
-  const status = parseServiceStatus(data);
-  return JSON.stringify(status && { ...status, team: (data as any).service.team });
+/** JSON with object keys sorted, so two copies of one answer compare equal. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value && typeof value === "object") {
+    const o = value as Record<string, unknown>;
+    return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
 }
 
 /**
  * The tool's answer. At most one text block: with several, one may report a
- * failure the other hides. When the result also carries structuredContent,
- * the text must be the same answer in JSON; a text that says something else,
- * such as a read failure next to an empty "not deployed" object, is not
- * trusted either way.
+ * failure the other hides. Without structuredContent the text is the answer,
+ * as JSON. With it, a JSON text must be exactly the same answer; a prose text
+ * (the MCP spec only recommends a JSON copy) is set aside next to a full
+ * status, but not next to "not deployed", where it may be the only sign that
+ * the read failed.
  */
 function resultData(result: any): unknown {
   const texts = Array.isArray(result?.content) ? result.content.filter((c: any) => c?.type === "text") : [];
   if (texts.length > 1) throw new MalformedStatusError();
-  const fromText = texts.length === 1 ? parseJson(texts[0].text) : undefined;
-  if (result?.structuredContent) {
-    if (texts.length === 1 && answerKey(fromText) !== answerKey(result.structuredContent)) throw new MalformedStatusError();
-    return result.structuredContent;
+  const text: unknown = texts[0]?.text;
+  if (texts.length === 1 && typeof text !== "string") throw new MalformedStatusError();
+  const structured = result?.structuredContent;
+  if (!structured) {
+    if (typeof text !== "string") throw new MalformedStatusError();
+    return parseJson(text);
   }
-  if (texts.length !== 1) throw new MalformedStatusError();
-  return fromText;
+  if (typeof text === "string") {
+    let fromText: unknown;
+    let isJson = true;
+    try {
+      fromText = JSON.parse(text);
+    } catch {
+      isJson = false;
+    }
+    if (isJson ? canonical(fromText) !== canonical(structured) : parseServiceStatus(structured) === null) {
+      throw new MalformedStatusError();
+    }
+  }
+  return structured;
 }
 
 /**

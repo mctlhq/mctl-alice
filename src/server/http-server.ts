@@ -333,6 +333,10 @@ ${breadcrumbs}
   <nav class="page-sections" aria-label="Alice">
     <a href="/setup" data-i18n="nav_setup">Настройка</a>
     <a href="/account" data-i18n="nav_account">Доступ</a>
+    <a href="/about" data-i18n="footer_about">О сервисе</a>
+    <a href="/privacy" data-i18n="footer_privacy">Конфиденциальность</a>
+    <a href="/terms" data-i18n="footer_terms">Условия</a>
+    <a href="/security" data-i18n="footer_security">Безопасность</a>
   </nav>
   <div class="form-card">
     ${contentHtml}

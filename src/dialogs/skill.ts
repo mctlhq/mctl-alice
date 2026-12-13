@@ -78,9 +78,10 @@ export function parseSkillsConfig(raw: string | undefined): SkillConfig[] {
     if (s.aliases !== undefined) {
       if (!s.aliases || typeof s.aliases !== "object" || Array.isArray(s.aliases)) fail(`entry ${i}: aliases must be an object`);
       for (const [k, v] of Object.entries(s.aliases as Record<string, unknown>)) {
-        const key = k.trim().toLowerCase();
+        // Folded as the phrase is, so "телеграм  бот" still matches what is said.
+        const key = k.replace(/\s+/g, " ").trim().toLowerCase();
         if (typeof v !== "string" || !NAME.test(v) || !key) fail(`entry ${i}: alias is invalid`);
-        if (Object.hasOwn(aliases, key)) fail(`entry ${i}: two aliases are the same after trimming and lower-casing`);
+        if (Object.hasOwn(aliases, key)) fail(`entry ${i}: two aliases are the same after folding spaces and lower-casing`);
         aliases[key] = v as string;
       }
     }
@@ -137,9 +138,9 @@ function words(text: string): string[] {
   return text.split(/\s+/).map((w) => w.replace(/^[^a-zа-яё0-9-]+|[^a-zа-яё0-9-]+$/g, "")).filter(Boolean);
 }
 
-/** Hyphen-joined, with repeated or edge hyphens folded; undefined unless a valid name. */
+/** Hyphen-joined as said or typed, never rewritten; undefined unless a valid name. */
 function asName(parts: string[]): string | undefined {
-  const name = parts.join("-").split("-").filter(Boolean).join("-");
+  const name = parts.join("-");
   return NAME.test(name) ? name : undefined;
 }
 

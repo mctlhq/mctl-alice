@@ -212,7 +212,7 @@ describe("dialogs skills config", () => {
     ["какой статус mctl pa server", "labs/mctl-pa-server"],
     ["какой статус mctl-a и mctl-pa-server", "labs/mctl-pa-server"],
     ["статус mctl-a mctl-pa-server", "labs/mctl-pa-server"],
-    ["статус mctl-pa--server", "labs/mctl-pa-server"],
+    ["статус mctl-pa--server", "labs/mctl-pa--server"],
     ["статус mctl-alice-worker", "labs/mctl-alice-worker"],
     ["статус mctl-a-b-c-d-e-f-g", "labs/mctl-a-b-c-d-e-f-g"],
     ["статус mctl-a-mctl-server", "labs/mctl-a-mctl-server"],
@@ -221,6 +221,13 @@ describe("dialogs skills config", () => {
     const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
     await answerUtterance(phrase, { ...skill, aliases: {} }, source, 1000);
     expect(source.calls).toEqual([expected]);
+  });
+
+  it("matches an alias configured with a run of spaces", async () => {
+    const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
+    const [spaced] = parseSkillsConfig(JSON.stringify([{ ...skill, aliases: { "телеграм  бот": "mctl-bot" } }]));
+    await answerUtterance("статус телеграм  бот", spaced!, source, 1000);
+    expect(source.calls).toEqual(["labs/mctl-bot"]);
   });
 
   it("prefers the longest matching alias whatever the config order", async () => {
@@ -420,6 +427,14 @@ describe("McpStatusSource against an MCP server", () => {
           { type: "text" as const, text: JSON.stringify({ argocd: null, service: null }) },
           { type: "text" as const, text: "read failed" },
         ] };
+        if (args.service === "structured-and-failure") return {
+          structuredContent: { argocd: null, service: null },
+          content: [{ type: "text" as const, text: "read failed" }],
+        };
+        if (args.service === "structured-and-mirror") return {
+          structuredContent: { argocd: null, service: null },
+          content: [{ type: "text" as const, text: JSON.stringify({ argocd: null, service: null }) }],
+        };
         if (args.service === "tool-error") return { isError: true, content: [{ type: "text" as const, text: "boom" }] };
         return { content: [{ type: "text", text: JSON.stringify({
           argocd: { health: "Degraded", syncStatus: "OutOfSync" },
@@ -495,6 +510,9 @@ describe("McpStatusSource against an MCP server", () => {
       await expect(source.getStatus("labs", "tool-error")).rejects.toThrow(/unexpected result/);
       // Several text blocks: one may carry a failure, so the answer is not trusted.
       await expect(source.getStatus("labs", "two-texts")).rejects.toThrow(/unexpected result/);
+      // structuredContent must agree with the text: a failure next to "not deployed" is not "not deployed".
+      await expect(source.getStatus("labs", "structured-and-failure")).rejects.toThrow(/unexpected result/);
+      expect(await source.getStatus("labs", "structured-and-mirror")).toBeNull();
       disableTool = true;
       await expect(source.getStatus("labs", "mctl-alice")).rejects.toBeInstanceOf(McpError);
       // -32000 is also the SDK's ConnectionClosed code; sent by a server it is still just an answer.

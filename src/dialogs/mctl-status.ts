@@ -37,17 +37,38 @@ export function parseServiceStatus(data: unknown): ServiceStatus | null {
   };
 }
 
-function resultData(result: any): unknown {
-  if (result?.structuredContent) return result.structuredContent;
-  // Exactly one text block: with several, one may report a failure the other hides.
-  const texts = Array.isArray(result?.content) ? result.content.filter((c: any) => c?.type === "text") : [];
-  const text = texts.length === 1 ? texts[0].text : undefined;
+function parseJson(text: unknown): unknown {
   if (typeof text !== "string") throw new MalformedStatusError();
   try {
     return JSON.parse(text);
   } catch {
     throw new MalformedStatusError();
   }
+}
+
+/** The status and the team it names, for comparing two copies of one answer. */
+function answerKey(data: unknown): string {
+  const status = parseServiceStatus(data);
+  return JSON.stringify(status && { ...status, team: (data as any).service.team });
+}
+
+/**
+ * The tool's answer. At most one text block: with several, one may report a
+ * failure the other hides. When the result also carries structuredContent,
+ * the text must be the same answer in JSON; a text that says something else,
+ * such as a read failure next to an empty "not deployed" object, is not
+ * trusted either way.
+ */
+function resultData(result: any): unknown {
+  const texts = Array.isArray(result?.content) ? result.content.filter((c: any) => c?.type === "text") : [];
+  if (texts.length > 1) throw new MalformedStatusError();
+  const fromText = texts.length === 1 ? parseJson(texts[0].text) : undefined;
+  if (result?.structuredContent) {
+    if (texts.length === 1 && answerKey(fromText) !== answerKey(result.structuredContent)) throw new MalformedStatusError();
+    return result.structuredContent;
+  }
+  if (texts.length !== 1) throw new MalformedStatusError();
+  return fromText;
 }
 
 /**

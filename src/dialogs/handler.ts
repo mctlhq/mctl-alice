@@ -85,9 +85,10 @@ export async function handleDialogs(
   // JSON.parse would have read as its last copy only.
   // A phrase request (SimpleUtterance, the only type answered) always carries
   // both fields as text, empty or not; without them it is not a phrase.
-  const phrase = request.type === undefined || request.type === "SimpleUtterance";
+  // Dialogs always names the request type; a request without one is malformed.
+  const phrase = request.type === "SimpleUtterance";
   const malformed = request !== body.request || hasDuplicateKeys(raw)
-    || (request.type !== undefined && typeof request.type !== "string")
+    || typeof request.type !== "string"
     || [request.original_utterance, request.command].some((v) => v !== undefined && typeof v !== "string")
     || (phrase && (typeof request.original_utterance !== "string" || typeof request.command !== "string"));
   let result = "ok";
@@ -99,7 +100,7 @@ export async function handleDialogs(
     result = "ping";
     text = "pong";
   } else {
-    if (request.type !== undefined && request.type !== "SimpleUtterance") {
+    if (!phrase) {
       result = "unsupported_type";
       text = UNSUPPORTED;
     } else {

@@ -908,10 +908,11 @@ export function createHttpServer(
   const browserId = (req: http.IncomingMessage) => parseCookies(req).mctl_session || "";
   const sseOwners = new Map<string, { userId?: string; clientId?: string; fingerprint: string }>();
   const fingerprint = (req: http.IncomingMessage) => createHash("sha256").update((req.headers.authorization || "").replace(/^Bearer +/i, "")).digest("hex");
-  const dialogs: DialogsOptions = options.dialogs ?? {
-    skills: parseSkillsConfig(process.env.DIALOGS_SKILLS),
-    statusSource: statusSourceFromEnv(),
-  };
+  // Skills given in code pass the same checks as DIALOGS_SKILLS (unique ids
+  // and secrets, valid names and aliases).
+  const dialogs: DialogsOptions = options.dialogs
+    ? { ...options.dialogs, skills: parseSkillsConfig(JSON.stringify(options.dialogs.skills)) }
+    : { skills: parseSkillsConfig(process.env.DIALOGS_SKILLS), statusSource: statusSourceFromEnv() };
   const limits = resolveRateLimits(options.rateLimits);
   const limiters = Object.fromEntries(
     (Object.keys(limits) as RateLimitBucket[]).map((bucket) => [bucket, new RateLimiter({ limit: limits[bucket], windowMs: 60_000 })]),

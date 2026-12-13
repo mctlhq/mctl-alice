@@ -205,6 +205,12 @@ function pickService(text: string, skill: SkillConfig): string {
   return best?.service ?? skill.defaultService;
 }
 
+function isStatusFor(result: unknown, service: string): boolean {
+  if (!result || typeof result !== "object") return false;
+  const r = result as Record<string, unknown>;
+  return r.service === service && typeof r.health === "string" && typeof r.sync === "string" && typeof r.version === "string";
+}
+
 /** The reply to one utterance; never throws and never waits past `deadlineMs`. */
 export async function answerUtterance(utterance: string, skill: SkillConfig, source: StatusSource, deadlineMs: number): Promise<string> {
   const text = utterance.replace(/\s+/g, " ").trim().toLowerCase();
@@ -226,7 +232,9 @@ export async function answerUtterance(utterance: string, skill: SkillConfig, sou
     // name: the service may be undeployed or named differently, as its note says.
     // Only an explicit null means "not found"; anything else that is not a
     // status (undefined from a source that fell through, say) is a failure.
-    if (result !== null && (typeof result !== "object" || typeof result.health !== "string")) return UNAVAILABLE;
+    // A status must be whole and about the service that was asked for: a
+    // partial result, or a cached one for another service, is a failure.
+    if (result !== null && !isStatusFor(result, service)) return UNAVAILABLE;
     if (result === null) return `Не нашла в ArgoCD приложение для сервиса ${spoken(service)}. Возможно, он ещё не развёрнут или называется иначе.`;
     return describeStatus(service, result);
   } catch {

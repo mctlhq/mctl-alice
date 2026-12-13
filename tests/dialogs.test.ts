@@ -145,6 +145,8 @@ describe("dialogs skills config", () => {
     ["the removed allowlist", JSON.stringify([{ ...skill, allowedUsers: [sha256("owner")] }])],
     ["a bad alias", JSON.stringify([{ ...skill, aliases: { "x": "Not A Name" } }])],
     ["a duplicate skill id", JSON.stringify([skill, { ...skill, secretSha256: sha256("other") }])],
+    ["a skill id with a slash", JSON.stringify([{ ...skill, skillId: "team/alice" }])],
+    ["aliases that collide after normalising", JSON.stringify([{ ...skill, aliases: { "телеграм": "mctl-telegram", " Телеграм ": "mctl-alice" } }])],
   ])("refuses %s instead of dropping it silently, without echoing the value", (_what, raw) => {
     let message = "";
     try { parseSkillsConfig(raw); } catch (err) { message = (err as Error).message; }
@@ -312,6 +314,8 @@ describe("McpStatusSource against an MCP server", () => {
     const { StreamableHTTPServerTransport } = await import("@modelcontextprotocol/sdk/server/streamableHttp.js");
     const { z } = await import("zod");
     const { McpStatusSource } = await import("../src/dialogs/mctl-status.js");
+    const { McpError } = await import("@modelcontextprotocol/sdk/types.js");
+    let disableTool = false;
     const seen: { auth?: string; args?: unknown; posts: number } = { posts: 0 };
     const httpServer = http.createServer(async (req, res) => {
       seen.auth = req.headers.authorization;
@@ -325,10 +329,19 @@ describe("McpStatusSource against an MCP server", () => {
           service: { team: args.service === "other-team" ? "admins" : args.team, name: args.service === "spoofed" ? "mctl-alice" : args.service, imageTag: "2.23.0" },
         }) }] };
       });
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(c as Buffer);
+      const parsed = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
+      // A JSON-RPC error response, as a server sends for an internal failure.
+      if (disableTool && parsed?.method === "tools/call") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ jsonrpc: "2.0", id: parsed.id, error: { code: -32603, message: "internal" } }));
+        return;
+      }
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
       res.on("close", () => { transport.close(); mcp.close(); });
       await mcp.connect(transport);
-      await transport.handleRequest(req, res);
+      await transport.handleRequest(req, res, parsed);
     });
     await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
     const port = (httpServer.address() as import("node:net").AddressInfo).port;
@@ -351,6 +364,9 @@ describe("McpStatusSource against an MCP server", () => {
       await expect(source.getStatus("labs", "spoofed")).rejects.toThrow(/unexpected result/);
       await expect(source.getStatus("labs", "other-team")).rejects.toThrow(/unexpected result/);
       await expect(source.getStatus("labs", "tool-error")).rejects.toThrow(/unexpected result/);
+      disableTool = true;
+      await expect(source.getStatus("labs", "mctl-alice")).rejects.toBeInstanceOf(McpError);
+      disableTool = false;
       // Neither rejection reset the shared client.
       const afterRejects = seen.posts;
       await source.getStatus("labs", "mctl-alice");

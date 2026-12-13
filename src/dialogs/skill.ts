@@ -36,6 +36,8 @@ export interface StatusSource {
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
+/** One URL path segment: Dialogs skill ids are UUIDs. */
+const SKILL_ID = /^[A-Za-z0-9-]{1,64}$/;
 
 /**
  * Parses DIALOGS_SKILLS (a JSON array of SkillConfig). Unset or blank means
@@ -60,7 +62,7 @@ export function parseSkillsConfig(raw: string | undefined): SkillConfig[] {
     if (!item || typeof item !== "object" || Array.isArray(item)) return fail(`entry ${i} is not an object`);
     const s = item as Record<string, unknown>;
     if ("allowedUsers" in s) fail(`entry ${i}: allowedUsers is not supported (the request user id is caller-supplied; the path secret is the credential)`);
-    if (typeof s.skillId !== "string" || !s.skillId.trim()) fail(`entry ${i}: skillId is missing`);
+    if (typeof s.skillId !== "string" || !SKILL_ID.test(s.skillId)) fail(`entry ${i}: skillId must be letters, digits and hyphens`);
     if (seen.has(s.skillId as string)) fail(`entry ${i}: skillId is listed twice`);
     seen.add(s.skillId as string);
     const secretSha256 = typeof s.secretSha256 === "string" ? s.secretSha256.toLowerCase() : "";
@@ -72,8 +74,10 @@ export function parseSkillsConfig(raw: string | undefined): SkillConfig[] {
     if (s.aliases !== undefined) {
       if (!s.aliases || typeof s.aliases !== "object" || Array.isArray(s.aliases)) fail(`entry ${i}: aliases must be an object`);
       for (const [k, v] of Object.entries(s.aliases as Record<string, unknown>)) {
-        if (typeof v !== "string" || !NAME.test(v) || !k.trim()) fail(`entry ${i}: alias is invalid`);
-        aliases[k.trim().toLowerCase()] = v as string;
+        const key = k.trim().toLowerCase();
+        if (typeof v !== "string" || !NAME.test(v) || !key) fail(`entry ${i}: alias is invalid`);
+        if (Object.hasOwn(aliases, key)) fail(`entry ${i}: two aliases are the same after trimming and lower-casing`);
+        aliases[key] = v as string;
       }
     }
     return { skillId: s.skillId as string, secretSha256, team: s.team as string, defaultService: s.defaultService as string, aliases };

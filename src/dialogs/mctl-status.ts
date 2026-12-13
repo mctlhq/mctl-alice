@@ -1,5 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { VERSION } from "../version.js";
 import type { ServiceStatus, StatusSource } from "./skill.js";
 
@@ -45,6 +46,18 @@ function resultData(result: any): unknown {
   } catch {
     throw new MalformedStatusError();
   }
+}
+
+/**
+ * Whether a failure means the shared connection is unusable. A malformed
+ * answer, a tool error or a JSON-RPC error response all arrived over a
+ * working connection, and other lookups may still be using it; only a
+ * closed connection or a transport failure (not an MCP answer) is.
+ */
+function connectionBroken(err: unknown): boolean {
+  if (err instanceof MalformedStatusError) return false;
+  if (err instanceof McpError) return err.code === ErrorCode.ConnectionClosed;
+  return true;
 }
 
 /**
@@ -94,9 +107,7 @@ export class McpStatusSource implements StatusSource {
       if (status && (status.service !== service || (data as any).service.team !== team)) throw new MalformedStatusError();
       return status;
     } catch (err) {
-      // A malformed answer or this caller's own deadline says nothing about the
-      // shared connection, and other lookups may still be using it.
-      if (!(err instanceof MalformedStatusError) && !signal?.aborted) await this.reset(connecting);
+      if (connectionBroken(err) && !signal?.aborted) await this.reset(connecting);
       throw err;
     }
   }

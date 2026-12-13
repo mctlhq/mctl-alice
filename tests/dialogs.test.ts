@@ -145,6 +145,7 @@ describe("dialogs skills config", () => {
     ["the removed allowlist", JSON.stringify([{ ...skill, allowedUsers: [sha256("owner")] }])],
     ["a bad alias", JSON.stringify([{ ...skill, aliases: { "x": "Not A Name" } }])],
     ["a duplicate skill id", JSON.stringify([skill, { ...skill, secretSha256: sha256("other") }])],
+    ["two skills sharing a secret", JSON.stringify([skill, { ...skill, skillId: "other-skill", team: "admins" }])],
     ["a skill id with a slash", JSON.stringify([{ ...skill, skillId: "team/alice" }])],
     ["aliases that collide after normalising", JSON.stringify([{ ...skill, aliases: { "телеграм": "mctl-telegram", " Телеграм ": "mctl-alice" } }])],
   ])("refuses %s instead of dropping it silently, without echoing the value", (_what, raw) => {
@@ -159,6 +160,16 @@ describe("dialogs skills config", () => {
     const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
     await answerUtterance("какой статус __proto__", parsed, source, 1000);
     expect(source.calls).toEqual(["labs/mctl-telegram"]);
+  });
+
+  it.each([
+    ["какой статус mctl-telegram", "labs/mctl-telegram"],
+    ["какой статус mctl telegram", "labs/mctl-telegram"],
+    ["статус mctl-pa-server", "labs/mctl-pa-server"],
+  ])("takes a service named in full from «%s»", async (phrase, expected) => {
+    const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
+    await answerUtterance(phrase, { ...skill, aliases: {} }, source, 1000);
+    expect(source.calls).toEqual([expected]);
   });
 
   it("prefers the longest matching alias whatever the config order", async () => {
@@ -325,6 +336,7 @@ describe("McpStatusSource against an MCP server", () => {
     const { McpError } = await import("@modelcontextprotocol/sdk/types.js");
     let disableTool = false;
     let rpcErrorCode = -32603;
+    let httpStatus = 0;
     const seen: { auth?: string; args?: unknown; posts: number } = { posts: 0 };
     const httpServer = http.createServer(async (req, res) => {
       seen.auth = req.headers.authorization;
@@ -342,6 +354,11 @@ describe("McpStatusSource against an MCP server", () => {
       for await (const c of req) chunks.push(c as Buffer);
       const parsed = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
       // A JSON-RPC error response, as a server sends for an internal failure.
+      if (httpStatus && parsed?.method === "tools/call") {
+        res.writeHead(httpStatus, { "content-type": "text/plain" });
+        res.end("slow down");
+        return;
+      }
       if (disableTool && parsed?.method === "tools/call") {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ jsonrpc: "2.0", id: parsed.id, error: { code: rpcErrorCode, message: "server error" } }));
@@ -379,6 +396,10 @@ describe("McpStatusSource against an MCP server", () => {
       rpcErrorCode = -32000;
       await expect(source.getStatus("labs", "mctl-alice")).rejects.toBeInstanceOf(McpError);
       disableTool = false;
+      // An HTTP error status such as 429 is an answer too.
+      httpStatus = 429;
+      await expect(source.getStatus("labs", "mctl-alice")).rejects.toThrow();
+      httpStatus = 0;
       // Neither rejection reset the shared client.
       const afterRejects = seen.posts;
       await source.getStatus("labs", "mctl-alice");

@@ -58,6 +58,7 @@ export function parseSkillsConfig(raw: string | undefined): SkillConfig[] {
   }
   if (!Array.isArray(list)) return fail("must be a JSON array");
   const seen = new Set<string>();
+  const secrets = new Set<string>();
   return list.map((item, i): SkillConfig => {
     if (!item || typeof item !== "object" || Array.isArray(item)) return fail(`entry ${i} is not an object`);
     const s = item as Record<string, unknown>;
@@ -67,6 +68,9 @@ export function parseSkillsConfig(raw: string | undefined): SkillConfig[] {
     seen.add(s.skillId as string);
     const secretSha256 = typeof s.secretSha256 === "string" ? s.secretSha256.toLowerCase() : "";
     if (!HEX64.test(secretSha256)) fail(`entry ${i}: secretSha256 must be 64 hex characters`);
+    // A shared secret would let one skill's URL reach another skill's team.
+    if (secrets.has(secretSha256)) fail(`entry ${i}: secretSha256 is used by an earlier entry`);
+    secrets.add(secretSha256);
     if (typeof s.team !== "string" || !NAME.test(s.team)) fail(`entry ${i}: team is invalid`);
     if (typeof s.defaultService !== "string" || !NAME.test(s.defaultService)) fail(`entry ${i}: defaultService is invalid`);
     // Null prototype: a key such as "__proto__" is stored as an ordinary alias.
@@ -126,8 +130,18 @@ export function describeStatus(service: string, status: ServiceStatus): string {
   return parts.join(" ");
 }
 
-/** The longest matching alias wins, so "телеграм бот" beats "телеграм" whatever the config order. */
+const SPOKEN_NAME = /(?:^|[^a-z0-9-])(mctl[- ][a-z0-9][a-z0-9-]{0,56})(?![a-z0-9-])/;
+
+/**
+ * The service a phrase is about: a service name said or typed in full
+ * ("mctl-telegram", "mctl telegram"), else the longest matching alias (so
+ * "телеграм бот" beats "телеграм" whatever the config order), else the
+ * skill's default. The team stays the skill's own, so a name can only pick
+ * among that team's services.
+ */
 function pickService(text: string, skill: SkillConfig): string {
+  const named = SPOKEN_NAME.exec(text)?.[1].replace(" ", "-");
+  if (named && NAME.test(named)) return named;
   let best: [string, string] | undefined;
   for (const [fragment, service] of Object.entries(skill.aliases ?? {})) {
     if (text.includes(fragment) && (!best || fragment.length > best[0].length)) best = [fragment, service];

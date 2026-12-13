@@ -1,5 +1,5 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import { VERSION } from "../version.js";
 import type { ServiceStatus, StatusSource } from "./skill.js";
@@ -51,12 +51,16 @@ function resultData(result: any): unknown {
 /**
  * Whether a failure means the shared connection is unusable. A malformed
  * answer, a tool error or any JSON-RPC error (whatever code a server sends)
- * arrived over a working connection, and other lookups may still be using
- * it. A connection that really closes is dropped by the client's onclose
- * handler instead; here only a transport failure (not an MCP answer) counts.
+ * arrived over a working connection, and other lookups may still be using it.
+ * An HTTP error status is also an answer (429, 5xx and so on), except 404,
+ * which for a Streamable HTTP session means the server no longer knows it.
+ * Anything else, such as a network failure, means the connection is gone.
+ * A connection that closes is also dropped by the client's onclose handler.
  */
 function connectionBroken(err: unknown): boolean {
-  return !(err instanceof MalformedStatusError) && !(err instanceof McpError);
+  if (err instanceof MalformedStatusError || err instanceof McpError) return false;
+  if (err instanceof StreamableHTTPError) return err.code === 404;
+  return true;
 }
 
 /**

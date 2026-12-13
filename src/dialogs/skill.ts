@@ -8,10 +8,12 @@
 export interface SkillConfig {
   /** Dialogs skill id; every request carries it in session.skill_id. */
   skillId: string;
-  /** SHA-256 (hex) of the secret path segment of the webhook URL. */
+  /**
+   * SHA-256 (hex) of the secret path segment of the webhook URL. Dialogs
+   * requests are unsigned, so this secret is the only credential: the user id
+   * inside a request is whatever the caller wrote and cannot restrict access.
+   */
   secretSha256: string;
-  /** SHA-256 (hex) of the Dialogs user ids allowed to use the skill; empty or absent = anyone who can reach it. */
-  allowedUsers?: string[];
   /** mctl team whose services the skill reports. */
   team: string;
   /** Service reported when the phrase names none. */
@@ -50,19 +52,17 @@ export function parseSkillsConfig(raw: string | undefined): SkillConfig[] {
     if (!item || typeof item !== "object") continue;
     const s = item as Record<string, unknown>;
     if (typeof s.skillId !== "string" || !s.skillId) continue;
-    if (typeof s.secretSha256 !== "string" || !HEX64.test(s.secretSha256)) continue;
+    const secretSha256 = typeof s.secretSha256 === "string" ? s.secretSha256.toLowerCase() : "";
+    if (!HEX64.test(secretSha256)) continue;
     if (typeof s.team !== "string" || !NAME.test(s.team)) continue;
     if (typeof s.defaultService !== "string" || !NAME.test(s.defaultService)) continue;
-    const allowedUsers = Array.isArray(s.allowedUsers)
-      ? s.allowedUsers.filter((u): u is string => typeof u === "string" && HEX64.test(u))
-      : undefined;
     const aliases: Record<string, string> = {};
     if (s.aliases && typeof s.aliases === "object") {
       for (const [k, v] of Object.entries(s.aliases as Record<string, unknown>)) {
         if (typeof v === "string" && NAME.test(v) && k.trim()) aliases[k.trim().toLowerCase()] = v;
       }
     }
-    out.push({ skillId: s.skillId, secretSha256: s.secretSha256, allowedUsers, team: s.team, defaultService: s.defaultService, aliases });
+    out.push({ skillId: s.skillId, secretSha256, team: s.team, defaultService: s.defaultService, aliases });
   }
   return out;
 }
@@ -74,7 +74,6 @@ export const GREETING = "Спросите, какой статус релиза 
 export const HELP = "Я рассказываю о статусе сервисов. Спросите, например: какой статус релиза.";
 export const UNSUPPORTED = "Пока я умею только рассказывать о статусе сервисов. Спросите, какой статус релиза.";
 export const TOO_SLOW = "Не успела получить статус. Спросите ещё раз.";
-export const NOT_ALLOWED = "Этот навык закрыт для вашего аккаунта.";
 const UNAVAILABLE = "Сейчас не получается узнать статус. Попробуйте позже.";
 
 const HEALTH: Record<string, string> = {
@@ -89,6 +88,7 @@ const SYNC: Record<string, string> = {
   Synced: "",
   OutOfSync: "Последние изменения ещё не применены.",
 };
+const SYNC_UNKNOWN = "Применены ли последние изменения, неизвестно.";
 
 /** Service names are read the way the voice reads them best: "mctl-alice" → "mctl alice". */
 function spoken(service: string): string {
@@ -99,11 +99,12 @@ function safeVersion(version: string): string {
   return /^[0-9A-Za-z][0-9A-Za-z._+-]{0,39}$/.test(version) ? version : "";
 }
 
-export function describeStatus(status: ServiceStatus): string {
+/** `service` is the name the skill asked for (validated config), never the name the source returned. */
+export function describeStatus(service: string, status: ServiceStatus): string {
   const health = HEALTH[status.health] ?? HEALTH.Unknown;
   const version = safeVersion(status.version);
-  const parts = [`Сервис ${spoken(status.service)} ${health}${version ? `, версия ${version}` : ""}.`];
-  const sync = SYNC[status.sync];
+  const parts = [`Сервис ${spoken(service)} ${health}${version ? `, версия ${version}` : ""}.`];
+  const sync = Object.hasOwn(SYNC, status.sync) ? SYNC[status.sync] : SYNC_UNKNOWN;
   if (sync) parts.push(sync);
   return parts.join(" ");
 }
@@ -131,7 +132,7 @@ export async function answerUtterance(utterance: string, skill: SkillConfig, sou
     const result = await Promise.race([source.getStatus(skill.team, service, controller.signal), late]);
     if (result === "late") return TOO_SLOW;
     if (!result) return `Не нашла сервис ${spoken(service)}.`;
-    return describeStatus(result);
+    return describeStatus(service, result);
   } catch {
     return controller.signal.aborted ? TOO_SLOW : UNAVAILABLE;
   } finally {

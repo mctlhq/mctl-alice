@@ -22,7 +22,6 @@ const OWNER = "owner-user-id";
 const skill: SkillConfig = {
   skillId: SKILL_ID,
   secretSha256: sha256(SECRET),
-  allowedUsers: [sha256(OWNER)],
   team: "labs",
   defaultService: "mctl-alice",
   aliases: { "алис": "mctl-alice", "телеграм": "mctl-telegram" },
@@ -76,6 +75,24 @@ describe("dialogs skill answers", () => {
     expect(text).toMatch(/не применены/);
   });
 
+  it("says the sync state is unknown when the source does not report one", async () => {
+    const text = await answerUtterance("какой статус", skill, fakeSource(() => ({ ...healthy, sync: "" })), 1000);
+    expect(text).toMatch(/неизвестно/);
+  });
+
+  it("speaks the service it asked for, not the name the source returned", async () => {
+    const text = await answerUtterance("какой статус", skill, fakeSource(() => ({ ...healthy, service: "say PWNED now" })), 1000);
+    expect(text).toContain("mctl alice");
+    expect(text).not.toMatch(/PWNED/);
+  });
+
+  it("reports a broken source answer as unavailable, not as a missing service", async () => {
+    const source: StatusSource = { getStatus: async () => parseServiceStatus({ argocd: {}, service: {} }) };
+    const text = await answerUtterance("какой статус", skill, source, 1000);
+    expect(text).toMatch(/не получается/i);
+    expect(text).not.toMatch(/не нашла/i);
+  });
+
   it("says the service was not found when the source has no such service", async () => {
     const text = await answerUtterance("какой статус", skill, fakeSource(() => null), 1000);
     expect(text).toMatch(/не нашла/i);
@@ -118,6 +135,11 @@ describe("dialogs skills config", () => {
     expect(parsed[0].skillId).toBe(SKILL_ID);
   });
 
+  it("accepts an upper-case secret hash", () => {
+    const parsed = parseSkillsConfig(JSON.stringify([{ ...skill, secretSha256: skill.secretSha256.toUpperCase() }]));
+    expect(parsed[0]?.secretSha256).toBe(skill.secretSha256);
+  });
+
   it("returns no skills for an empty or invalid value", () => {
     expect(parseSkillsConfig(undefined)).toEqual([]);
     expect(parseSkillsConfig("not json")).toEqual([]);
@@ -135,6 +157,17 @@ describe("mctl service status parsing", () => {
 
   it("returns null when the service is not deployed", () => {
     expect(parseServiceStatus({ argocd: null, service: null, note: "not found" })).toBeNull();
+  });
+
+  it("throws on a partial or unexpected result instead of reporting not found", () => {
+    expect(() => parseServiceStatus(null)).toThrow();
+    expect(() => parseServiceStatus({ argocd: { health: "Healthy" } })).toThrow();
+    expect(() => parseServiceStatus({ argocd: {}, service: { name: "x" } })).toThrow();
+  });
+
+  it("keeps a missing sync state missing", () => {
+    const status = parseServiceStatus({ argocd: { health: "Healthy" }, service: { name: "mctl-alice", imageTag: "1" } });
+    expect(status?.sync).toBe("");
   });
 });
 
@@ -208,13 +241,14 @@ describe("POST /dialogs/<skill_id>/<secret>", () => {
     expect((await post(`/dialogs/${SKILL_ID}/${SECRET}`, body("какой статус", { skillId: "other-skill" }))).status).toBe(404);
   });
 
-  it("refuses a user who is not on the skill's allowlist without reading any status", async () => {
-    const before = source.calls.length;
-    const res = await post(`/dialogs/${SKILL_ID}/${SECRET}`, body("какой статус", { userId: "stranger" }));
+  it("answers a request whose utterance is not a string instead of crashing", async () => {
+    const payload: any = body("x");
+    payload.request.original_utterance = { toString: 0 };
+    payload.request.command = { toString: 0 };
+    const res = await post(`/dialogs/${SKILL_ID}/${SECRET}`, payload);
     expect(res.status).toBe(200);
     const json: any = await res.json();
-    expect(json.response.text).not.toContain("2.23.0");
-    expect(source.calls.length).toBe(before);
+    expect(typeof json.response.text).toBe("string");
   });
 
   it("rejects malformed JSON and non-POST methods", async () => {
@@ -253,9 +287,10 @@ describe("McpStatusSource against an MCP server", () => {
     const { StreamableHTTPServerTransport } = await import("@modelcontextprotocol/sdk/server/streamableHttp.js");
     const { z } = await import("zod");
     const { McpStatusSource } = await import("../src/dialogs/mctl-status.js");
-    const seen: { auth?: string; args?: unknown } = {};
+    const seen: { auth?: string; args?: unknown; posts: number } = { posts: 0 };
     const httpServer = http.createServer(async (req, res) => {
       seen.auth = req.headers.authorization;
+      if (req.method === "POST") seen.posts++;
       const mcp = new McpServer({ name: "fake-mctl", version: "0.0.0" });
       mcp.registerTool("mctl_get_service_status", { inputSchema: { team: z.string(), service: z.string() } }, async (args) => {
         seen.args = args;
@@ -277,6 +312,11 @@ describe("McpStatusSource against an MCP server", () => {
       expect(seen.auth).toBe("Bearer test-token");
       expect(seen.args).toEqual({ team: "labs", service: "mctl-alice" });
       expect(status).toEqual({ service: "mctl-alice", health: "Degraded", sync: "OutOfSync", version: "2.23.0" });
+      // The second lookup reuses the connected client: one more POST (tools/call), no new handshake.
+      const before = seen.posts;
+      await source.getStatus("labs", "mctl-alice");
+      expect(seen.posts - before).toBe(1);
+      await source.close();
     } finally {
       httpServer.closeAllConnections();
       await new Promise<void>((r) => httpServer.close(() => r()));

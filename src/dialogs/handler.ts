@@ -2,7 +2,7 @@ import type http from "node:http";
 import crypto from "node:crypto";
 import { logEvent } from "../log.js";
 import { FORM_BODY_LIMIT, PayloadTooLargeError, readRequestBody, sendPayloadTooLarge } from "../server/request-body.js";
-import { NOT_ALLOWED, TOO_SLOW, UNSUPPORTED, answerUtterance, type SkillConfig, type StatusSource } from "./skill.js";
+import { TOO_SLOW, UNSUPPORTED, answerUtterance, type SkillConfig, type StatusSource } from "./skill.js";
 
 export interface DialogsOptions {
   skills: SkillConfig[];
@@ -45,7 +45,8 @@ const unavailableSource = {
 /**
  * POST /dialogs/<skill_id>/<secret>. Dialogs requests are unsigned, so the
  * secret path segment is the credential; it is compared as a SHA-256 hash in
- * constant time and never logged. Anything that does not match a configured
+ * constant time and never logged. The user id inside a request is caller
+ * supplied, so it is not used for access control. Anything that does not match a configured
  * skill answers 404, the same as a route that does not exist.
  */
 export async function handleDialogs(
@@ -72,20 +73,16 @@ export async function handleDialogs(
   if (!body || typeof body !== "object" || body.session?.skill_id !== skill.skillId) return notFound(res);
 
   const started = performance.now();
-  const utterance = String(body.request?.original_utterance ?? body.request?.command ?? "");
+  const request = body.request && typeof body.request === "object" ? body.request : {};
+  const utterance = typeof request.original_utterance === "string" ? request.original_utterance
+    : typeof request.command === "string" ? request.command : "";
   let result = "ok";
   let text: string;
   if (utterance.trim().toLowerCase() === "ping") {
     result = "ping";
     text = "pong";
   } else {
-    const userId = body.session?.user?.user_id ?? body.session?.application?.application_id;
-    const allowed = !skill.allowedUsers?.length
-      || (typeof userId === "string" && skill.allowedUsers.includes(sha256(userId).toString("hex")));
-    if (!allowed) {
-      result = "user_denied";
-      text = NOT_ALLOWED;
-    } else if (body.request?.type && body.request.type !== "SimpleUtterance") {
+    if (request.type !== undefined && request.type !== "SimpleUtterance") {
       result = "unsupported_type";
       text = UNSUPPORTED;
     } else {
@@ -94,6 +91,6 @@ export async function handleDialogs(
     }
   }
   reply(res, text, body.version);
-  // The skill id is the public half of the URL; the secret and user ids are never logged.
+  // The skill id is the public half of the URL; the secret is never logged.
   logEvent("info", "dialogs", { skill_id: skill.skillId, result, duration_ms: Math.round(performance.now() - started) });
 }

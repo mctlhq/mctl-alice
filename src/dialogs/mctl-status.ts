@@ -5,16 +5,31 @@ import type { ServiceStatus, StatusSource } from "./skill.js";
 
 const TOOL = "mctl_get_service_status";
 
-/** Reads the result of mctl_get_service_status; null when the service is not deployed. */
+export class MalformedStatusError extends Error {
+  constructor() {
+    super("status tool returned an unexpected result");
+    this.name = "MalformedStatusError";
+  }
+}
+
+/**
+ * Reads the result of mctl_get_service_status. Null only for the tool's
+ * explicit "not deployed" answer (both objects null); any other shape throws,
+ * so a broken or partial answer is never reported as "service not found" or
+ * as a confirmed healthy state.
+ */
 export function parseServiceStatus(data: unknown): ServiceStatus | null {
-  if (!data || typeof data !== "object") return null;
+  if (!data || typeof data !== "object") throw new MalformedStatusError();
   const d = data as Record<string, any>;
-  const argocd = d.argocd && typeof d.argocd === "object" ? d.argocd : null;
-  const service = d.service && typeof d.service === "object" ? d.service : null;
-  if (!argocd || !service || typeof service.name !== "string") return null;
+  if (d.argocd === null && d.service === null) return null;
+  const argocd = d.argocd;
+  const service = d.service;
+  if (!argocd || typeof argocd !== "object" || !service || typeof service !== "object") throw new MalformedStatusError();
+  if (typeof argocd.health !== "string") throw new MalformedStatusError();
   return {
-    service: service.name,
-    health: typeof argocd.health === "string" ? argocd.health : "Unknown",
+    service: typeof service.name === "string" ? service.name : "",
+    health: argocd.health,
+    // A missing sync state stays missing: the reply then says it is unknown.
     sync: typeof argocd.syncStatus === "string" ? argocd.syncStatus : "",
     version: typeof service.imageTag === "string" ? service.imageTag : "",
   };
@@ -23,35 +38,62 @@ export function parseServiceStatus(data: unknown): ServiceStatus | null {
 function resultData(result: any): unknown {
   if (result?.structuredContent) return result.structuredContent;
   const text = Array.isArray(result?.content) ? result.content.find((c: any) => c?.type === "text")?.text : undefined;
-  if (typeof text !== "string") return null;
+  if (typeof text !== "string") throw new MalformedStatusError();
   try {
     return JSON.parse(text);
   } catch {
-    return null;
+    throw new MalformedStatusError();
   }
 }
 
 /**
  * Status from the mctl API MCP server with a read-only bearer token. Calls
  * exactly one tool, mctl_get_service_status, for the team configured on the
- * skill; the token's own scope is what limits it to that tenant.
+ * skill; the token's own scope is what limits it to that tenant. One client
+ * is kept connected so a lookup does not repeat the initialize handshake; it
+ * is dropped and rebuilt after any failure.
  */
 export class McpStatusSource implements StatusSource {
+  private client: Promise<Client> | null = null;
+
   constructor(private readonly url: string, private readonly token: string) {}
 
+  private connect(): Promise<Client> {
+    if (!this.client) {
+      const transport = new StreamableHTTPClientTransport(new URL(this.url), {
+        requestInit: { headers: { Authorization: `Bearer ${this.token}` } },
+      });
+      const client = new Client({ name: "mctl-alice-dialogs", version: VERSION });
+      const connecting = client.connect(transport).then(() => client);
+      this.client = connecting;
+      connecting.catch(() => {
+        if (this.client === connecting) this.client = null;
+      });
+    }
+    return this.client;
+  }
+
+  private async reset(): Promise<void> {
+    const current = this.client;
+    this.client = null;
+    if (current) await current.then((c) => c.close(), () => {}).catch(() => {});
+  }
+
   async getStatus(team: string, service: string, signal?: AbortSignal): Promise<ServiceStatus | null> {
-    const transport = new StreamableHTTPClientTransport(new URL(this.url), {
-      requestInit: { headers: { Authorization: `Bearer ${this.token}` } },
-    });
-    const client = new Client({ name: "mctl-alice-dialogs", version: VERSION });
     try {
-      await client.connect(transport, { signal });
+      const client = await this.connect();
       const result = await client.callTool({ name: TOOL, arguments: { team, service } }, undefined, { signal });
       if ((result as any)?.isError) throw new Error("status tool returned an error");
       return parseServiceStatus(resultData(result));
-    } finally {
-      await client.close().catch(() => {});
+    } catch (err) {
+      // A malformed answer says nothing about the connection; anything else may.
+      if (!(err instanceof MalformedStatusError)) await this.reset();
+      throw err;
     }
+  }
+
+  async close(): Promise<void> {
+    await this.reset();
   }
 }
 

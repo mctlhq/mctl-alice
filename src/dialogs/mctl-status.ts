@@ -86,10 +86,12 @@ export class McpStatusSource implements StatusSource {
     try {
       const client = await connecting;
       const result = await client.callTool({ name: TOOL, arguments: { team, service } }, undefined, { signal });
-      if ((result as any)?.isError) throw new Error("status tool returned an error");
-      const status = parseServiceStatus(resultData(result));
-      // The answer must be about the service that was asked for.
-      if (status && status.service !== service) throw new MalformedStatusError();
+      // A tool-level error is an answer over a healthy connection: no reset.
+      if ((result as any)?.isError) throw new MalformedStatusError();
+      const data = resultData(result);
+      const status = parseServiceStatus(data);
+      // The answer must be about the team and service that were asked for.
+      if (status && (status.service !== service || (data as any).service.team !== team)) throw new MalformedStatusError();
       return status;
     } catch (err) {
       // A malformed answer or this caller's own deadline says nothing about the

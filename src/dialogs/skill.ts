@@ -55,16 +55,20 @@ export function parseSkillsConfig(raw: string | undefined): SkillConfig[] {
     return fail("not valid JSON");
   }
   if (!Array.isArray(list)) return fail("must be a JSON array");
+  const seen = new Set<string>();
   return list.map((item, i): SkillConfig => {
     if (!item || typeof item !== "object" || Array.isArray(item)) return fail(`entry ${i} is not an object`);
     const s = item as Record<string, unknown>;
     if ("allowedUsers" in s) fail(`entry ${i}: allowedUsers is not supported (the request user id is caller-supplied; the path secret is the credential)`);
     if (typeof s.skillId !== "string" || !s.skillId.trim()) fail(`entry ${i}: skillId is missing`);
+    if (seen.has(s.skillId as string)) fail(`entry ${i}: skillId is listed twice`);
+    seen.add(s.skillId as string);
     const secretSha256 = typeof s.secretSha256 === "string" ? s.secretSha256.toLowerCase() : "";
     if (!HEX64.test(secretSha256)) fail(`entry ${i}: secretSha256 must be 64 hex characters`);
     if (typeof s.team !== "string" || !NAME.test(s.team)) fail(`entry ${i}: team is invalid`);
     if (typeof s.defaultService !== "string" || !NAME.test(s.defaultService)) fail(`entry ${i}: defaultService is invalid`);
-    const aliases: Record<string, string> = {};
+    // Null prototype: a key such as "__proto__" is stored as an ordinary alias.
+    const aliases: Record<string, string> = Object.create(null);
     if (s.aliases !== undefined) {
       if (!s.aliases || typeof s.aliases !== "object" || Array.isArray(s.aliases)) fail(`entry ${i}: aliases must be an object`);
       for (const [k, v] of Object.entries(s.aliases as Record<string, unknown>)) {

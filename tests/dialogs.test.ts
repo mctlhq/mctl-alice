@@ -144,11 +144,19 @@ describe("dialogs skills config", () => {
     ["a bad secret hash", JSON.stringify([{ ...skill, secretSha256: "not-hex" }])],
     ["the removed allowlist", JSON.stringify([{ ...skill, allowedUsers: [sha256("owner")] }])],
     ["a bad alias", JSON.stringify([{ ...skill, aliases: { "x": "Not A Name" } }])],
+    ["a duplicate skill id", JSON.stringify([skill, { ...skill, secretSha256: sha256("other") }])],
   ])("refuses %s instead of dropping it silently, without echoing the value", (_what, raw) => {
     let message = "";
     try { parseSkillsConfig(raw); } catch (err) { message = (err as Error).message; }
     expect(message).toMatch(/^DIALOGS_SKILLS: /);
     expect(message).not.toContain(skill.secretSha256);
+  });
+
+  it("keeps an alias named __proto__ as an ordinary alias", async () => {
+    const [parsed] = parseSkillsConfig('[' + JSON.stringify({ ...skill, aliases: {} }).replace('"aliases":{}', '"aliases":{"__proto__":"mctl-telegram"}') + ']');
+    const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
+    await answerUtterance("какой статус __proto__", parsed, source, 1000);
+    expect(source.calls).toEqual(["labs/mctl-telegram"]);
   });
 
   it("accepts an upper-case secret hash", () => {
@@ -311,9 +319,10 @@ describe("McpStatusSource against an MCP server", () => {
       const mcp = new McpServer({ name: "fake-mctl", version: "0.0.0" });
       mcp.registerTool("mctl_get_service_status", { inputSchema: { team: z.string(), service: z.string() } }, async (args) => {
         seen.args = args;
+        if (args.service === "tool-error") return { isError: true, content: [{ type: "text" as const, text: "boom" }] };
         return { content: [{ type: "text", text: JSON.stringify({
           argocd: { health: "Degraded", syncStatus: "OutOfSync" },
-          service: { team: args.team, name: args.service === "spoofed" ? "mctl-alice" : args.service, imageTag: "2.23.0" },
+          service: { team: args.service === "other-team" ? "admins" : args.team, name: args.service === "spoofed" ? "mctl-alice" : args.service, imageTag: "2.23.0" },
         }) }] };
       });
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
@@ -340,6 +349,12 @@ describe("McpStatusSource against an MCP server", () => {
       expect(seen.posts - afterAbort).toBe(1);
       // An answer about another service is not accepted as this one's status.
       await expect(source.getStatus("labs", "spoofed")).rejects.toThrow(/unexpected result/);
+      await expect(source.getStatus("labs", "other-team")).rejects.toThrow(/unexpected result/);
+      await expect(source.getStatus("labs", "tool-error")).rejects.toThrow(/unexpected result/);
+      // Neither rejection reset the shared client.
+      const afterRejects = seen.posts;
+      await source.getStatus("labs", "mctl-alice");
+      expect(seen.posts - afterRejects).toBe(1);
       await source.close();
     } finally {
       httpServer.closeAllConnections();

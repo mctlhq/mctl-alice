@@ -329,12 +329,11 @@ ${breadcrumbs}
         <button type="button" popovertarget="mx-apps" class="mx-menu" aria-label="Меню MCTL" data-i18n-aria-label="nav_mctl_menu"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></button>
   </div>
 </header>
-<nav class="alice-nav" aria-label="Alice">
-    <a href="/">Alice <span class="chip-beta">BETA</span></a>
+<main class="wrap" id="main" tabindex="-1">
+  <nav class="page-sections" aria-label="Alice">
     <a href="/setup" data-i18n="nav_setup">Настройка</a>
     <a href="/account" data-i18n="nav_account">Доступ</a>
   </nav>
-<main class="wrap" id="main" tabindex="-1">
   <div class="form-card">
     ${contentHtml}
   </div>
@@ -342,19 +341,6 @@ ${breadcrumbs}
 <div class="wrap alice-notes">
   <div class="footer-row">
     <span data-i18n-html="footer_part">mctl-alice — часть платформы <a href="https://mctl.ai" target="_blank" rel="noopener">mctl</a>. Независимый проект, не связан с ООО «Яндекс» и не одобрен им; «Яндекс», «Алиса» и «Яндекс Станция» — товарные знаки их владельцев.</span>
-    <span>
-      <a href="https://mctl.ai" target="_blank" rel="noopener">MCTL</a> ·
-      <a href="https://tg.mctl.ai" target="_blank" rel="noopener">Telegram MCP</a> ·
-      <a href="https://docs.mctl.ai" target="_blank" rel="noopener">Docs</a> ·
-      <a href="/" data-i18n="nav_home">Главная</a> ·
-      <a href="/setup" data-i18n="footer_setup">Подключение</a> ·
-      <a href="/account" data-i18n="footer_account">Личный кабинет</a> ·
-      <a href="/about" data-i18n="footer_about">О сервисе</a> ·
-      <a href="/privacy" data-i18n="footer_privacy">Конфиденциальность</a> ·
-      <a href="/terms" data-i18n="footer_terms">Условия</a> ·
-      <a href="/security" data-i18n="footer_security">Безопасность</a> ·
-      <a href="https://github.com/mctlhq/mctl-alice" target="_blank" rel="noopener" data-i18n="nav_github">GitHub</a>
-    </span>
   </div>
 </div>
 <footer class="mx-foot">

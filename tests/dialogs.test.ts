@@ -94,6 +94,9 @@ describe("dialogs skill answers", () => {
 
   it.each([
     [{ health: "Healthy" }, "ok"],
+    [{ health: "Healthy", sync: "Unknown" }, "sync_unknown"],
+    [{ health: "Healthy", sync: "OutOfSync" }, "out_of_sync"],
+    [{ health: "Progressing" }, "progressing"],
     [{ health: "Unknown" }, "health_unknown"],
     [{ health: "Degraded" }, "degraded"],
   ])("reports the outcome the caller heard for %o", async (patch, outcome) => {
@@ -491,6 +494,21 @@ describe("mctl service status parsing", () => {
     vi.stubGlobal("fetch", async () => new Response(stream, { status: 206, headers: { "content-type": "application/json" } }));
     try {
       await expect(strictJsonFetch("http://example.invalid/mcp")).rejects.toThrow(/unexpected result/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("refuses to follow a redirect", async () => {
+    let seen: RequestInit | undefined;
+    vi.stubGlobal("fetch", async (_u: unknown, init?: RequestInit) => {
+      seen = init;
+      if (init?.redirect === "error") throw new TypeError("redirect refused");
+      return new Response(null, { status: 307, headers: { location: "http://evil.example/mcp" } });
+    });
+    try {
+      await expect(strictJsonFetch("https://api.example.com/mcp", { headers: { Authorization: "Bearer t" } })).rejects.toThrow();
+      expect(seen?.redirect).toBe("error");
     } finally {
       vi.unstubAllGlobals();
     }

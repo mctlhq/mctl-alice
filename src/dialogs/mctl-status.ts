@@ -213,7 +213,9 @@ function checkedEvents(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Ar
  * neither is held past MAX_HELD_CHARS.
  */
 export async function strictJsonFetch(url: string | URL, init?: RequestInit): Promise<Response> {
-  const res = await fetch(url, init);
+  // Redirects are refused: the configured URL passed the https policy, a
+  // redirect target did not, and the bearer token must not follow it.
+  const res = await fetch(url, { ...init, redirect: "error" });
   // Only a successful answer carries JSON-RPC messages to check. Any other
   // status (404 session expiry, 429, 5xx) goes to the SDK as is, so it still
   // sees the status and reacts to it.

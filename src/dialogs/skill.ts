@@ -215,9 +215,23 @@ function isStatusFor(result: unknown, service: string): boolean {
     && typeof r.sync === "string" && (Object.hasOwn(SYNC, r.sync) || r.sync === "Unknown");
 }
 
-/** The reply to one utterance; never throws and never waits past `deadlineMs`. */
+/** "ok" only for a status that is healthy and synced; anything less is named. */
+function outcomeOf(status: ServiceStatus): Outcome {
+  switch (status.health) {
+    case "Healthy":
+      return status.sync === "Synced" ? "ok" : status.sync === "OutOfSync" ? "out_of_sync" : "sync_unknown";
+    case "Unknown":
+      return "health_unknown";
+    case "Progressing":
+      return "progressing";
+    default:
+      return "degraded";
+  }
+}
+
 /** What the caller heard, for the log: a fixed word, never request data. */
-export type Outcome = "ok" | "greeting" | "help" | "unsupported" | "timeout" | "unavailable" | "not_found" | "health_unknown" | "degraded";
+export type Outcome = "ok" | "greeting" | "help" | "unsupported" | "timeout" | "unavailable" | "not_found"
+  | "health_unknown" | "sync_unknown" | "out_of_sync" | "progressing" | "degraded";
 
 /** The reply to one utterance and its outcome; never throws and never waits past `deadlineMs`. */
 export async function answer(utterance: string, skill: SkillConfig, source: StatusSource, deadlineMs: number): Promise<{ text: string; outcome: Outcome }> {
@@ -244,8 +258,7 @@ export async function answer(utterance: string, skill: SkillConfig, source: Stat
       return { text: `Не нашла в ArgoCD приложение для сервиса ${spoken(service)}. Возможно, он ещё не развёрнут или называется иначе.`, outcome: "not_found" };
     }
     if (!isStatusFor(result, service)) return { text: UNAVAILABLE, outcome: "unavailable" };
-    const outcome: Outcome = result.health === "Healthy" ? "ok" : result.health === "Unknown" ? "health_unknown" : "degraded";
-    return { text: describeStatus(service, result), outcome };
+    return { text: describeStatus(service, result), outcome: outcomeOf(result) };
   } catch {
     return controller.signal.aborted ? { text: TOO_SLOW, outcome: "timeout" } : { text: UNAVAILABLE, outcome: "unavailable" };
   } finally {

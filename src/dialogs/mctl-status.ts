@@ -159,14 +159,17 @@ export async function strictJsonFetch(url: string | URL, init?: RequestInit): Pr
     const body = res.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
         pending += decoder.decode(chunk, { stream: true });
-        const lines = pending.split(/\r\n|\r|\n/);
-        pending = lines.pop() ?? "";
+        // A trailing "\r" waits for the next chunk: with a "\n" after it, it
+        // is one line end (CRLF), not two.
+        const held = pending.endsWith("\r") ? "\r" : "";
+        const lines = (held ? pending.slice(0, -1) : pending).split(/\r\n|\r|\n/);
+        pending = (lines.pop() ?? "") + held;
         lines.forEach(line);
         controller.enqueue(chunk);
       },
       flush() {
         pending += decoder.decode();
-        if (pending) line(pending);
+        for (const l of pending.split(/\r\n|\r|\n/)) if (l) line(l);
         line("");
       },
     }));

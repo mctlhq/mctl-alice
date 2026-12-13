@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import http from "node:http";
 import crypto from "node:crypto";
 import { createHttpServer } from "../src/server/http-server.js";
@@ -12,7 +12,7 @@ import {
   type SkillConfig,
   type StatusSource,
 } from "../src/dialogs/skill.js";
-import { hasDuplicateKeys, parseServiceStatus } from "../src/dialogs/mctl-status.js";
+import { hasDuplicateKeys, parseServiceStatus, strictJsonFetch } from "../src/dialogs/mctl-status.js";
 
 const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 
@@ -326,6 +326,26 @@ describe("mctl service status parsing", () => {
     expect(() => parseServiceStatus({ argocd: { health: "Healthy" } })).toThrow();
     expect(() => parseServiceStatus({ argocd: {}, service: { name: "x" } })).toThrow();
     expect(() => parseServiceStatus({ argocd: { health: "Healthy", syncStatus: "Synced" }, service: {} })).toThrow();
+  });
+
+  it.each([
+    // A CRLF cut between chunks is one line end, so both data lines stay in one event.
+    [["event: message\r\ndata: {\"isError\":true,\r", "\ndata: \"isError\":false}\r\n\r\n"], true],
+    [["data: {\"isError\":true,\n", "data: \"isError\":false}\n\n"], true],
+    [["event: message\r\ndata: {\"isError\":false,\r", "\ndata: \"content\":[]}\r\n\r\n"], false],
+  ])("checks event-stream events for repeated keys across chunks (%#)", async (chunks, refused) => {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(c) { for (const ch of chunks) c.enqueue(encoder.encode(ch)); c.close(); },
+    });
+    vi.stubGlobal("fetch", async () => new Response(body, { headers: { "content-type": "text/event-stream" } }));
+    try {
+      const read = (await strictJsonFetch("http://example.invalid/mcp")).text();
+      if (refused) await expect(read).rejects.toThrow(/unexpected result/);
+      else expect(await read).toBe(chunks.join(""));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("refuses a missing or unknown health or sync state", () => {

@@ -72,6 +72,7 @@ describe("English and Russian have their own crawlable URLs", () => {
     expect(nav).toContain('aria-current="page"');
     expect(nav).toContain(`lang="ru" hreflang="ru" href="${path}"`);
     expect(nav).toContain(`lang="en" hreflang="en" href="${enPath(path)}"`);
+    expect(nav.indexOf('lang="en"')).toBeLessThan(nav.indexOf('lang="ru"'));
     expect(nav).not.toContain("<button");
   });
 

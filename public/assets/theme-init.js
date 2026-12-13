@@ -1,3 +1,4 @@
+document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 // Applies the saved theme and language before first paint. Loaded as an
 // external script so the Content-Security-Policy can forbid inline scripts.
 try {

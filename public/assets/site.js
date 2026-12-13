@@ -1,5 +1,36 @@
 // Shared by mctl-alice web pages. Theme handling, i18n, and MCP URL utilities.
 (function () {
+  function focusDirectoryTrigger() {
+    var buttons = document.querySelectorAll('[popovertarget="mx-apps"]');
+    Array.from(buttons).find(function (button) { return button.getClientRects().length; })?.focus();
+  }
+  // A disappearing control can blur before the breakpoint event or
+  // still have focus when it arrives. Include nested mobile links.
+  function restoreDirectoryFocus(target) {
+    var menu = document.getElementById('mx-apps');
+    var inside = menu?.hidePopover && menu.matches(':popover-open') && menu.contains(target);
+    var trigger = target?.matches('.mx-head [popovertarget="mx-apps"]');
+    var hiddenLink = target?.matches('.mx-links > a') && !target.getClientRects().length;
+    if (inside || trigger || hiddenLink) focusDirectoryTrigger();
+  }
+  document.addEventListener('focusout', function (event) {
+    var target = event.target;
+    if (!event.relatedTarget && target instanceof HTMLElement && !target.getClientRects().length) {
+      restoreDirectoryFocus(target);
+    }
+  });
+  window.matchMedia?.('(max-width: 960px)')?.addEventListener?.('change', function () {
+    var menu = document.getElementById('mx-apps');
+    restoreDirectoryFocus(document.activeElement);
+    if (menu?.hidePopover && menu.matches(':popover-open')) menu.hidePopover();
+  });
+  // Native popovers light-dismiss on pointer clicks and Escape, but not Tab.
+  document.addEventListener('focusin', function (event) {
+    var menu = document.getElementById('mx-apps');
+    if (!menu || !menu.hidePopover || menu.contains(event.target)) return;
+    if (event.target.popoverTargetElement === menu) return;
+    if (menu.matches(':popover-open')) menu.hidePopover();
+  });
   var root = document.documentElement;
 
   // ── Theme toggle ─────────────────────────────────────────────────────────
@@ -7,64 +38,20 @@
   try { storedTheme = localStorage.getItem("alice-theme"); } catch (e) {}
   if (storedTheme === "light" || storedTheme === "dark") root.setAttribute("data-theme", storedTheme);
 
-  var themeToggle = document.getElementById("theme-toggle");
-  if (themeToggle) {
-    themeToggle.hidden = false;
-    themeToggle.addEventListener("click", function () {
-      var current = root.getAttribute("data-theme");
-      if (!current) {
-        current = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-      }
-      var next = current === "dark" ? "light" : "dark";
-      root.setAttribute("data-theme", next);
-      try { localStorage.setItem("alice-theme", next); } catch (e) {}
+  var modes = document.querySelectorAll("[data-mx-theme]");
+  function syncTheme() {
+    modes.forEach(function (button) {
+      button.setAttribute("aria-pressed", String(button.dataset.mxTheme === root.dataset.theme));
     });
   }
-
-  // ── Mobile navigation drawer ─────────────────────────────────────────────
-  // site.css owns the look (data-nav-open on the header opens the drawer, up to
-  // 980px); the behaviour is here: toggle, Escape, click outside, resize past
-  // the breakpoint, and focus back to the burger.
-  var navHeader = document.querySelector(".mctl-site-header");
-  var navBurger = document.getElementById("nav-burger");
-  var navList = document.getElementById("site-nav");
-  if (navHeader && navBurger && navList) {
-    var closeNav = function (returnFocus) {
-      if (!navHeader.hasAttribute("data-nav-open")) return;
-      navHeader.removeAttribute("data-nav-open");
-      navBurger.setAttribute("aria-expanded", "false");
-      if (returnFocus) navBurger.focus();
-    };
-    navBurger.addEventListener("click", function () {
-      var open = navHeader.hasAttribute("data-nav-open");
-      if (open) {
-        closeNav(false);
-      } else {
-        navHeader.setAttribute("data-nav-open", "");
-        navBurger.setAttribute("aria-expanded", "true");
-      }
+  modes.forEach(function (button) {
+    button.addEventListener("click", function () {
+      root.dataset.theme = button.dataset.mxTheme;
+      try { localStorage.setItem("alice-theme", root.dataset.theme); } catch (e) {}
+      syncTheme();
     });
-    document.addEventListener("keydown", function (event) {
-      if (event.key === "Escape") closeNav(true);
-    });
-    document.addEventListener("pointerdown", function (event) {
-      if (!navHeader.hasAttribute("data-nav-open")) return;
-      if (navList.contains(event.target) || navBurger.contains(event.target)) return;
-      closeNav(false);
-    });
-    navList.addEventListener("click", function (event) {
-      if (event.target.closest && event.target.closest("a")) closeNav(false);
-    });
-    if (window.matchMedia) {
-      var wideQuery = window.matchMedia("(min-width: 981px)");
-      var onWide = function (event) {
-        if (event.matches) closeNav(false);
-      };
-      // Safari before 14 only has the deprecated addListener.
-      if (wideQuery.addEventListener) wideQuery.addEventListener("change", onWide);
-      else if (wideQuery.addListener) wideQuery.addListener(onWide);
-    }
-  }
+  });
+  syncTheme();
 
   // ── Dynamic MCP endpoint URL based on current host ──────────────────────
   var origin = window.location.origin;
@@ -112,8 +99,8 @@
       nav_cookie: "Quasar Cookie",
       nav_github: "GitHub",
       hero_eyebrow: "Model Context Protocol",
-      hero_title: "Голосовое управление Яндекс Станцией<br>и умным домом для AI-ассистентов",
-      hero_lead: "mctl-alice соединяет ваших AI-ассистентов (Claude, ChatGPT и другие MCP-клиенты) с умными колонками Яндекс Станция и устройствами умного дома. Произносите произвольные фразы (TTS), симулируйте голосовые команды текстом, управляйте громкостью, музыкой и сценариями.",
+      hero_title: "Управляйте Яндекс Станцией",
+      hero_lead: "Попросите Claude или ChatGPT изменить громкость, поставить музыку на паузу или запустить сценарий умного дома.",
       meta_og_image_alt: "mctl-alice: AI-ассистенты для колонок Алиса и Умного дома Яндекса",
       jsonld_description: "Алиса MCP: Model Context Protocol сервер для колонок Яндекс Станция и умного дома",
       hero_copy_idle: "Скопировать MCP URL",
@@ -255,7 +242,7 @@
       oauth_continue_link: "Продолжить",
 
       // Navigation & Footer
-      nav_account: "Аккаунт",
+      nav_account: "Доступ",
       footer_account: "Личный кабинет",
       footer_about: "О сервисе",
       footer_privacy: "Конфиденциальность",
@@ -343,8 +330,14 @@
       skip_link: "Перейти к содержимому",
       nav_main_label: "Основное меню",
       nav_menu_label: "Меню",
-      theme_toggle_label: "Переключить тему оформления",
-      nav_setup: "Подключение",
+      nav_close_menu: "Закрыть меню",
+      nav_mctl_menu: "Меню MCTL",
+      nav_theme: "Тема",
+      nav_apps: "Apps — приложения",
+      nav_mctl_home: "Главная MCTL",
+      theme_light: "Светлая тема",
+      theme_dark: "Тёмная тема",
+      nav_setup: "Настройка",
       footer_setup: "Подключение",
       hero_connect_btn: "Подключить ассистента",
       setup_more_link: "Как подключить Алису к ChatGPT или Claude: пошаговая инструкция →",
@@ -382,8 +375,8 @@
       nav_cookie: "Quasar Cookie",
       nav_github: "GitHub",
       hero_eyebrow: "Model Context Protocol",
-      hero_title: "Voice Control for Yandex Station<br>& Smart Home for AI Assistants",
-      hero_lead: "mctl-alice connects your AI assistants (Claude, ChatGPT and other MCP clients) to Yandex Station smart speakers and smart home devices. Speak arbitrary text (TTS), simulate voice commands via text, adjust volume, control music playback, and run routines.",
+      hero_title: "Control your Yandex Station",
+      hero_lead: "Ask Claude or ChatGPT to adjust the volume, pause music or run a smart home routine.",
       meta_og_image_alt: "mctl-alice: AI assistants for Alice speakers and Yandex Smart Home",
       jsonld_description: "Alice MCP: a Model Context Protocol server for Yandex Station speakers and smart home",
       hero_copy_idle: "Copy MCP URL",
@@ -525,7 +518,7 @@
       oauth_continue_link: "Continue",
 
       // Navigation & Footer
-      nav_account: "Account",
+      nav_account: "Manage access",
       footer_account: "Account",
       footer_about: "About",
       footer_privacy: "Privacy",
@@ -613,8 +606,14 @@
       skip_link: "Skip to content",
       nav_main_label: "Main navigation",
       nav_menu_label: "Menu",
-      theme_toggle_label: "Toggle color theme",
-      nav_setup: "Connect",
+      nav_close_menu: "Close menu",
+      nav_mctl_menu: "MCTL menu",
+      nav_theme: "Theme",
+      nav_apps: "Apps",
+      nav_mctl_home: "MCTL home",
+      theme_light: "Light theme",
+      theme_dark: "Dark theme",
+      nav_setup: "Setup guide",
       footer_setup: "Connect",
       hero_connect_btn: "Connect your assistant",
       setup_more_link: "How to connect Alice to ChatGPT or Claude: step-by-step guide →",

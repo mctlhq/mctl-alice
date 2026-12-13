@@ -2,6 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import { VERSION } from "../version.js";
+import { mediaTypeEssence } from "@modelcontextprotocol/sdk/shared/mediaType.js";
 import type { ServiceStatus, StatusSource } from "./skill.js";
 
 const TOOL = "mctl_get_service_status";
@@ -136,15 +137,16 @@ function parseJson(text: string): unknown {
  */
 export async function strictJsonFetch(url: string | URL, init?: RequestInit): Promise<Response> {
   const res = await fetch(url, init);
-  const type = res.headers.get("content-type") ?? "";
+  // The same reading of Content-Type the SDK uses to pick how it parses the body.
+  const type = mediaTypeEssence(res.headers.get("content-type"));
   if (!res.body) return res;
   const keep = { status: res.status, statusText: res.statusText, headers: res.headers };
-  if (type.includes("application/json")) {
+  if (type === "application/json") {
     const text = await res.text();
     if (hasDuplicateKeys(text)) throw new MalformedStatusError();
     return new Response(text, keep);
   }
-  if (type.includes("text/event-stream")) {
+  if (type === "text/event-stream") {
     const decoder = new TextDecoder();
     let pending = "";
     let data: string[] = [];

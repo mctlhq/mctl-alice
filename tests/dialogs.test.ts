@@ -333,12 +333,14 @@ describe("mctl service status parsing", () => {
     [["event: message\r\ndata: {\"isError\":true,\r", "\ndata: \"isError\":false}\r\n\r\n"], true],
     [["data: {\"isError\":true,\n", "data: \"isError\":false}\n\n"], true],
     [["event: message\r\ndata: {\"isError\":false,\r", "\ndata: \"content\":[]}\r\n\r\n"], false],
-  ])("checks event-stream events for repeated keys across chunks (%#)", async (chunks, refused) => {
+    // Read as the SDK reads Content-Type: a parameter naming JSON does not make it JSON.
+    [[": {\"a\":1}\n", "data: {\"isError\":true,\"isError\":false}\n\n"], true, "text/event-stream; profile=application/json"],
+  ])("checks event-stream events for repeated keys across chunks (%#)", async (chunks, refused, contentType = "text/event-stream") => {
     const encoder = new TextEncoder();
     const body = new ReadableStream<Uint8Array>({
       start(c) { for (const ch of chunks) c.enqueue(encoder.encode(ch)); c.close(); },
     });
-    vi.stubGlobal("fetch", async () => new Response(body, { headers: { "content-type": "text/event-stream" } }));
+    vi.stubGlobal("fetch", async () => new Response(body, { headers: { "content-type": contentType as string } }));
     try {
       const read = (await strictJsonFetch("http://example.invalid/mcp")).text();
       if (refused) await expect(read).rejects.toThrow(/unexpected result/);

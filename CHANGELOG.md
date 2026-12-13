@@ -3,6 +3,20 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.25.0](https://github.com/mctlhq/mctl-alice/compare/2.24.0...2.25.0) (2026-12-13)
+
+
+### Features
+
+* align Alice navigation and keep EN and RU actions stable ([0de2fc0](https://github.com/mctlhq/mctl-alice/commit/0de2fc06d1f8e33e7be204ccadc1b3daf0213440))
+
+
+### Bug Fixes
+
+* retain focus for nested mobile links in both browser event orders ([7db6d66](https://github.com/mctlhq/mctl-alice/commit/7db6d662166bb4f1dfcd3f886cc87a811b68a400))
+* retain keyboard focus when the closed directory switches layout ([79c447a](https://github.com/mctlhq/mctl-alice/commit/79c447ad63014bab9e81da484d7dea610c31566e))
+* sync directory positioning and restore focus across layout changes ([081f65b](https://github.com/mctlhq/mctl-alice/commit/081f65bd6a3de5a1e189ce89b7f4b13a150405b4))
+
 ## [2.24.0](https://github.com/mctlhq/mctl-alice/compare/2.23.0...2.24.0) (2026-12-13)
 
 

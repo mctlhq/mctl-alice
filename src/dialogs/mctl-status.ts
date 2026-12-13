@@ -4,9 +4,9 @@ import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import { VERSION } from "../version.js";
 import { mediaTypeEssence } from "@modelcontextprotocol/sdk/shared/mediaType.js";
 import { hasDuplicateKeys } from "./json.js";
+import type { ServiceStatus, StatusSource } from "./skill.js";
 
 export { hasDuplicateKeys };
-import type { ServiceStatus, StatusSource } from "./skill.js";
 
 const TOOL = "mctl_get_service_status";
 
@@ -101,75 +101,115 @@ function parseJson(text: string): unknown {
   return data;
 }
 
+/** The most text strictJsonFetch holds: one JSON body or one event. A status answer is a few hundred bytes. */
+const MAX_HELD_CHARS = 1 << 20;
+
+/** A JSON body read whole, but never past MAX_HELD_CHARS. */
+async function readCapped(body: ReadableStream<Uint8Array>): Promise<string> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    text += decoder.decode(value, { stream: true });
+    if (text.length > MAX_HELD_CHARS) {
+      await reader.cancel().catch(() => {});
+      throw new MalformedStatusError();
+    }
+  }
+}
+
+/**
+ * The SSE body passed on as whole events, each only after its data lines
+ * passed the repeated-key check, so the SDK never acts on part of an event
+ * this guard has not read. Lines are split the way the SDK's parser splits
+ * them (CRLF, CR or LF; a CR at a chunk end waits for the next chunk), in one
+ * linear pass. Like the SDK's TextDecoderStream, one BOM at the very start is
+ * dropped from what is read; it is passed on as is, so the SDK drops the same
+ * one and both read the same text after it.
+ */
+function checkedEvents(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  const encoder = new TextEncoder();
+  let started = false;
+  let pending = "";
+  let scanned = 0;
+  let event = "";
+  let data: string[] = [];
+  const dataLine = (l: string) => {
+    if (l === "data") data.push("");
+    else if (l.startsWith("data:")) data.push(l.slice(l[5] === " " ? 6 : 5));
+  };
+  const check = () => {
+    if (data.length && hasDuplicateKeys(data.join("\n"))) throw new MalformedStatusError();
+    data = [];
+  };
+  const consume = (final: boolean, controller: TransformStreamDefaultController<Uint8Array>) => {
+    let start = 0;
+    let i = scanned;
+    while (i < pending.length) {
+      const c = pending[i];
+      if (c !== "\n" && c !== "\r") { i++; continue; }
+      if (c === "\r" && i + 1 === pending.length && !final) break;
+      const end = c === "\r" && pending[i + 1] === "\n" ? i + 2 : i + 1;
+      const l = pending.slice(start, i);
+      event += pending.slice(start, end);
+      if (l === "") {
+        check();
+        controller.enqueue(encoder.encode(event));
+        event = "";
+      } else {
+        dataLine(l);
+      }
+      start = i = end;
+    }
+    pending = pending.slice(start);
+    scanned = i - start;
+    if (event.length + pending.length > MAX_HELD_CHARS) throw new MalformedStatusError();
+  };
+  return body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      pending += decoder.decode(chunk, { stream: true });
+      if (!started && pending) {
+        started = true;
+        if (pending.startsWith("\uFEFF")) {
+          controller.enqueue(encoder.encode("\uFEFF"));
+          pending = pending.slice(1);
+        }
+      }
+      consume(false, controller);
+    },
+    flush(controller) {
+      pending += decoder.decode();
+      consume(true, controller);
+      // The stream ended mid-event: still checked, then passed on as sent.
+      dataLine(pending);
+      check();
+      if (event || pending) controller.enqueue(encoder.encode(event + pending));
+    },
+  }));
+}
+
 /**
  * fetch for the MCP client that refuses any JSON-RPC message repeating a key
  * inside one object. The SDK parses each message with JSON.parse, which keeps
  * the last copy silently: {"isError":true,"isError":false} would read as a
- * success. Plain JSON bodies are checked whole, event streams per event.
+ * success. Plain JSON bodies are checked whole, event streams per event, and
+ * neither is held past MAX_HELD_CHARS.
  */
-/** The longest event strictJsonFetch holds; a status answer is a few hundred bytes. */
-const MAX_EVENT_CHARS = 1 << 20;
-
 export async function strictJsonFetch(url: string | URL, init?: RequestInit): Promise<Response> {
   const res = await fetch(url, init);
+  if (!res.body) return res;
   // The same reading of Content-Type the SDK uses to pick how it parses the body.
   const type = mediaTypeEssence(res.headers.get("content-type"));
-  if (!res.body) return res;
   const keep = { status: res.status, statusText: res.statusText, headers: res.headers };
   if (type === "application/json") {
-    const text = await res.text();
+    const text = await readCapped(res.body);
     if (hasDuplicateKeys(text)) throw new MalformedStatusError();
     return new Response(text, keep);
   }
-  if (type === "text/event-stream") {
-    // Bytes go on to the SDK only as whole events that passed the check, so
-    // the SDK never sees part of an event this guard has not read. A trailing
-    // "\r" waits for the next chunk: with a "\n" after it, it is one line end.
-    const decoder = new TextDecoder();
-    const encoder = new TextEncoder();
-    let pending = "";
-    let event = "";
-    let data: string[] = [];
-    // An event is held until its blank line: a stream that never sends one
-    // (endless comment lines, say) must not grow the buffer without bound.
-    const tooLong = () => event.length + pending.length > MAX_EVENT_CHARS;
-    const take = (text: string, controller: TransformStreamDefaultController<Uint8Array>) => {
-      for (const m of text.matchAll(/([^\r\n]*)(\r\n|\r|\n)/g)) {
-        const l = m[1];
-        event += m[0];
-        if (l === "") {
-          if (data.length && hasDuplicateKeys(data.join("\n"))) throw new MalformedStatusError();
-          data = [];
-          controller.enqueue(encoder.encode(event));
-          event = "";
-        } else if (l.startsWith("data:")) {
-          data.push(l.slice(l.startsWith("data: ") ? 6 : 5));
-        }
-      }
-    };
-    const body = res.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
-        pending += decoder.decode(chunk, { stream: true });
-        const held = pending.endsWith("\r") ? 1 : 0;
-        const end = pending.lastIndexOf("\n", pending.length - 1 - held);
-        const cr = pending.lastIndexOf("\r", pending.length - 1 - held);
-        const cut = Math.max(end, cr) + 1;
-        take(pending.slice(0, cut), controller);
-        pending = pending.slice(cut);
-        if (tooLong()) throw new MalformedStatusError();
-      },
-      flush(controller) {
-        pending += decoder.decode();
-        take(pending, controller);
-        pending = pending.slice(pending.length - (pending.match(/[^\r\n]*$/)?.[0].length ?? 0));
-        // The stream ended mid-event: still checked, then passed on as sent.
-        if (pending.startsWith("data:")) data.push(pending.slice(pending.startsWith("data: ") ? 6 : 5));
-        if (data.length && hasDuplicateKeys(data.join("\n"))) throw new MalformedStatusError();
-        if (event || pending) controller.enqueue(encoder.encode(event + pending));
-      },
-    }));
-    return new Response(body, keep);
-  }
+  if (type === "text/event-stream") return new Response(checkedEvents(res.body), keep);
   return res;
 }
 

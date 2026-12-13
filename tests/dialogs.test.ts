@@ -375,6 +375,40 @@ describe("mctl service status parsing", () => {
     }
   });
 
+  async function throughGuard(chunks: Uint8Array[], contentType: string): Promise<Response> {
+    const body = new ReadableStream<Uint8Array>({ start(c) { for (const ch of chunks) c.enqueue(ch); c.close(); } });
+    vi.stubGlobal("fetch", async () => new Response(body, { headers: { "content-type": contentType } }));
+    try {
+      return await strictJsonFetch("http://example.invalid/mcp");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+
+  it("reads a leading BOM as the SDK does and passes every byte on", async () => {
+    const encoder = new TextEncoder();
+    // One BOM is dropped by the SDK's decoder; the guard drops the same one.
+    const refused = await throughGuard([encoder.encode("\uFEFFdata: {\"a\":1,\"a\":2}\n\n")], "text/event-stream");
+    await expect(refused.text()).rejects.toThrow(/unexpected result/);
+    // With two, the second stays part of the field name for both, and the bytes go on unchanged.
+    const sent = encoder.encode("\uFEFF\uFEFFdata: {\"a\":1}\n\ndata: {\"b\":2}\n\n");
+    const passed = await throughGuard([sent.slice(0, 3), sent.slice(3, 7), sent.slice(7)], "text/event-stream");
+    expect(new Uint8Array(await passed.arrayBuffer())).toEqual(sent);
+  });
+
+  it("reads a long unterminated line in linear time", async () => {
+    const line = new TextEncoder().encode("data: " + "x".repeat(1_000_000));
+    const started = Date.now();
+    const res = await throughGuard([line], "text/event-stream");
+    await res.text();
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it("refuses a JSON body past the size limit", async () => {
+    const big = new TextEncoder().encode(`{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"${"x".repeat(1_100_000)}"}}`);
+    await expect(throughGuard([big], "application/json")).rejects.toThrow(/unexpected result/);
+  });
+
   it("passes no byte of an event on before checking all of it", async () => {
     const encoder = new TextEncoder();
     const body = new ReadableStream<Uint8Array>({

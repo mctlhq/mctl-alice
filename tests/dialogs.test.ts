@@ -12,7 +12,7 @@ import {
   type SkillConfig,
   type StatusSource,
 } from "../src/dialogs/skill.js";
-import { hasDuplicateKeys, parseServiceStatus, strictJsonFetch } from "../src/dialogs/mctl-status.js";
+import { hasDuplicateKeys, parseServiceStatus, statusSourceFromEnv, strictJsonFetch } from "../src/dialogs/mctl-status.js";
 
 const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 
@@ -402,6 +402,43 @@ describe("mctl service status parsing", () => {
     const res = await throughGuard([line], "text/event-stream");
     await res.text();
     expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it("refuses invalid UTF-8 instead of replacing it", async () => {
+    const encoder = new TextEncoder();
+    const bad = (text: string) => { const [a, b] = text.split("@"); return new Uint8Array([...encoder.encode(a), 0xff, ...encoder.encode(b)]); };
+    await expect(throughGuard([bad('{"jsonrpc":"2.0","id":1,"result":{"revision":"a@b"}}')], "application/json")).rejects.toThrow(/unexpected result/);
+    const res = await throughGuard([bad('data: {"revision":"a@b"}\n\n')], "text/event-stream");
+    await expect(res.text()).rejects.toThrow(/unexpected result/);
+  });
+
+  it("leaves a non-2xx answer to the SDK untouched", async () => {
+    const body = new TextEncoder().encode(`{"error":"${"x".repeat(1_100_000)}"}`);
+    const stream = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(body); c.close(); } });
+    vi.stubGlobal("fetch", async () => new Response(stream, { status: 404, headers: { "content-type": "application/json" } }));
+    try {
+      const res = await strictJsonFetch("http://example.invalid/mcp");
+      // The SDK still sees the 404 (session expired) and rebuilds its session.
+      expect(res.status).toBe(404);
+      expect((await res.arrayBuffer()).byteLength).toBe(body.byteLength);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("refuses a finished event past the size limit", async () => {
+    const line = "data: " + "x".repeat((1 << 20) - 7) + "\n";
+    const res = await throughGuard([new TextEncoder().encode(line + "\n")], "text/event-stream");
+    await expect(res.text()).rejects.toThrow(/unexpected result/);
+  });
+
+  it("sends the status token only over https, or http to this machine", () => {
+    const token = "t";
+    expect(() => statusSourceFromEnv({ DIALOGS_MCTL_TOKEN: token, DIALOGS_MCTL_MCP_URL: "http://api.example.com/mcp" })).toThrow(/https/);
+    expect(() => statusSourceFromEnv({ DIALOGS_MCTL_TOKEN: token, DIALOGS_MCTL_MCP_URL: "not a url" })).toThrow(/DIALOGS_MCTL_MCP_URL/);
+    expect(statusSourceFromEnv({ DIALOGS_MCTL_TOKEN: token, DIALOGS_MCTL_MCP_URL: "http://127.0.0.1:9/mcp" })).toBeDefined();
+    expect(statusSourceFromEnv({ DIALOGS_MCTL_TOKEN: token })).toBeDefined();
+    expect(statusSourceFromEnv({})).toBeUndefined();
   });
 
   it("refuses a JSON body past the size limit", async () => {

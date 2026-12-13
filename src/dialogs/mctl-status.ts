@@ -104,15 +104,27 @@ function parseJson(text: string): unknown {
 /** The most text strictJsonFetch holds: one JSON body or one event. A status answer is a few hundred bytes. */
 const MAX_HELD_CHARS = 1 << 20;
 
+/**
+ * Strict UTF-8: an invalid byte refuses the answer instead of becoming U+FFFD
+ * inside a field that would otherwise still read as healthy.
+ */
+function strictDecode(decoder: { decode(bytes?: Uint8Array, options?: { stream?: boolean }): string }, bytes?: Uint8Array, stream = false): string {
+  try {
+    return decoder.decode(bytes, { stream });
+  } catch {
+    throw new MalformedStatusError();
+  }
+}
+
 /** A JSON body read whole, but never past MAX_HELD_CHARS. */
 async function readCapped(body: ReadableStream<Uint8Array>): Promise<string> {
   const reader = body.getReader();
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
   let text = "";
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) return text + decoder.decode();
-    text += decoder.decode(value, { stream: true });
+    if (done) return text + strictDecode(decoder);
+    text += strictDecode(decoder, value, true);
     if (text.length > MAX_HELD_CHARS) {
       await reader.cancel().catch(() => {});
       throw new MalformedStatusError();
@@ -130,7 +142,7 @@ async function readCapped(body: ReadableStream<Uint8Array>): Promise<string> {
  * one and both read the same text after it.
  */
 function checkedEvents(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
-  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true, fatal: true });
   const encoder = new TextEncoder();
   let started = false;
   let pending = "";
@@ -157,6 +169,8 @@ function checkedEvents(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Ar
       event += pending.slice(start, end);
       if (l === "") {
         check();
+        // Checked before it goes on: a finished event past the cap is refused too.
+        if (event.length > MAX_HELD_CHARS) throw new MalformedStatusError();
         controller.enqueue(encoder.encode(event));
         event = "";
       } else {
@@ -170,7 +184,7 @@ function checkedEvents(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Ar
   };
   return body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
-      pending += decoder.decode(chunk, { stream: true });
+      pending += strictDecode(decoder, chunk, true);
       if (!started && pending) {
         started = true;
         if (pending.startsWith("\uFEFF")) {
@@ -181,7 +195,7 @@ function checkedEvents(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Ar
       consume(false, controller);
     },
     flush(controller) {
-      pending += decoder.decode();
+      pending += strictDecode(decoder);
       consume(true, controller);
       // The stream ended mid-event: still checked, then passed on as sent.
       dataLine(pending);
@@ -200,7 +214,10 @@ function checkedEvents(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Ar
  */
 export async function strictJsonFetch(url: string | URL, init?: RequestInit): Promise<Response> {
   const res = await fetch(url, init);
-  if (!res.body) return res;
+  // Only a successful answer carries JSON-RPC messages to check. Any other
+  // status (404 session expiry, 429, 5xx) goes to the SDK as is, so it still
+  // sees the status and reacts to it.
+  if (!res.ok || !res.body) return res;
   // The same reading of Content-Type the SDK uses to pick how it parses the body.
   const type = mediaTypeEssence(res.headers.get("content-type"));
   const keep = { status: res.status, statusText: res.statusText, headers: res.headers };
@@ -346,5 +363,18 @@ export class McpStatusSource implements StatusSource {
 export function statusSourceFromEnv(env: NodeJS.ProcessEnv = process.env): StatusSource | undefined {
   const token = (env.DIALOGS_MCTL_TOKEN || "").trim();
   if (!token) return undefined;
-  return new McpStatusSource((env.DIALOGS_MCTL_MCP_URL || "https://api.mctl.ai/mcp").trim(), token);
+  const url = (env.DIALOGS_MCTL_MCP_URL || "https://api.mctl.ai/mcp").trim();
+  // The bearer token must never travel in clear text: https, or http only to
+  // this machine. A wrong value stops startup, naming the variable, not it.
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error("DIALOGS_MCTL_MCP_URL: not a valid URL");
+  }
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && local)) {
+    throw new Error("DIALOGS_MCTL_MCP_URL: must be https (http only for localhost)");
+  }
+  return new McpStatusSource(url, token);
 }

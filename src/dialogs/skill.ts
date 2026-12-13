@@ -130,46 +130,45 @@ export function describeStatus(service: string, status: ServiceStatus): string {
   return parts.join(" ");
 }
 
-/** "mctl" followed by name words joined by hyphens or spaces. */
-const SPOKEN_NAME = /(?<![a-z0-9-])mctl(?:[- ][a-z0-9]+)+/g;
+/**
+ * A spoken or typed "mctl …" name: up to six words after "mctl", joined by
+ * hyphens or spaces (repeats allowed), stopping where another "mctl" begins.
+ */
+const SPOKEN_NAME = /(?<![a-z0-9-])mctl(?:[- ]+(?!mctl(?![a-z0-9]))[a-z0-9]+){1,6}/g;
 
-/** Every reading of a spoken "mctl …" name: each prefix of its words, joined by hyphens. */
-function spokenNames(text: string): Array<[string, string]> {
-  const found: Array<[string, string]> = [];
+/** The longest "mctl …" name in the phrase, normalised to hyphens, or undefined. */
+function spokenName(text: string): string | undefined {
+  let best: string | undefined;
   for (const match of text.matchAll(SPOKEN_NAME)) {
-    const words = match[0].split(/[- ]/);
-    for (let n = 2; n <= words.length; n++) {
-      const fragment = match[0].slice(0, words.slice(0, n).join(" ").length);
-      const name = words.slice(0, n).join("-");
-      if (NAME.test(name)) found.push([fragment, name]);
-    }
+    const name = match[0].split(/[- ]+/).join("-");
+    if (NAME.test(name) && (!best || name.length > best.length)) best = name;
   }
-  return found;
+  return best;
 }
 
 /**
- * The service a phrase is about. Candidates are the configured aliases, the
- * configured service names themselves (said with a hyphen or a space), and
- * every "mctl …" name said in full; the longest one found in the phrase wins,
- * whatever the config order. With none, the skill's default. The team stays
- * the skill's own, so a name can only pick among that team's services.
+ * The service a phrase is about. A configured alias or service name (said
+ * with hyphens or spaces) wins first, the longest match if several, whatever
+ * the config order. Otherwise an "mctl …" name said in full, else the skill's
+ * default. The team stays the skill's own, so a name can only pick among that
+ * team's services.
  */
 function pickService(text: string, skill: SkillConfig): string {
   const candidates: Array<[string, string]> = Object.entries(skill.aliases ?? {});
   for (const service of new Set([skill.defaultService, ...Object.values(skill.aliases ?? {})])) {
     candidates.push([service, service], [service.replace(/-/g, " "), service]);
   }
-  candidates.push(...spokenNames(text));
   let best: [string, string] | undefined;
   for (const [fragment, service] of candidates) {
     if (text.includes(fragment) && (!best || fragment.length > best[0].length)) best = [fragment, service];
   }
-  return best ? best[1] : skill.defaultService;
+  return best?.[1] ?? spokenName(text) ?? skill.defaultService;
 }
 
 /** The reply to one utterance; never throws and never waits past `deadlineMs`. */
 export async function answerUtterance(utterance: string, skill: SkillConfig, source: StatusSource, deadlineMs: number): Promise<string> {
-  const text = utterance.trim().toLowerCase();
+  // Dialogs caps an utterance at 1024 characters; never parse more than that.
+  const text = utterance.slice(0, 1024).trim().toLowerCase();
   if (!text) return GREETING;
   if (HELP_QUERY.test(text)) return HELP;
   if (!STATUS_QUERY.test(text)) return UNSUPPORTED;

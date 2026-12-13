@@ -106,9 +106,16 @@ export class McpStatusSource implements StatusSource {
         requestInit: { headers: { Authorization: `Bearer ${this.token}` } },
       });
       const client = new Client({ name: "mctl-alice-dialogs", version: VERSION });
+      // The timer bounds the whole handshake (initialize and the initialized
+      // notification): closing the client aborts whichever request is pending.
+      const timer = setTimeout(() => void client.close().catch(() => {}), this.connectTimeoutMs);
       const connecting = client.connect(transport, { timeout: this.connectTimeoutMs }).then(
-        () => client,
+        () => {
+          clearTimeout(timer);
+          return client;
+        },
         async (err) => {
+          clearTimeout(timer);
           await client.close().catch(() => {});
           throw err;
         },

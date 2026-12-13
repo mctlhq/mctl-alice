@@ -178,6 +178,19 @@ describe("dialogs skills config", () => {
     expect(source.calls).toEqual(["labs/api"]);
   });
 
+  it("prefers a configured service over a longer spoken reading", async () => {
+    const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
+    await answerUtterance("статус mctl alice ok", { ...skill, aliases: {} }, source, 1000);
+    expect(source.calls).toEqual(["labs/mctl-alice"]);
+  });
+
+  it("parses a huge utterance quickly", async () => {
+    const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
+    const started = Date.now();
+    await answerUtterance("статус mctl" + " a".repeat(30_000), { ...skill, aliases: {} }, source, 1000);
+    expect(Date.now() - started).toBeLessThan(200);
+  });
+
   it("lets a longer alias beat a service named in full", async () => {
     const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
     await answerUtterance("статус mctl telegram бот", { ...skill, aliases: { "mctl telegram бот": "mctl-bot" } }, source, 1000);
@@ -192,6 +205,8 @@ describe("dialogs skills config", () => {
   it.each([
     ["какой статус mctl pa server", "labs/mctl-pa-server"],
     ["какой статус mctl-a и mctl-pa-server", "labs/mctl-pa-server"],
+    ["статус mctl-a mctl-pa-server", "labs/mctl-pa-server"],
+    ["статус mctl-pa--server", "labs/mctl-pa-server"],
   ])("takes the longest spoken name from «%s»", async (phrase, expected) => {
     const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
     await answerUtterance(phrase, { ...skill, aliases: {} }, source, 1000);
@@ -386,6 +401,7 @@ describe("McpStatusSource against an MCP server", () => {
     let rpcErrorCode = -32603;
     let httpStatus = 0;
     let delayInitMs = 0;
+    let hangInitialized = false;
     let initializes = 0;
     const seen: { auth?: string; args?: unknown; posts: number } = { posts: 0 };
     const httpServer = http.createServer(async (req, res) => {
@@ -403,6 +419,7 @@ describe("McpStatusSource against an MCP server", () => {
       const chunks: Buffer[] = [];
       for await (const c of req) chunks.push(c as Buffer);
       const parsed = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
+      if (hangInitialized && parsed?.method === "notifications/initialized") return; // never answers
       if (parsed?.method === "initialize") {
         initializes++;
         if (delayInitMs) await new Promise((r) => setTimeout(r, delayInitMs));
@@ -426,6 +443,15 @@ describe("McpStatusSource against an MCP server", () => {
     await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
     const port = (httpServer.address() as import("node:net").AddressInfo).port;
     try {
+      // A server that hangs on the initialized notification: the handshake timer still ends it.
+      hangInitialized = true;
+      const hanging = new McpStatusSource(`http://127.0.0.1:${port}/mcp`, "test-token", 100);
+      await expect(hanging.getStatus("labs", "mctl-alice", AbortSignal.timeout(300))).rejects.toThrow();
+      hangInitialized = false;
+      await expect(hanging.getStatus("labs", "mctl-alice", AbortSignal.timeout(1000))).resolves.toBeTruthy();
+      await hanging.close();
+      initializes = 0;
+
       // Two lookups share one slow handshake; the first giving up does not cancel it for the second.
       delayInitMs = 150;
       const shared = new McpStatusSource(`http://127.0.0.1:${port}/mcp`, "test-token");

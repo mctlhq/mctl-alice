@@ -26,8 +26,9 @@ export function parseServiceStatus(data: unknown): ServiceStatus | null {
   const service = d.service;
   if (!argocd || typeof argocd !== "object" || !service || typeof service !== "object") throw new MalformedStatusError();
   if (typeof argocd.health !== "string") throw new MalformedStatusError();
+  if (typeof service.name !== "string" || !service.name) throw new MalformedStatusError();
   return {
-    service: typeof service.name === "string" ? service.name : "",
+    service: service.name,
     health: argocd.health,
     // A missing sync state stays missing: the reply then says it is unknown.
     sync: typeof argocd.syncStatus === "string" ? argocd.syncStatus : "",
@@ -73,27 +74,33 @@ export class McpStatusSource implements StatusSource {
     return this.client;
   }
 
-  private async reset(): Promise<void> {
-    const current = this.client;
+  /** Drops `failed` if it is still the shared client; a newer one is left alone. */
+  private async reset(failed: Promise<Client> | null): Promise<void> {
+    if (!failed || this.client !== failed) return;
     this.client = null;
-    if (current) await current.then((c) => c.close(), () => {}).catch(() => {});
+    await failed.then((c) => c.close(), () => {}).catch(() => {});
   }
 
   async getStatus(team: string, service: string, signal?: AbortSignal): Promise<ServiceStatus | null> {
+    const connecting = this.connect();
     try {
-      const client = await this.connect();
+      const client = await connecting;
       const result = await client.callTool({ name: TOOL, arguments: { team, service } }, undefined, { signal });
       if ((result as any)?.isError) throw new Error("status tool returned an error");
-      return parseServiceStatus(resultData(result));
+      const status = parseServiceStatus(resultData(result));
+      // The answer must be about the service that was asked for.
+      if (status && status.service !== service) throw new MalformedStatusError();
+      return status;
     } catch (err) {
-      // A malformed answer says nothing about the connection; anything else may.
-      if (!(err instanceof MalformedStatusError)) await this.reset();
+      // A malformed answer or this caller's own deadline says nothing about the
+      // shared connection, and other lookups may still be using it.
+      if (!(err instanceof MalformedStatusError) && !signal?.aborted) await this.reset(connecting);
       throw err;
     }
   }
 
   async close(): Promise<void> {
-    await this.reset();
+    await this.reset(this.client);
   }
 }
 

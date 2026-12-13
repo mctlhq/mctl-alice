@@ -75,6 +75,12 @@ describe("dialogs skill answers", () => {
     expect(text).toMatch(/не применены/);
   });
 
+  it("treats a health value that names an object property as unknown", async () => {
+    const text = await answerUtterance("какой статус", skill, fakeSource(() => ({ ...healthy, health: "constructor" })), 1000);
+    expect(text).toMatch(/неизвестном состоянии/);
+    expect(text).not.toMatch(/function|native code/);
+  });
+
   it("says the sync state is unknown when the source does not report one", async () => {
     const text = await answerUtterance("какой статус", skill, fakeSource(() => ({ ...healthy, sync: "" })), 1000);
     expect(text).toMatch(/неизвестно/);
@@ -125,14 +131,24 @@ describe("dialogs skill answers", () => {
 });
 
 describe("dialogs skills config", () => {
-  it("parses a JSON list and drops malformed entries", () => {
-    const parsed = parseSkillsConfig(JSON.stringify([
-      skill,
-      { skillId: "x" },
-      { ...skill, skillId: "bad", secretSha256: "not-hex" },
-    ]));
+  it("parses a JSON list of skills", () => {
+    const parsed = parseSkillsConfig(JSON.stringify([skill]));
     expect(parsed).toHaveLength(1);
     expect(parsed[0].skillId).toBe(SKILL_ID);
+  });
+
+  it.each([
+    ["invalid JSON", "[{\"skillId\": \"x\"},]"],
+    ["not an array", JSON.stringify(skill)],
+    ["missing fields", JSON.stringify([{ skillId: "x" }])],
+    ["a bad secret hash", JSON.stringify([{ ...skill, secretSha256: "not-hex" }])],
+    ["the removed allowlist", JSON.stringify([{ ...skill, allowedUsers: [sha256("owner")] }])],
+    ["a bad alias", JSON.stringify([{ ...skill, aliases: { "x": "Not A Name" } }])],
+  ])("refuses %s instead of dropping it silently, without echoing the value", (_what, raw) => {
+    let message = "";
+    try { parseSkillsConfig(raw); } catch (err) { message = (err as Error).message; }
+    expect(message).toMatch(/^DIALOGS_SKILLS: /);
+    expect(message).not.toContain(skill.secretSha256);
   });
 
   it("accepts an upper-case secret hash", () => {
@@ -140,9 +156,9 @@ describe("dialogs skills config", () => {
     expect(parsed[0]?.secretSha256).toBe(skill.secretSha256);
   });
 
-  it("returns no skills for an empty or invalid value", () => {
+  it("returns no skills when unset or blank", () => {
     expect(parseSkillsConfig(undefined)).toEqual([]);
-    expect(parseSkillsConfig("not json")).toEqual([]);
+    expect(parseSkillsConfig("  ")).toEqual([]);
   });
 });
 
@@ -163,6 +179,7 @@ describe("mctl service status parsing", () => {
     expect(() => parseServiceStatus(null)).toThrow();
     expect(() => parseServiceStatus({ argocd: { health: "Healthy" } })).toThrow();
     expect(() => parseServiceStatus({ argocd: {}, service: { name: "x" } })).toThrow();
+    expect(() => parseServiceStatus({ argocd: { health: "Healthy", syncStatus: "Synced" }, service: {} })).toThrow();
   });
 
   it("keeps a missing sync state missing", () => {
@@ -296,7 +313,7 @@ describe("McpStatusSource against an MCP server", () => {
         seen.args = args;
         return { content: [{ type: "text", text: JSON.stringify({
           argocd: { health: "Degraded", syncStatus: "OutOfSync" },
-          service: { team: args.team, name: args.service, imageTag: "2.23.0" },
+          service: { team: args.team, name: args.service === "spoofed" ? "mctl-alice" : args.service, imageTag: "2.23.0" },
         }) }] };
       });
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
@@ -316,6 +333,13 @@ describe("McpStatusSource against an MCP server", () => {
       const before = seen.posts;
       await source.getStatus("labs", "mctl-alice");
       expect(seen.posts - before).toBe(1);
+      // A caller's own deadline does not tear down the shared client for others.
+      await expect(source.getStatus("labs", "mctl-alice", AbortSignal.abort())).rejects.toThrow();
+      const afterAbort = seen.posts;
+      await source.getStatus("labs", "mctl-alice");
+      expect(seen.posts - afterAbort).toBe(1);
+      // An answer about another service is not accepted as this one's status.
+      await expect(source.getStatus("labs", "spoofed")).rejects.toThrow(/unexpected result/);
       await source.close();
     } finally {
       httpServer.closeAllConnections();

@@ -37,34 +37,43 @@ export interface StatusSource {
 const HEX64 = /^[0-9a-f]{64}$/;
 const NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
-/** Parses DIALOGS_SKILLS (a JSON array of SkillConfig); malformed entries are dropped. */
+/**
+ * Parses DIALOGS_SKILLS (a JSON array of SkillConfig). Unset or blank means
+ * no skills. Anything malformed throws, naming the entry and field but never
+ * a value, so a typo stops startup instead of silently turning every webhook
+ * into a 404 or leaving a skill looser than configured.
+ */
 export function parseSkillsConfig(raw: string | undefined): SkillConfig[] {
   if (!raw || !raw.trim()) return [];
+  const fail = (what: string): never => {
+    throw new Error(`DIALOGS_SKILLS: ${what}`);
+  };
   let list: unknown;
   try {
     list = JSON.parse(raw);
   } catch {
-    return [];
+    return fail("not valid JSON");
   }
-  if (!Array.isArray(list)) return [];
-  const out: SkillConfig[] = [];
-  for (const item of list) {
-    if (!item || typeof item !== "object") continue;
+  if (!Array.isArray(list)) return fail("must be a JSON array");
+  return list.map((item, i): SkillConfig => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return fail(`entry ${i} is not an object`);
     const s = item as Record<string, unknown>;
-    if (typeof s.skillId !== "string" || !s.skillId) continue;
+    if ("allowedUsers" in s) fail(`entry ${i}: allowedUsers is not supported (the request user id is caller-supplied; the path secret is the credential)`);
+    if (typeof s.skillId !== "string" || !s.skillId.trim()) fail(`entry ${i}: skillId is missing`);
     const secretSha256 = typeof s.secretSha256 === "string" ? s.secretSha256.toLowerCase() : "";
-    if (!HEX64.test(secretSha256)) continue;
-    if (typeof s.team !== "string" || !NAME.test(s.team)) continue;
-    if (typeof s.defaultService !== "string" || !NAME.test(s.defaultService)) continue;
+    if (!HEX64.test(secretSha256)) fail(`entry ${i}: secretSha256 must be 64 hex characters`);
+    if (typeof s.team !== "string" || !NAME.test(s.team)) fail(`entry ${i}: team is invalid`);
+    if (typeof s.defaultService !== "string" || !NAME.test(s.defaultService)) fail(`entry ${i}: defaultService is invalid`);
     const aliases: Record<string, string> = {};
-    if (s.aliases && typeof s.aliases === "object") {
+    if (s.aliases !== undefined) {
+      if (!s.aliases || typeof s.aliases !== "object" || Array.isArray(s.aliases)) fail(`entry ${i}: aliases must be an object`);
       for (const [k, v] of Object.entries(s.aliases as Record<string, unknown>)) {
-        if (typeof v === "string" && NAME.test(v) && k.trim()) aliases[k.trim().toLowerCase()] = v;
+        if (typeof v !== "string" || !NAME.test(v) || !k.trim()) fail(`entry ${i}: alias is invalid`);
+        aliases[k.trim().toLowerCase()] = v as string;
       }
     }
-    out.push({ skillId: s.skillId, secretSha256, team: s.team, defaultService: s.defaultService, aliases });
-  }
-  return out;
+    return { skillId: s.skillId as string, secretSha256, team: s.team as string, defaultService: s.defaultService as string, aliases };
+  });
 }
 
 const STATUS_QUERY = /статус|верси|релиз|в порядке|работает/;
@@ -101,7 +110,7 @@ function safeVersion(version: string): string {
 
 /** `service` is the name the skill asked for (validated config), never the name the source returned. */
 export function describeStatus(service: string, status: ServiceStatus): string {
-  const health = HEALTH[status.health] ?? HEALTH.Unknown;
+  const health = Object.hasOwn(HEALTH, status.health) ? HEALTH[status.health] : HEALTH.Unknown;
   const version = safeVersion(status.version);
   const parts = [`Сервис ${spoken(service)} ${health}${version ? `, версия ${version}` : ""}.`];
   const sync = Object.hasOwn(SYNC, status.sync) ? SYNC[status.sync] : SYNC_UNKNOWN;

@@ -130,37 +130,69 @@ export function describeStatus(service: string, status: ServiceStatus): string {
   return parts.join(" ");
 }
 
-/**
- * A spoken or typed "mctl …" name: up to six words after "mctl", joined by
- * hyphens or spaces (repeats allowed), stopping where another "mctl" begins.
- */
-const SPOKEN_NAME = /(?<![a-z0-9-])mctl(?:[- ]+(?!mctl(?![a-z0-9]))[a-z0-9]+){1,6}/g;
+const LATIN_WORD = /^[a-z0-9-]+$/;
 
-/** The longest "mctl …" name in the phrase, normalised to hyphens, or undefined. */
+/** The phrase as words, with punctuation trimmed from their ends. */
+function words(text: string): string[] {
+  return text.split(/\s+/).map((w) => w.replace(/^[^a-zа-яё0-9-]+|[^a-zа-яё0-9-]+$/g, "")).filter(Boolean);
+}
+
+/** Hyphen-joined, with repeated or edge hyphens folded; undefined unless a valid name. */
+function asName(parts: string[]): string | undefined {
+  const name = parts.join("-").split("-").filter(Boolean).join("-");
+  return NAME.test(name) ? name : undefined;
+}
+
+/**
+ * The longest "mctl …" name in the phrase. A typed word such as
+ * "mctl-pa-server" is a whole name by itself; a spoken "mctl pa server" takes
+ * the Latin words that follow "mctl" up to the next non-Latin word or the
+ * next "mctl". A reading that is not a valid name is ignored, never cut short.
+ */
 function spokenName(text: string): string | undefined {
+  const ws = words(text);
   let best: string | undefined;
-  for (const match of text.matchAll(SPOKEN_NAME)) {
-    const name = match[0].split(/[- ]+/).join("-");
-    if (NAME.test(name) && (!best || name.length > best.length)) best = name;
+  for (let i = 0; i < ws.length; i++) {
+    let name: string | undefined;
+    if (ws[i].startsWith("mctl-") && LATIN_WORD.test(ws[i])) {
+      name = asName([ws[i]]);
+    } else if (ws[i] === "mctl") {
+      const parts = ["mctl"];
+      for (let j = i + 1; j < ws.length && LATIN_WORD.test(ws[j]) && !/^mctl(-|$)/.test(ws[j]); j++) parts.push(ws[j]);
+      if (parts.length > 1) name = asName(parts);
+    }
+    if (name && (!best || name.length > best.length)) best = name;
   }
   return best;
+}
+
+/** Whether `fragment` occurs in `text` as whole words (not inside a longer name). */
+function hasWords(text: string, fragment: string): boolean {
+  for (let at = text.indexOf(fragment); at !== -1; at = text.indexOf(fragment, at + 1)) {
+    const before = text[at - 1];
+    const after = text[at + fragment.length];
+    if (!(before && /[a-zа-яё0-9-]/.test(before)) && !(after && /[a-z0-9-]/.test(after))) return true;
+  }
+  return false;
 }
 
 /**
  * The service a phrase is about. A configured alias or service name (said
  * with hyphens or spaces) wins first, the longest match if several, whatever
- * the config order. Otherwise an "mctl …" name said in full, else the skill's
- * default. The team stays the skill's own, so a name can only pick among that
- * team's services.
+ * the config order; a service name must stand as whole words, so
+ * "mctl-alice-worker" is not read as "mctl-alice". Otherwise an "mctl …" name
+ * said in full, else the skill's default. The team stays the skill's own, so
+ * a name can only pick among that team's services.
  */
 function pickService(text: string, skill: SkillConfig): string {
-  const candidates: Array<[string, string]> = Object.entries(skill.aliases ?? {});
+  const candidates: Array<[string, string, boolean]> = Object.entries(skill.aliases ?? {}).map(([f, s]) => [f, s, false]);
   for (const service of new Set([skill.defaultService, ...Object.values(skill.aliases ?? {})])) {
-    candidates.push([service, service], [service.replace(/-/g, " "), service]);
+    candidates.push([service, service, true], [service.replace(/-/g, " "), service, true]);
   }
   let best: [string, string] | undefined;
-  for (const [fragment, service] of candidates) {
-    if (text.includes(fragment) && (!best || fragment.length > best[0].length)) best = [fragment, service];
+  for (const [fragment, service, whole] of candidates) {
+    const found = whole ? hasWords(text, fragment) : text.includes(fragment);
+    if (found && (!best || fragment.length > best[0].length)) best = [fragment, service];
   }
   return best?.[1] ?? spokenName(text) ?? skill.defaultService;
 }

@@ -207,6 +207,10 @@ describe("dialogs skills config", () => {
     ["какой статус mctl-a и mctl-pa-server", "labs/mctl-pa-server"],
     ["статус mctl-a mctl-pa-server", "labs/mctl-pa-server"],
     ["статус mctl-pa--server", "labs/mctl-pa-server"],
+    ["статус mctl-alice-worker", "labs/mctl-alice-worker"],
+    ["статус mctl-a-b-c-d-e-f-g", "labs/mctl-a-b-c-d-e-f-g"],
+    ["статус mctl-a-mctl-server", "labs/mctl-a-mctl-server"],
+    ["статус mctl pa server, пожалуйста", "labs/mctl-pa-server"],
   ])("takes the longest spoken name from «%s»", async (phrase, expected) => {
     const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
     await answerUtterance(phrase, { ...skill, aliases: {} }, source, 1000);
@@ -381,9 +385,12 @@ describe("McpStatusSource against an MCP server", () => {
       await expect(source.getStatus("labs", "mctl-alice", AbortSignal.timeout(200))).rejects.toThrow();
       // The stuck handshake timed out and was dropped; the second lookup started its own.
       expect(posts).toBe(2);
-      // And its socket was closed rather than left open.
-      await new Promise((r) => setTimeout(r, 50));
-      const open = await new Promise<number>((r) => hung.getConnections((_e, n) => r(n)));
+      // And its socket was closed rather than left open (the close can take a moment to arrive).
+      let open = -1;
+      for (let i = 0; i < 40 && open !== 0; i++) {
+        await new Promise((r) => setTimeout(r, 50));
+        open = await new Promise<number>((r) => hung.getConnections((_e, n) => r(n)));
+      }
       expect(open).toBe(0);
     } finally {
       hung.closeAllConnections();

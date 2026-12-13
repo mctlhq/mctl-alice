@@ -910,9 +910,12 @@ export function createHttpServer(
   const fingerprint = (req: http.IncomingMessage) => createHash("sha256").update((req.headers.authorization || "").replace(/^Bearer +/i, "")).digest("hex");
   // Skills given in code pass the same checks as DIALOGS_SKILLS (unique ids
   // and secrets, valid names and aliases).
+  // A status source built here from the environment is owned here, and is
+  // closed with the server (a source given in options belongs to the caller).
+  const ownedStatusSource = options.dialogs ? undefined : statusSourceFromEnv();
   const dialogs: DialogsOptions = options.dialogs
     ? { ...options.dialogs, skills: parseSkillsConfig(JSON.stringify(options.dialogs.skills)) }
-    : { skills: parseSkillsConfig(process.env.DIALOGS_SKILLS), statusSource: statusSourceFromEnv() };
+    : { skills: parseSkillsConfig(process.env.DIALOGS_SKILLS), statusSource: ownedStatusSource };
   const limits = resolveRateLimits(options.rateLimits);
   const limiters = Object.fromEntries(
     (Object.keys(limits) as RateLimitBucket[]).map((bucket) => [bucket, new RateLimiter({ limit: limits[bucket], windowMs: 60_000 })]),
@@ -2737,5 +2740,8 @@ export function createHttpServer(
     if (!options.storage) void telemetryStorage.close();
   });
 
+  server.on("close", () => {
+    void (ownedStatusSource as { close?: () => Promise<void> } | undefined)?.close?.().catch(() => {});
+  });
   return server;
 }

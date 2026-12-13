@@ -5,6 +5,7 @@ import { createHttpServer } from "../src/server/http-server.js";
 import { routeTemplate } from "../src/metrics.js";
 import { rateLimitBucket } from "../src/server/rate-limit.js";
 import {
+  answer,
   answerUtterance,
   parseSkillsConfig,
   UNSUPPORTED,
@@ -12,7 +13,7 @@ import {
   type SkillConfig,
   type StatusSource,
 } from "../src/dialogs/skill.js";
-import { hasDuplicateKeys, parseServiceStatus, statusSourceFromEnv, strictJsonFetch } from "../src/dialogs/mctl-status.js";
+import { McpStatusSource as McpStatusSourceClass, hasDuplicateKeys, parseServiceStatus, statusSourceFromEnv, strictJsonFetch } from "../src/dialogs/mctl-status.js";
 
 const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 
@@ -76,15 +77,28 @@ describe("dialogs skill answers", () => {
     expect(text).toMatch(/не применены/);
   });
 
-  it("treats a health value that names an object property as unknown", async () => {
-    const text = await answerUtterance("какой статус", skill, fakeSource(() => ({ ...healthy, health: "constructor" })), 1000);
-    expect(text).toMatch(/неизвестном состоянии/);
-    expect(text).not.toMatch(/function|native code/);
+  it.each([
+    ["a health value that names an object property", { health: "constructor" }],
+    ["an empty sync state", { sync: "" }],
+    ["error text in place of the sync state", { sync: "ArgoCD read timed out" }],
+  ])("refuses %s as unavailable", async (_name, patch) => {
+    const text = await answerUtterance("какой статус", skill, fakeSource(() => ({ ...healthy, ...patch })), 1000);
+    expect(text).toMatch(/не получается/i);
+    expect(text).not.toMatch(/function|native code|нормально/);
   });
 
-  it("says the sync state is unknown when the source does not report one", async () => {
-    const text = await answerUtterance("какой статус", skill, fakeSource(() => ({ ...healthy, sync: "" })), 1000);
+  it("says the sync state is unknown when ArgoCD reports it as Unknown", async () => {
+    const text = await answerUtterance("какой статус", skill, fakeSource(() => ({ ...healthy, sync: "Unknown" })), 1000);
     expect(text).toMatch(/неизвестно/);
+  });
+
+  it.each([
+    [{ health: "Healthy" }, "ok"],
+    [{ health: "Unknown" }, "health_unknown"],
+    [{ health: "Degraded" }, "degraded"],
+  ])("reports the outcome the caller heard for %o", async (patch, outcome) => {
+    const res = await answer("какой статус", skill, fakeSource(() => ({ ...healthy, ...patch })), 1000);
+    expect(res.outcome).toBe(outcome);
   });
 
   it("refuses a status about another service and never speaks the name it returned", async () => {
@@ -609,6 +623,22 @@ describe("POST /dialogs/<skill_id>/<secret>", () => {
   it("checks skills given in code like DIALOGS_SKILLS", () => {
     const twin = { ...skill, skillId: "skill-twin-for-test", team: "admins" };
     expect(() => createHttpServer(0, { publicBaseUrl: "http://localhost", enableSampler: false, dialogs: { skills: [skill, twin] } })).toThrow(/secretSha256/);
+  });
+
+  it("closes the status source it built from the environment with the server", async () => {
+    const saved = { ...process.env };
+    process.env.DIALOGS_MCTL_TOKEN = "t";
+    process.env.DIALOGS_MCTL_MCP_URL = "http://127.0.0.1:9/mcp";
+    const closed = vi.spyOn(McpStatusSourceClass.prototype, "close");
+    try {
+      const own = createHttpServer(0, { publicBaseUrl: "http://localhost", enableSampler: false });
+      await new Promise<void>((resolve) => own.listen(0, "127.0.0.1", resolve));
+      await new Promise<void>((r) => own.close(() => r()));
+      expect(closed).toHaveBeenCalledTimes(1);
+    } finally {
+      closed.mockRestore();
+      process.env = saved;
+    }
   });
 
   it("logs a failed lookup as unavailable, not ok", async () => {

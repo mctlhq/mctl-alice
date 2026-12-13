@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import { logEvent } from "../log.js";
 import { FORM_BODY_LIMIT, PayloadTooLargeError, readRequestBody, sendPayloadTooLarge } from "../server/request-body.js";
 import { hasDuplicateKeys } from "./json.js";
-import { TOO_SLOW, UNAVAILABLE, UNSUPPORTED, answerUtterance, type SkillConfig, type StatusSource } from "./skill.js";
+import { UNSUPPORTED, answer, type SkillConfig, type StatusSource } from "./skill.js";
 
 export interface DialogsOptions {
   skills: SkillConfig[];
@@ -104,10 +104,11 @@ export async function handleDialogs(
       result = "unsupported_type";
       text = UNSUPPORTED;
     } else {
-      text = await answerUtterance(utterance, skill, options.statusSource ?? unavailableSource, options.deadlineMs ?? DEFAULT_DEADLINE_MS);
-      // The log must say what the caller heard: a failed lookup is not "ok".
-      if (text === TOO_SLOW) result = "timeout";
-      else if (text === UNAVAILABLE) result = "unavailable";
+      // The log says what the caller heard: a failed lookup or a health that
+      // is not confirmed is never "ok".
+      const answered = await answer(utterance, skill, options.statusSource ?? unavailableSource, options.deadlineMs ?? DEFAULT_DEADLINE_MS);
+      text = answered.text;
+      result = answered.outcome;
     }
   }
   reply(res, text, body.version);

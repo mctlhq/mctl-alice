@@ -208,17 +208,25 @@ function pickService(text: string, skill: SkillConfig): string {
 function isStatusFor(result: unknown, service: string): boolean {
   if (!result || typeof result !== "object") return false;
   const r = result as Record<string, unknown>;
-  return r.service === service && typeof r.health === "string" && typeof r.sync === "string" && typeof r.version === "string";
+  // Known states only: text such as "ArgoCD read timed out" in place of a
+  // state must not leave "Healthy" standing.
+  return r.service === service && typeof r.version === "string"
+    && typeof r.health === "string" && Object.hasOwn(HEALTH, r.health)
+    && typeof r.sync === "string" && (Object.hasOwn(SYNC, r.sync) || r.sync === "Unknown");
 }
 
 /** The reply to one utterance; never throws and never waits past `deadlineMs`. */
-export async function answerUtterance(utterance: string, skill: SkillConfig, source: StatusSource, deadlineMs: number): Promise<string> {
+/** What the caller heard, for the log: a fixed word, never request data. */
+export type Outcome = "ok" | "greeting" | "help" | "unsupported" | "timeout" | "unavailable" | "not_found" | "health_unknown" | "degraded";
+
+/** The reply to one utterance and its outcome; never throws and never waits past `deadlineMs`. */
+export async function answer(utterance: string, skill: SkillConfig, source: StatusSource, deadlineMs: number): Promise<{ text: string; outcome: Outcome }> {
   const text = utterance.replace(/\s+/g, " ").trim().toLowerCase();
-  if (!text) return GREETING;
+  if (!text) return { text: GREETING, outcome: "greeting" };
   // Dialogs caps an utterance at 1024 characters. Anything longer is refused
   // whole rather than cut, since a cut could land inside a service name.
-  if (text.length > 1024) return UNSUPPORTED;
-  if (!STATUS_QUERY.test(text)) return HELP_QUERY.test(text) ? HELP : UNSUPPORTED;
+  if (text.length > 1024) return { text: UNSUPPORTED, outcome: "unsupported" };
+  if (!STATUS_QUERY.test(text)) return HELP_QUERY.test(text) ? { text: HELP, outcome: "help" } : { text: UNSUPPORTED, outcome: "unsupported" };
   const service = pickService(text, skill);
   const controller = new AbortController();
   let timer: NodeJS.Timeout | undefined;
@@ -227,19 +235,25 @@ export async function answerUtterance(utterance: string, skill: SkillConfig, sou
   });
   try {
     const result = await Promise.race([source.getStatus(skill.team, service, controller.signal), late]);
-    if (result === "late") return TOO_SLOW;
-    // The mctl API only knows there is no ArgoCD application by the expected
-    // name: the service may be undeployed or named differently, as its note says.
-    // Only an explicit null means "not found"; anything else that is not a
-    // status (undefined from a source that fell through, say) is a failure.
-    // A status must be whole and about the service that was asked for: a
-    // partial result, or a cached one for another service, is a failure.
-    if (result !== null && !isStatusFor(result, service)) return UNAVAILABLE;
-    if (result === null) return `Не нашла в ArgoCD приложение для сервиса ${spoken(service)}. Возможно, он ещё не развёрнут или называется иначе.`;
-    return describeStatus(service, result);
+    if (result === "late") return { text: TOO_SLOW, outcome: "timeout" };
+    // Only an explicit null means "not found" (the mctl API only knows there
+    // is no ArgoCD application by the expected name, as its note says). Any
+    // other value must be a whole status about the service asked for, with
+    // known states; anything else is a failure.
+    if (result === null) {
+      return { text: `Не нашла в ArgoCD приложение для сервиса ${spoken(service)}. Возможно, он ещё не развёрнут или называется иначе.`, outcome: "not_found" };
+    }
+    if (!isStatusFor(result, service)) return { text: UNAVAILABLE, outcome: "unavailable" };
+    const outcome: Outcome = result.health === "Healthy" ? "ok" : result.health === "Unknown" ? "health_unknown" : "degraded";
+    return { text: describeStatus(service, result), outcome };
   } catch {
-    return controller.signal.aborted ? TOO_SLOW : UNAVAILABLE;
+    return controller.signal.aborted ? { text: TOO_SLOW, outcome: "timeout" } : { text: UNAVAILABLE, outcome: "unavailable" };
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** The reply to one utterance; never throws and never waits past `deadlineMs`. */
+export async function answerUtterance(utterance: string, skill: SkillConfig, source: StatusSource, deadlineMs: number): Promise<string> {
+  return (await answer(utterance, skill, source, deadlineMs)).text;
 }

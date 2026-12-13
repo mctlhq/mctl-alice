@@ -3,6 +3,55 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.24.0](https://github.com/mctlhq/mctl-alice/compare/2.23.0...2.24.0) (2026-12-13)
+
+
+### Features
+
+* **dialogs:** serve Yandex Dialogs skills with live service status ([7ae5af6](https://github.com/mctlhq/mctl-alice/commit/7ae5af62eccc6ac241f7b3dce2d50e1a9d4e200e))
+* **dialogs:** serve Yandex Dialogs skills with live service status ([3091f8f](https://github.com/mctlhq/mctl-alice/commit/3091f8fa83f10d8ba66e42d489b0ec6b5cd6c1da))
+
+
+### Bug Fixes
+
+* **dialogs:** a CRLF cut between stream chunks is one line end ([75dc143](https://github.com/mctlhq/mctl-alice/commit/75dc1434d9d589bad1b17b6b1a99c1ee9e5b6480))
+* **dialogs:** a trailing CR ends its SSE line; MCP error bodies dropped ([9274dfe](https://github.com/mctlhq/mctl-alice/commit/9274dfe24d1efa17e728fe24384483cef3071168))
+* **dialogs:** address review findings on the Dialogs endpoint ([f36ecea](https://github.com/mctlhq/mctl-alice/commit/f36ecea3248789122529395378c9e98b4892332c))
+* **dialogs:** bound the handshake on its own, read every spoken mctl name ([66b7b1b](https://github.com/mctlhq/mctl-alice/commit/66b7b1b380626081425ae86bf942e10640daaad3))
+* **dialogs:** bound the whole handshake, configured names before spoken ones ([c9f9d66](https://github.com/mctlhq/mctl-alice/commit/c9f9d667487cdaea8450c2677b1a17f98a05ea3d))
+* **dialogs:** check the answer's team, keep the client on tool errors ([7e61fcc](https://github.com/mctlhq/mctl-alice/commit/7e61fcc4e9a9f1168261f99ac42fbd12479b089a))
+* **dialogs:** close() aborts a pending handshake; phrase fields required ([f04988e](https://github.com/mctlhq/mctl-alice/commit/f04988e6faca6c8a3637237a8ce557af010d25e4))
+* **dialogs:** DNS-label service names, JSON BOMs passed on, no URL credentials ([c474268](https://github.com/mctlhq/mctl-alice/commit/c474268955efdec7093836de4a041892c76d0fbc))
+* **dialogs:** drop a stuck handshake, unknown version, unified name matching ([1fbed0b](https://github.com/mctlhq/mctl-alice/commit/1fbed0b118e6a197bc72c2ef01bef5a519c33eed))
+* **dialogs:** fail fast on bad config and harden status parsing ([04b3f71](https://github.com/mctlhq/mctl-alice/commit/04b3f7132d1ba3162b65c8a51365b688f113843e))
+* **dialogs:** https-only status URL, strict UTF-8, guard only 2xx answers ([d9f7b43](https://github.com/mctlhq/mctl-alice/commit/d9f7b43ff741e4c0a03c9f2435d25f12a90cbd90))
+* **dialogs:** keep the client on HTTP error answers, unique secrets, full service names ([2d4e7fc](https://github.com/mctlhq/mctl-alice/commit/2d4e7fc28b0344d8d4ccfe5719865913d7ff295a))
+* **dialogs:** keep the client on JSON-RPC errors, validate ids and aliases ([397f3f9](https://github.com/mctlhq/mctl-alice/commit/397f3f91db963a1a4bec64b61f44aa2083ebf22f))
+* **dialogs:** linear, size-capped strictJsonFetch; BOM read as the SDK does ([b30d5e1](https://github.com/mctlhq/mctl-alice/commit/b30d5e1123889040601bd29bba50d1cf61db62b2))
+* **dialogs:** log the outcome the caller heard; known states; close owned source ([0622fed](https://github.com/mctlhq/mctl-alice/commit/0622fed897c70a5108c6517172dc95fbd9fa3448))
+* **dialogs:** log unavailable lookups; equal matches go to the one said first ([4a9dcfe](https://github.com/mctlhq/mctl-alice/commit/4a9dcfe8a3c3691dacaf8ee87c0007a9acc2954b))
+* **dialogs:** malformed webhook requests; only 200/202 MCP answers ([8e3c480](https://github.com/mctlhq/mctl-alice/commit/8e3c480b837d223718c300cb413a44ebb3bdf8ff))
+* **dialogs:** never reset the client on an MCP error answer; longest alias wins ([5166dad](https://github.com/mctlhq/mctl-alice/commit/5166dad939a4395c870adbec7ce6810cf315e620))
+* **dialogs:** no extra fields beside a status, note must name the service ([f25238e](https://github.com/mctlhq/mctl-alice/commit/f25238e796b79d50539d7f21788cccf3bf811976))
+* **dialogs:** no unhandled rejection after close; strict null and type ([6c8bf67](https://github.com/mctlhq/mctl-alice/commit/6c8bf67057542ff6febb49c57414857b895b07fd))
+* **dialogs:** not-found needs the API's note; no two services that sound alike ([df17fca](https://github.com/mctlhq/mctl-alice/commit/df17fcaa3b30a0ac9e748b547b39ef1e45e780f4))
+* **dialogs:** only a lone trailing CR waits for its LF ([c84a7bb](https://github.com/mctlhq/mctl-alice/commit/c84a7bbb17535b528938d70abf571de21bad0460))
+* **dialogs:** only real ArgoCD states; refuse repeated keys in JSON-RPC ([52543a2](https://github.com/mctlhq/mctl-alice/commit/52543a240581f458f9362e31f9f2413e59ae5d18))
+* **dialogs:** pass an MCP error status on at once, body capped lazily ([1909845](https://github.com/mctlhq/mctl-alice/commit/1909845125e792ad0266eea44fed1c66f6c457fd))
+* **dialogs:** pass only checked whole events to the SDK; hedge not-found ([8f90546](https://github.com/mctlhq/mctl-alice/commit/8f905460d493afa9e52359fbdfeba6f8fd1e8f44))
+* **dialogs:** read Content-Type as the SDK does in strictJsonFetch ([4be717d](https://github.com/mctlhq/mctl-alice/commit/4be717d7da610da46e4a126440e8da94d6e0883b))
+* **dialogs:** read only the mctl API's own fields; words by code point ([37b8c9b](https://github.com/mctlhq/mctl-alice/commit/37b8c9b3411bad216f167dad7c3f8cb705870f89))
+* **dialogs:** refuse MCP redirects; ok only for healthy and synced ([b919b19](https://github.com/mctlhq/mctl-alice/commit/b919b19b0cc37d1da78d1879e7ece3780315f6fd))
+* **dialogs:** refuse over-long utterances, require one text block; deterministic close test ([bd5e24d](https://github.com/mctlhq/mctl-alice/commit/bd5e24d6ff040a224abb11df632ee2a5aecdc33e))
+* **dialogs:** repeated keys refused in DIALOGS_SKILLS; bounded event buffer ([e72e1b0](https://github.com/mctlhq/mctl-alice/commit/e72e1b0d5a6e50b3e7c278e11de1e2458b240574))
+* **dialogs:** strict skill entries; non-text phrase fields are malformed ([683fbcd](https://github.com/mctlhq/mctl-alice/commit/683fbcd07f89365229aaae1df9930c0bede299e6))
+* **dialogs:** text must agree with structuredContent; names and aliases kept as typed ([8cc116f](https://github.com/mctlhq/mctl-alice/commit/8cc116fa4a0c0d55b6ffa3a1e9ddd8bb5d9c7432))
+* **dialogs:** typed fields, text-only results, "_" and dashes join words ([eae7d53](https://github.com/mctlhq/mctl-alice/commit/eae7d53fc5019cfcffe069dc2fb81d761cc04688))
+* **dialogs:** unambiguous not-found answers, whole-word help and names ([d5186cf](https://github.com/mctlhq/mctl-alice/commit/d5186cf63bbe66571e7ba04ed792f15d6668a579))
+* **dialogs:** version_unknown outcome; cap MCP error bodies ([5a18c53](https://github.com/mctlhq/mctl-alice/commit/5a18c534fb6a46dbf61b6478daa8d1e0079560e8))
+* **dialogs:** whole status for the asked service; code-given skills checked ([222fa9c](https://github.com/mctlhq/mctl-alice/commit/222fa9cc8f6100cfaec7c078282c70a013ae43c1))
+* **dialogs:** whole-word configured names, typed names kept whole; steady socket test ([5282488](https://github.com/mctlhq/mctl-alice/commit/5282488d8f81e260aeb87e5fcbb5a76708aa1a4e))
+
 ## [2.23.0](https://github.com/mctlhq/mctl-alice/compare/2.22.1...2.23.0) (2026-12-11)
 
 

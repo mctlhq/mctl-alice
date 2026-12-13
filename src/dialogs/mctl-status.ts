@@ -147,32 +147,46 @@ export async function strictJsonFetch(url: string | URL, init?: RequestInit): Pr
     return new Response(text, keep);
   }
   if (type === "text/event-stream") {
+    // Bytes go on to the SDK only as whole events that passed the check, so
+    // the SDK never sees part of an event this guard has not read. A trailing
+    // "\r" waits for the next chunk: with a "\n" after it, it is one line end.
     const decoder = new TextDecoder();
+    const encoder = new TextEncoder();
     let pending = "";
+    let event = "";
     let data: string[] = [];
-    const line = (l: string) => {
-      if (l === "") {
-        if (data.length && hasDuplicateKeys(data.join("\n"))) throw new MalformedStatusError();
-        data = [];
-      } else if (l.startsWith("data:")) {
-        data.push(l.slice(l.startsWith("data: ") ? 6 : 5));
+    const take = (text: string, controller: TransformStreamDefaultController<Uint8Array>) => {
+      for (const m of text.matchAll(/([^\r\n]*)(\r\n|\r|\n)/g)) {
+        const l = m[1];
+        event += m[0];
+        if (l === "") {
+          if (data.length && hasDuplicateKeys(data.join("\n"))) throw new MalformedStatusError();
+          data = [];
+          controller.enqueue(encoder.encode(event));
+          event = "";
+        } else if (l.startsWith("data:")) {
+          data.push(l.slice(l.startsWith("data: ") ? 6 : 5));
+        }
       }
     };
     const body = res.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
         pending += decoder.decode(chunk, { stream: true });
-        // A trailing "\r" waits for the next chunk: with a "\n" after it, it
-        // is one line end (CRLF), not two.
-        const held = pending.endsWith("\r") ? "\r" : "";
-        const lines = (held ? pending.slice(0, -1) : pending).split(/\r\n|\r|\n/);
-        pending = (lines.pop() ?? "") + held;
-        lines.forEach(line);
-        controller.enqueue(chunk);
+        const held = pending.endsWith("\r") ? 1 : 0;
+        const end = pending.lastIndexOf("\n", pending.length - 1 - held);
+        const cr = pending.lastIndexOf("\r", pending.length - 1 - held);
+        const cut = Math.max(end, cr) + 1;
+        take(pending.slice(0, cut), controller);
+        pending = pending.slice(cut);
       },
-      flush() {
+      flush(controller) {
         pending += decoder.decode();
-        for (const l of pending.split(/\r\n|\r|\n/)) if (l) line(l);
-        line("");
+        take(pending, controller);
+        pending = pending.slice(pending.length - (pending.match(/[^\r\n]*$/)?.[0].length ?? 0));
+        // The stream ended mid-event: still checked, then passed on as sent.
+        if (pending.startsWith("data:")) data.push(pending.slice(pending.startsWith("data: ") ? 6 : 5));
+        if (data.length && hasDuplicateKeys(data.join("\n"))) throw new MalformedStatusError();
+        if (event || pending) controller.enqueue(encoder.encode(event + pending));
       },
     }));
     return new Response(body, keep);

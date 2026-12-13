@@ -186,7 +186,9 @@ export async function answerUtterance(utterance: string, skill: SkillConfig, sou
   try {
     const result = await Promise.race([source.getStatus(skill.team, service, controller.signal), late]);
     if (result === "late") return TOO_SLOW;
-    if (!result) return `Не нашла сервис ${spoken(service)}.`;
+    // The mctl API only knows there is no ArgoCD application by that name: the
+    // service may be undeployed or deployed under another name, so say just that.
+    if (!result) return `В ArgoCD нет приложения для сервиса ${spoken(service)}. Возможно, он ещё не развёрнут.`;
     return describeStatus(service, result);
   } catch {
     return controller.signal.aborted ? TOO_SLOW : UNAVAILABLE;

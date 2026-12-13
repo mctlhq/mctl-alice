@@ -100,9 +100,10 @@ describe("dialogs skill answers", () => {
     expect(text).not.toMatch(/не нашла/i);
   });
 
-  it("says the service was not found when the source has no such service", async () => {
+  it("says only that ArgoCD has no application when the source finds none", async () => {
     const text = await answerUtterance("какой статус", skill, fakeSource(() => null), 1000);
-    expect(text).toMatch(/не нашла/i);
+    // The API cannot tell an undeployed service from one under another name.
+    expect(text).toBe("В ArgoCD нет приложения для сервиса mctl alice. Возможно, он ещё не развёрнут.");
   });
 
   it("falls back to a short reply when the source is slower than the deadline", async () => {
@@ -333,6 +334,11 @@ describe("mctl service status parsing", () => {
     [["event: message\r\ndata: {\"isError\":true,\r", "\ndata: \"isError\":false}\r\n\r\n"], true],
     [["data: {\"isError\":true,\n", "data: \"isError\":false}\n\n"], true],
     [["event: message\r\ndata: {\"isError\":false,\r", "\ndata: \"content\":[]}\r\n\r\n"], false],
+    // A lone "\r" at a chunk end is not passed on before the event is checked.
+    [["data: {\"isError\":true,\r", "data: \"isError\":false}\r\r"], true],
+    // A stream that ends mid-event is still checked.
+    [["data: {\"isError\":true,\n", "data: \"isError\":false}"], true],
+    [["data: {\"a\":1}"], false],
     // Read as the SDK reads Content-Type: a parameter naming JSON does not make it JSON.
     [[": {\"a\":1}\n", "data: {\"isError\":true,\"isError\":false}\n\n"], true, "text/event-stream; profile=application/json"],
   ])("checks event-stream events for repeated keys across chunks (%#)", async (chunks, refused, contentType = "text/event-stream") => {
@@ -345,6 +351,25 @@ describe("mctl service status parsing", () => {
       const read = (await strictJsonFetch("http://example.invalid/mcp")).text();
       if (refused) await expect(read).rejects.toThrow(/unexpected result/);
       else expect(await read).toBe(chunks.join(""));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("passes no byte of an event on before checking all of it", async () => {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(encoder.encode("data: {\"isError\":true,\r"));
+        c.enqueue(encoder.encode("data: \"isError\":false}\r\r"));
+        c.close();
+      },
+    });
+    vi.stubGlobal("fetch", async () => new Response(body, { headers: { "content-type": "text/event-stream" } }));
+    try {
+      const reader = (await strictJsonFetch("http://example.invalid/mcp")).body!.getReader();
+      // The first read already fails: nothing of the refused event was delivered.
+      await expect(reader.read()).rejects.toThrow(/unexpected result/);
     } finally {
       vi.unstubAllGlobals();
     }

@@ -117,6 +117,28 @@ function strictDecode(decoder: { decode(bytes?: Uint8Array, options?: { stream?:
 }
 
 /** A JSON body read whole, but never past MAX_HELD_CHARS. */
+/** At most `limit` bytes from the start of `body`; the rest is cancelled unread. */
+async function headOf(body: ReadableStream<Uint8Array>, limit: number): Promise<Uint8Array> {
+  const reader = body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (size < limit) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const part = value.subarray(0, limit - size);
+      parts.push(part);
+      size += part.length;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+}
+
 async function readCapped(body: ReadableStream<Uint8Array>): Promise<string> {
   const reader = body.getReader();
   const decoder = new TextDecoder("utf-8", { ignoreBOM: true, fatal: true });
@@ -219,7 +241,17 @@ export async function strictJsonFetch(url: string | URL, init?: RequestInit): Pr
   // Only a successful answer carries JSON-RPC messages to check. Any other
   // status (404 session expiry, 429, 5xx) goes to the SDK as is, so it still
   // sees the status and reacts to it.
-  if (!res.ok || !res.body) return res;
+  if (!res.body) return res;
+  // An error answer keeps its status and headers for the SDK, but its body is
+  // read under the same cap first, so a huge error page is never buffered whole.
+  // Past the cap the rest is dropped, not refused: the SDK acts on the status
+  // (a 404 means the session expired), not on the error text.
+  if (!res.ok) {
+    const body = await headOf(res.body, MAX_HELD_CHARS);
+    const headers = new Headers(res.headers);
+    headers.delete("content-length");
+    return new Response(body, { status: res.status, statusText: res.statusText, headers });
+  }
   // A request is answered with 200 and a notification with 202 (no body).
   // Any other success, such as 206 Partial Content, is not a whole answer.
   if (res.status === 202) return res;

@@ -219,7 +219,9 @@ function isStatusFor(result: unknown, service: string): boolean {
 function outcomeOf(status: ServiceStatus): Outcome {
   switch (status.health) {
     case "Healthy":
-      return status.sync === "Synced" ? "ok" : status.sync === "OutOfSync" ? "out_of_sync" : "sync_unknown";
+      if (status.sync !== "Synced") return status.sync === "OutOfSync" ? "out_of_sync" : "sync_unknown";
+      // The reply says the version is unknown, so the lookup was not complete.
+      return safeVersion(status.version) ? "ok" : "version_unknown";
     case "Unknown":
       return "health_unknown";
     case "Progressing":
@@ -231,7 +233,7 @@ function outcomeOf(status: ServiceStatus): Outcome {
 
 /** What the caller heard, for the log: a fixed word, never request data. */
 export type Outcome = "ok" | "greeting" | "help" | "unsupported" | "timeout" | "unavailable" | "not_found"
-  | "health_unknown" | "sync_unknown" | "out_of_sync" | "progressing" | "degraded";
+  | "health_unknown" | "sync_unknown" | "version_unknown" | "out_of_sync" | "progressing" | "degraded";
 
 /** The reply to one utterance and its outcome; never throws and never waits past `deadlineMs`. */
 export async function answer(utterance: string, skill: SkillConfig, source: StatusSource, deadlineMs: number): Promise<{ text: string; outcome: Outcome }> {

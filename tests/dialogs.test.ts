@@ -95,6 +95,7 @@ describe("dialogs skill answers", () => {
   it.each([
     [{ health: "Healthy" }, "ok"],
     [{ health: "Healthy", sync: "Unknown" }, "sync_unknown"],
+    [{ health: "Healthy", version: "" }, "version_unknown"],
     [{ health: "Healthy", sync: "OutOfSync" }, "out_of_sync"],
     [{ health: "Progressing" }, "progressing"],
     [{ health: "Unknown" }, "health_unknown"],
@@ -499,6 +500,30 @@ describe("mctl service status parsing", () => {
     }
   });
 
+  it("caps the body of an error answer and keeps its status", async () => {
+    const big = new TextEncoder().encode("x".repeat(64 * 1024));
+    let sent = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(c) { if (sent > 4 * 1024 * 1024) { c.close(); return; } sent += big.length; c.enqueue(big); },
+    });
+    vi.stubGlobal("fetch", async () => new Response(stream, { status: 503 }));
+    try {
+      const res = await strictJsonFetch("http://example.invalid/mcp");
+      expect(res.status).toBe(503);
+      expect(sent).toBeLessThan(2 * 1024 * 1024);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    vi.stubGlobal("fetch", async () => new Response("busy", { status: 503 }));
+    try {
+      const res = await strictJsonFetch("http://example.invalid/mcp");
+      expect(res.status).toBe(503);
+      expect(await res.text()).toBe("busy");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("refuses to follow a redirect", async () => {
     let seen: RequestInit | undefined;
     vi.stubGlobal("fetch", async (_u: unknown, init?: RequestInit) => {
@@ -514,7 +539,7 @@ describe("mctl service status parsing", () => {
     }
   });
 
-  it("leaves a non-2xx answer to the SDK untouched", async () => {
+  it("keeps a non-2xx status for the SDK and cuts a long body at the cap", async () => {
     const body = new TextEncoder().encode(`{"error":"${"x".repeat(1_100_000)}"}`);
     const stream = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(body); c.close(); } });
     vi.stubGlobal("fetch", async () => new Response(stream, { status: 404, headers: { "content-type": "application/json" } }));
@@ -522,7 +547,7 @@ describe("mctl service status parsing", () => {
       const res = await strictJsonFetch("http://example.invalid/mcp");
       // The SDK still sees the 404 (session expired) and rebuilds its session.
       expect(res.status).toBe(404);
-      expect((await res.arrayBuffer()).byteLength).toBe(body.byteLength);
+      expect((await res.arrayBuffer()).byteLength).toBe(1 << 20);
     } finally {
       vi.unstubAllGlobals();
     }

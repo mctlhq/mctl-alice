@@ -13,36 +13,47 @@ export class MalformedStatusError extends Error {
   }
 }
 
-/** How the mctl API starts the note on its "not deployed" answer. */
-const NOT_FOUND_NOTE = "ArgoCD application not found: ";
+/**
+ * The fields the mctl API sends (mctl-api: argocd.AppStatus and
+ * gitops.ServiceInfo). Any other field, at any level, may carry a failure the
+ * known fields hide, so an answer with one is not trusted.
+ */
+const TOP_FIELDS = new Set(["argocd", "service"]);
+const ARGOCD_FIELDS = new Set(["name", "health", "syncStatus", "revision", "message", "updatedAt", "namespace", "project", "destNamespace"]);
+const SERVICE_FIELDS = new Set(["team", "name", "imageTag", "host", "port", "componentType", "hasDatabase"]);
+
+/** The mctl API's own "not deployed" note, word for word, for the asked service. */
+function notFoundNote(team: string, service: string): string {
+  return `ArgoCD application not found: ${team}-${service} (service may not be deployed yet or uses a different naming convention)`;
+}
+
+function onlyFields(o: Record<string, unknown>, allowed: Set<string>): boolean {
+  return Object.keys(o).every((k) => allowed.has(k));
+}
 
 /**
  * Reads the result of mctl_get_service_status. Null only for the tool's
- * explicit "not deployed" answer (both objects null); any other shape throws,
- * so a broken or partial answer is never reported as "service not found" or
- * as a confirmed healthy state.
+ * explicit "not deployed" answer (both objects null, optionally with the
+ * API's exact note for the asked service); any other shape throws, so a
+ * broken or partial answer is never reported as "service not found" or as a
+ * confirmed healthy state.
  */
 export function parseServiceStatus(data: unknown, asked?: { team: string; service: string }): ServiceStatus | null {
-  if (!data || typeof data !== "object") throw new MalformedStatusError();
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw new MalformedStatusError();
   const d = data as Record<string, any>;
-  // Any field besides the two objects may carry a failure ("error", a note):
-  // only the mctl API's own not-found note is allowed, and only next to
-  // "not deployed". A failed ArgoCD read is an error answer there.
-  const extra = Object.keys(d).filter((k) => k !== "argocd" && k !== "service");
   if (d.argocd === null && d.service === null) {
+    const extra = Object.keys(d).filter((k) => !TOP_FIELDS.has(k));
     if (extra.length === 0) return null;
-    const note = extra.length === 1 && extra[0] === "note" && typeof d.note === "string" ? d.note : "";
-    // The note names the ArgoCD application; when the question is known it
-    // must be about the service asked for.
-    const prefix = asked ? `${NOT_FOUND_NOTE}${asked.team}-${asked.service}` : NOT_FOUND_NOTE;
-    const known = note.startsWith(prefix) && (!asked || note.length === prefix.length || note[prefix.length] === " ");
-    if (!known) throw new MalformedStatusError();
-    return null;
+    // A note is accepted only when it is exactly the API's own one for this
+    // service; anything else (a cached result, a failed read) is not trusted.
+    if (asked && extra.length === 1 && extra[0] === "note" && d.note === notFoundNote(asked.team, asked.service)) return null;
+    throw new MalformedStatusError();
   }
-  if (extra.length > 0) throw new MalformedStatusError();
+  if (!onlyFields(d, TOP_FIELDS)) throw new MalformedStatusError();
   const argocd = d.argocd;
   const service = d.service;
   if (!argocd || typeof argocd !== "object" || !service || typeof service !== "object") throw new MalformedStatusError();
+  if (!onlyFields(argocd, ARGOCD_FIELDS) || !onlyFields(service, SERVICE_FIELDS)) throw new MalformedStatusError();
   if (typeof argocd.health !== "string") throw new MalformedStatusError();
   if (typeof service.name !== "string" || !service.name) throw new MalformedStatusError();
   return {
@@ -73,17 +84,18 @@ function canonical(value: unknown): string {
 }
 
 /**
- * The tool's answer. At most one text block: with several, one may report a
- * failure the other hides. Without structuredContent the text is the answer,
+ * The tool's answer. Exactly one content block, of type text: with more (a
+ * second text, an embedded resource, an image), one may report a failure the
+ * other hides. Without structuredContent the text is the answer,
  * as JSON (what the mctl API sends). With it, any text must be exactly the
  * same answer in JSON: a prose text may report a failure the structured copy
  * hides, so it is not set aside.
  */
 function resultData(result: any): unknown {
-  const texts = Array.isArray(result?.content) ? result.content.filter((c: any) => c?.type === "text") : [];
-  if (texts.length > 1) throw new MalformedStatusError();
-  const text: unknown = texts[0]?.text;
-  if (texts.length === 1 && typeof text !== "string") throw new MalformedStatusError();
+  const content = Array.isArray(result?.content) ? result.content : [];
+  if (content.length > 1 || (content.length === 1 && content[0]?.type !== "text")) throw new MalformedStatusError();
+  const text: unknown = content[0]?.text;
+  if (content.length === 1 && typeof text !== "string") throw new MalformedStatusError();
   const structured = result?.structuredContent;
   if (!structured) {
     if (typeof text !== "string") throw new MalformedStatusError();

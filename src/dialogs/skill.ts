@@ -136,9 +136,14 @@ export function describeStatus(service: string, status: ServiceStatus): string {
 
 const LATIN_WORD = /^[a-z0-9-]+$/;
 
-/** The phrase as words, with punctuation trimmed from their ends. */
+/**
+ * The phrase as words, with punctuation and symbols (not hyphens) trimmed
+ * from their ends.
+ * Letters of any script, digits and combining marks stay, so "mctl-workeré"
+ * remains one word (and is then not a Latin name) rather than "mctl-worker".
+ */
 function words(text: string): string[] {
-  return text.split(/\s+/).map((w) => w.replace(/^[^a-zа-яё0-9-]+|[^a-zа-яё0-9-]+$/g, "")).filter(Boolean);
+  return text.split(/\s+/).map((w) => w.replace(/^[^\p{L}\p{M}\p{N}-]+|[^\p{L}\p{M}\p{N}-]+$/gu, "")).filter(Boolean);
 }
 
 /** Hyphen-joined as said or typed, never rewritten; undefined unless a valid name. */
@@ -170,15 +175,17 @@ function spokenName(text: string): string | undefined {
   return best;
 }
 
-/** Whether `fragment` occurs in `text` as whole words (not inside a longer name). */
+/** A letter, mark or digit of any script, or a hyphen: part of a word. */
+const WORD_CHAR = "[\\p{L}\\p{M}\\p{N}-]";
+
+/**
+ * Whether `fragment` occurs in `text` as whole words (not inside a longer
+ * name). Checked by code point, so a letter outside the Basic Multilingual
+ * Plane next to the fragment also continues the word.
+ */
 function hasWords(text: string, fragment: string): boolean {
-  for (let at = text.indexOf(fragment); at !== -1; at = text.indexOf(fragment, at + 1)) {
-    const before = text[at - 1];
-    const after = text[at + fragment.length];
-    // Any letter or digit next to it (not only Latin or Cyrillic) makes it part of a longer word.
-    if (!(before && /[\p{L}\p{N}-]/u.test(before)) && !(after && /[\p{L}\p{N}-]/u.test(after))) return true;
-  }
-  return false;
+  const escaped = fragment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<!${WORD_CHAR})${escaped}(?!${WORD_CHAR})`, "u").test(text);
 }
 
 /**

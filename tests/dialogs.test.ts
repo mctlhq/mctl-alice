@@ -234,6 +234,11 @@ describe("dialogs skills config", () => {
     ["статус сервиса помощь", { "помощь": "mctl-support" }, "labs/mctl-support"],
     // A letter outside Latin and Cyrillic also continues the word.
     ["статус apié", { "бэкенд": "api" }, "labs/mctl-alice"],
+    // Checked by code point: a letter outside the BMP also continues the word.
+    ["статус api\u{10428}", { "бэкенд": "api" }, "labs/mctl-alice"],
+    // A trailing letter is part of the word, not punctuation to trim.
+    ["статус mctl-workeré", {}, "labs/mctl-alice"],
+    ["статус mctl-worker, пожалуйста", {}, "labs/mctl-worker"],
   ])("reads «%s» against configured names", async (phrase, aliases, expected) => {
     const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
     await answerUtterance(phrase, { ...skill, aliases }, source, 1000);
@@ -283,7 +288,16 @@ describe("mctl service status parsing", () => {
 
   it("returns null when the service is not deployed", () => {
     expect(parseServiceStatus({ argocd: null, service: null })).toBeNull();
-    expect(parseServiceStatus({ argocd: null, service: null, note: "ArgoCD application not found: labs-x (service may not be deployed yet)" })).toBeNull();
+    const note = "ArgoCD application not found: labs-x (service may not be deployed yet or uses a different naming convention)";
+    expect(parseServiceStatus({ argocd: null, service: null, note }, { team: "labs", service: "x" })).toBeNull();
+    // A note is trusted only word for word and only for the asked service.
+    expect(() => parseServiceStatus({ argocd: null, service: null, note }, { team: "labs", service: "y" })).toThrow();
+    expect(() => parseServiceStatus({ argocd: null, service: null, note: "ArgoCD application not found: labs-x (cached result; current ArgoCD read failed)" }, { team: "labs", service: "x" })).toThrow();
+    // A field the mctl API does not send, at any level, is not trusted.
+    const ok = { argocd: { health: "Healthy", syncStatus: "Synced", message: "" }, service: { team: "labs", name: "x", imageTag: "1", hasDatabase: false } };
+    expect(parseServiceStatus(ok)?.health).toBe("Healthy");
+    expect(() => parseServiceStatus({ ...ok, argocd: { ...ok.argocd, error: "ArgoCD read timed out" } })).toThrow();
+    expect(() => parseServiceStatus({ ...ok, service: { ...ok.service, warning: "stale" } })).toThrow();
     // Any other extra field may carry a failure: not read as "not deployed".
     expect(() => parseServiceStatus({ argocd: null, service: null, note: "read failed" })).toThrow();
     expect(() => parseServiceStatus({ argocd: null, service: null, error: "boom" })).toThrow();
@@ -478,8 +492,12 @@ describe("McpStatusSource against an MCP server", () => {
         }) }] };
         if (args.service === "not-deployed" || args.service === "not-found-other-app") return { content: [{ type: "text" as const, text: JSON.stringify({
           argocd: null, service: null,
-          note: `ArgoCD application not found: ${args.service === "not-deployed" ? `${args.team}-${args.service}` : "labs-x"} (service may not be deployed yet)`,
+          note: `ArgoCD application not found: ${args.service === "not-deployed" ? `${args.team}-${args.service}` : "labs-x"} (service may not be deployed yet or uses a different naming convention)`,
         }) }] };
+        if (args.service === "structured-and-resource") return {
+          structuredContent: { argocd: { health: "Healthy", syncStatus: "Synced" }, service: { team: args.team, name: args.service, imageTag: "2.23.0" } },
+          content: [{ type: "resource" as const, resource: { uri: "mctl://status", text: "ArgoCD read failed" } }],
+        };
         if (args.service === "tool-error") return { isError: true, content: [{ type: "text" as const, text: "boom" }] };
         return { content: [{ type: "text", text: JSON.stringify({
           argocd: { health: "Degraded", syncStatus: "OutOfSync" },
@@ -568,6 +586,8 @@ describe("McpStatusSource against an MCP server", () => {
       // The not-found note must name the service asked for.
       expect(await source.getStatus("labs", "not-deployed")).toBeNull();
       await expect(source.getStatus("labs", "not-found-other-app")).rejects.toThrow(/unexpected result/);
+      // Only one text block is read: an embedded resource may carry a failure.
+      await expect(source.getStatus("labs", "structured-and-resource")).rejects.toThrow(/unexpected result/);
       disableTool = true;
       await expect(source.getStatus("labs", "mctl-alice")).rejects.toBeInstanceOf(McpError);
       // -32000 is also the SDK's ConnectionClosed code; sent by a server it is still just an answer.

@@ -224,7 +224,10 @@ export async function answerUtterance(utterance: string, skill: SkillConfig, sou
     if (result === "late") return TOO_SLOW;
     // The mctl API only knows there is no ArgoCD application by the expected
     // name: the service may be undeployed or named differently, as its note says.
-    if (!result) return `Не нашла в ArgoCD приложение для сервиса ${spoken(service)}. Возможно, он ещё не развёрнут или называется иначе.`;
+    // Only an explicit null means "not found"; anything else that is not a
+    // status (undefined from a source that fell through, say) is a failure.
+    if (result !== null && (typeof result !== "object" || typeof result.health !== "string")) return UNAVAILABLE;
+    if (result === null) return `Не нашла в ArgoCD приложение для сервиса ${spoken(service)}. Возможно, он ещё не развёрнут или называется иначе.`;
     return describeStatus(service, result);
   } catch {
     return controller.signal.aborted ? TOO_SLOW : UNAVAILABLE;

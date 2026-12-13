@@ -271,6 +271,9 @@ function connectionBroken(err: unknown): boolean {
 /** Resolves like `promise`, or rejects as soon as `signal` aborts. */
 function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return promise;
+  // The promise is observed whatever happens, so giving up early never leaves
+  // its rejection unhandled.
+  promise.catch(() => {});
   if (signal.aborted) return Promise.reject(signal.reason ?? new Error("aborted"));
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(signal.reason ?? new Error("aborted"));
@@ -351,6 +354,7 @@ export class McpStatusSource implements StatusSource {
   }
 
   async getStatus(team: string, service: string, signal?: AbortSignal): Promise<ServiceStatus | null> {
+    if (this.closed) throw new Error("status source is closed");
     const connecting = this.connect();
     try {
       const client = await untilAborted(connecting, signal);

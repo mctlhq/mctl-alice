@@ -106,6 +106,12 @@ describe("dialogs skill answers", () => {
     expect(text).toBe("Не нашла в ArgoCD приложение для сервиса mctl alice. Возможно, он ещё не развёрнут или называется иначе.");
   });
 
+  it("treats a status that is not null and not a status as unavailable, not as not found", async () => {
+    const source: StatusSource = { getStatus: async () => undefined as any };
+    const text = await answerUtterance("какой статус", skill, source, 1000);
+    expect(text).toMatch(/не получается/i);
+  });
+
   it("falls back to a short reply when the source is slower than the deadline", async () => {
     const started = Date.now();
     const text = await answerUtterance("какой статус", skill, fakeSource(() => healthy, 5_000), 200);
@@ -628,6 +634,7 @@ describe("POST /dialogs/<skill_id>/<secret>", () => {
 
   it.each([
     ["a null request", (p: any) => JSON.stringify({ ...p, request: null })],
+    ["a ping with a request type that is not text", (p: any) => JSON.stringify({ ...p, request: { type: 42, original_utterance: "ping", command: "ping" } })],
     ["a phrase request without its text fields", (p: any) => JSON.stringify({ ...p, request: { type: "SimpleUtterance" } })],
     ["a repeated command key", (p: any) => JSON.stringify(p).replace('"command":""', '"command":42,"command":"какой статус"')],
   ])("answers %s as malformed without a lookup", async (_name, make) => {
@@ -748,6 +755,9 @@ describe("McpStatusSource against an MCP server", () => {
       await new Promise((r) => setTimeout(r, 500));
       expect(toolCalls).toBe(0);
       await expect(source.getStatus("labs", "mctl-alice")).rejects.toThrow(/closed/);
+      // An already aborted lookup after close() leaves no unhandled rejection behind.
+      await expect(source.getStatus("labs", "mctl-alice", AbortSignal.abort())).rejects.toThrow();
+      await new Promise((r) => setTimeout(r, 20));
     } finally {
       slow.closeAllConnections();
       await new Promise<void>((r) => slow.close(() => r()));

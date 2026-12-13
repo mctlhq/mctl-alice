@@ -87,6 +87,7 @@ export async function handleDialogs(
   // both fields as text, empty or not; without them it is not a phrase.
   const phrase = request.type === undefined || request.type === "SimpleUtterance";
   const malformed = request !== body.request || hasDuplicateKeys(raw)
+    || (request.type !== undefined && typeof request.type !== "string")
     || [request.original_utterance, request.command].some((v) => v !== undefined && typeof v !== "string")
     || (phrase && (typeof request.original_utterance !== "string" || typeof request.command !== "string"));
   let result = "ok";
@@ -94,7 +95,7 @@ export async function handleDialogs(
   if (malformed) {
     result = "malformed";
     text = UNSUPPORTED;
-  } else if (utterance.trim().toLowerCase() === "ping") {
+  } else if (phrase && utterance.trim().toLowerCase() === "ping") {
     result = "ping";
     text = "pong";
   } else {

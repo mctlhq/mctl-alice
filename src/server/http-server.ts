@@ -4,6 +4,9 @@ import { getKeyring } from "../storage/crypto.js";
 import { VERSION } from "../version.js";
 import { isLocalOrigin } from "./origin.js";
 import { FORM_BODY_LIMIT, MCP_BODY_LIMIT, PayloadTooLargeError, parseRequestBody, readRequestBody, sendPayloadTooLarge } from "./request-body.js";
+import { DIALOGS_PREFIX, handleDialogs, type DialogsOptions } from "../dialogs/handler.js";
+import { statusSourceFromEnv } from "../dialogs/mctl-status.js";
+import { parseSkillsConfig } from "../dialogs/skill.js";
 import { RateLimiter, clientAddress, rateLimitBucket, resolveRateLimits, trustProxyHopsFromEnv, clientIpHeaderFromEnv, type RateLimitBucket } from "./rate-limit.js";
 import { UpstreamCancelledError, UpstreamError, UpstreamTimeoutError, userRef } from "../client/upstream.js";
 import { authFailures, rateLimited, recordHttpRequest, registerSseStreamsSource, routeTemplate } from "../metrics.js";
@@ -790,6 +793,8 @@ export interface HttpServerOptions {
   cleanupDeadlineMs?: number;
   /** Deadline for one /readyz storage check; past it the probe answers not ready (default 3 s). */
   readinessTimeoutMs?: number;
+  /** Yandex Dialogs skills (#246); defaults to DIALOGS_SKILLS and DIALOGS_MCTL_TOKEN. */
+  dialogs?: DialogsOptions;
 }
 
 const CLEANUP_DEADLINE_MS = 20_000;
@@ -903,6 +908,14 @@ export function createHttpServer(
   const browserId = (req: http.IncomingMessage) => parseCookies(req).mctl_session || "";
   const sseOwners = new Map<string, { userId?: string; clientId?: string; fingerprint: string }>();
   const fingerprint = (req: http.IncomingMessage) => createHash("sha256").update((req.headers.authorization || "").replace(/^Bearer +/i, "")).digest("hex");
+  // Skills given in code pass the same checks as DIALOGS_SKILLS (unique ids
+  // and secrets, valid names and aliases).
+  // A status source built here from the environment is owned here, and is
+  // closed with the server (a source given in options belongs to the caller).
+  const ownedStatusSource = options.dialogs ? undefined : statusSourceFromEnv();
+  const dialogs: DialogsOptions = options.dialogs
+    ? { ...options.dialogs, skills: parseSkillsConfig(JSON.stringify(options.dialogs.skills)) }
+    : { skills: parseSkillsConfig(process.env.DIALOGS_SKILLS), statusSource: ownedStatusSource };
   const limits = resolveRateLimits(options.rateLimits);
   const limiters = Object.fromEntries(
     (Object.keys(limits) as RateLimitBucket[]).map((bucket) => [bucket, new RateLimiter({ limit: limits[bucket], windowMs: 60_000 })]),
@@ -1207,6 +1220,11 @@ export function createHttpServer(
       const declared = req.headers["content-length"];
       const limit = bucket === "mcp" ? MCP_BODY_LIMIT : FORM_BODY_LIMIT;
       if (declared !== undefined && Number(declared) > limit) { sendPayloadTooLarge(res); return; }
+    }
+
+    if (url.pathname.startsWith(DIALOGS_PREFIX)) {
+      await handleDialogs(req, res, url.pathname, dialogs);
+      return;
     }
 
     if (url.pathname === "/readyz" && !(await storageReady())) {
@@ -2722,5 +2740,8 @@ export function createHttpServer(
     if (!options.storage) void telemetryStorage.close();
   });
 
+  server.on("close", () => {
+    void (ownedStatusSource as { close?: () => Promise<void> } | undefined)?.close?.().catch(() => {});
+  });
   return server;
 }

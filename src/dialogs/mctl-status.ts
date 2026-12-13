@@ -176,7 +176,8 @@ function checkedEvents(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Ar
       // A CR ends its line at once, even at the end of a chunk, so a finished
       // event is never held back waiting for bytes that may not come.
       const end = c === "\r" && pending[i + 1] === "\n" ? i + 2 : i + 1;
-      afterCR = c === "\r" && end === pending.length;
+      // Only a lone CR can still be the first half of a CRLF.
+      afterCR = c === "\r" && end === i + 1 && end === pending.length;
       const l = pending.slice(start, i);
       event += pending.slice(start, end);
       if (l === "") {

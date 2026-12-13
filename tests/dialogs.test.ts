@@ -518,6 +518,27 @@ describe("mctl service status parsing", () => {
     }
   });
 
+  it("ends an event on an LF chunk that follows a whole CRLF line", async () => {
+    const parts = ['event: message\r\ndata: {"jsonrpc":"2.0","id":1,"result":{}}\r\n', "\n"];
+    const stream = new ReadableStream<Uint8Array>({ start(c) { for (const p of parts) c.enqueue(new TextEncoder().encode(p)); } });
+    vi.stubGlobal("fetch", async () => new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } }));
+    try {
+      const res = await strictJsonFetch("http://example.invalid/mcp");
+      const reader = res.body!.getReader();
+      let got = "";
+      const read = (async () => {
+        while (got !== parts.join("")) {
+          const { value } = await reader.read();
+          got += new TextDecoder().decode(value);
+        }
+      })();
+      await Promise.race([read, new Promise((_, reject) => setTimeout(() => reject(new Error("event held back")), 200))]);
+      await reader.cancel();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("passes on an event that ends in a CR at the end of a chunk without waiting", async () => {
     const event = 'event: message\rdata: {"jsonrpc":"2.0","id":1,"result":{}}\r\r';
     const stream = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new TextEncoder().encode(event)); } });

@@ -116,31 +116,6 @@ function strictDecode(decoder: { decode(bytes?: Uint8Array, options?: { stream?:
   }
 }
 
-/**
- * `body` passed on as it arrives, cut after `limit` bytes (the rest is
- * cancelled unread). Nothing is read ahead, so the status is known at once.
- */
-function capped(body: ReadableStream<Uint8Array>, limit: number): ReadableStream<Uint8Array> {
-  const reader = body.getReader();
-  let size = 0;
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      const { done, value } = await reader.read();
-      if (done) return controller.close();
-      const part = value.subarray(0, limit - size);
-      size += part.length;
-      if (part.length) controller.enqueue(part);
-      if (size >= limit) {
-        controller.close();
-        await reader.cancel().catch(() => {});
-      }
-    },
-    cancel(reason) {
-      return reader.cancel(reason).catch(() => {});
-    },
-  });
-}
-
 /** A JSON body read whole, but never past MAX_HELD_CHARS. */
 async function readCapped(body: ReadableStream<Uint8Array>): Promise<string> {
   const reader = body.getReader();
@@ -172,6 +147,9 @@ function checkedEvents(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Ar
   let started = false;
   let pending = "";
   let scanned = 0;
+  // The last chunk ended in a CR, already taken as a line end: an LF that
+  // starts the next chunk belongs to it (CRLF) and ends no line of its own.
+  let afterCR = false;
   let event = "";
   let data: string[] = [];
   const dataLine = (l: string) => {
@@ -185,11 +163,20 @@ function checkedEvents(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Ar
   const consume = (final: boolean, controller: TransformStreamDefaultController<Uint8Array>) => {
     let start = 0;
     let i = scanned;
+    if (afterCR && pending) {
+      afterCR = false;
+      if (pending[0] === "\n") {
+        event += "\n";
+        start = i = 1;
+      }
+    }
     while (i < pending.length) {
       const c = pending[i];
       if (c !== "\n" && c !== "\r") { i++; continue; }
-      if (c === "\r" && i + 1 === pending.length && !final) break;
+      // A CR ends its line at once, even at the end of a chunk, so a finished
+      // event is never held back waiting for bytes that may not come.
       const end = c === "\r" && pending[i + 1] === "\n" ? i + 2 : i + 1;
+      afterCR = c === "\r" && end === pending.length;
       const l = pending.slice(start, i);
       event += pending.slice(start, end);
       if (l === "") {
@@ -247,13 +234,14 @@ export async function strictJsonFetch(url: string | URL, init?: RequestInit): Pr
   if (!res.body) return res;
   // An error answer keeps its status and headers for the SDK, but its body is
   // read under the same cap first, so a huge error page is never buffered whole.
-  // Past the cap the rest is dropped, not refused: the SDK acts on the status
-  // (a 404 means the session expired), not on the error text. The body is
-  // passed on lazily, so a slow error body never delays that status.
+  // The SDK acts on the status (a 404 means the session expired) and only
+  // quotes the error text, which it reads whole before acting. The body is
+  // dropped unread, so a slow or huge error body can never delay or bloat it.
   if (!res.ok) {
+    await res.body.cancel().catch(() => {});
     const headers = new Headers(res.headers);
     headers.delete("content-length");
-    return new Response(capped(res.body, MAX_HELD_CHARS), { status: res.status, statusText: res.statusText, headers });
+    return new Response(null, { status: res.status, statusText: res.statusText, headers });
   }
   // A request is answered with 200 and a notification with 202 (no body).
   // Any other success, such as 206 Partial Content, is not a whole answer.

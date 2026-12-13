@@ -91,7 +91,9 @@ export function parseSkillsConfig(raw: string | undefined): SkillConfig[] {
 
 const STATUS_QUERY = /статус|верси|релиз|в порядке|работает/;
 // Whole words only: "помощью" or a longer name is not a request for help.
-const HELP_QUERY = /(^|[^а-яё])(помощь|помоги)([^а-яё]|$)|что (ты )?умеешь/;
+// A phrase that asks for a status is a status question even if it also says
+// "помощь" (an alias may be that word), so status is checked first.
+const HELP_QUERY = /(^|[^\p{L}])(помощь|помоги)([^\p{L}]|$)|что (ты )?умеешь/u;
 
 export const GREETING = "Спросите, какой статус релиза или как работает сервис.";
 export const HELP = "Я рассказываю о статусе сервисов. Спросите, например: какой статус релиза.";
@@ -173,7 +175,8 @@ function hasWords(text: string, fragment: string): boolean {
   for (let at = text.indexOf(fragment); at !== -1; at = text.indexOf(fragment, at + 1)) {
     const before = text[at - 1];
     const after = text[at + fragment.length];
-    if (!(before && /[a-zа-яё0-9-]/.test(before)) && !(after && /[a-zа-яё0-9-]/.test(after))) return true;
+    // Any letter or digit next to it (not only Latin or Cyrillic) makes it part of a longer word.
+    if (!(before && /[\p{L}\p{N}-]/u.test(before)) && !(after && /[\p{L}\p{N}-]/u.test(after))) return true;
   }
   return false;
 }
@@ -207,8 +210,7 @@ export async function answerUtterance(utterance: string, skill: SkillConfig, sou
   // Dialogs caps an utterance at 1024 characters. Anything longer is refused
   // whole rather than cut, since a cut could land inside a service name.
   if (text.length > 1024) return UNSUPPORTED;
-  if (HELP_QUERY.test(text)) return HELP;
-  if (!STATUS_QUERY.test(text)) return UNSUPPORTED;
+  if (!STATUS_QUERY.test(text)) return HELP_QUERY.test(text) ? HELP : UNSUPPORTED;
   const service = pickService(text, skill);
   const controller = new AbortController();
   let timer: NodeJS.Timeout | undefined;

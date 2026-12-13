@@ -22,18 +22,24 @@ const NOT_FOUND_NOTE = "ArgoCD application not found: ";
  * so a broken or partial answer is never reported as "service not found" or
  * as a confirmed healthy state.
  */
-export function parseServiceStatus(data: unknown): ServiceStatus | null {
+export function parseServiceStatus(data: unknown, asked?: { team: string; service: string }): ServiceStatus | null {
   if (!data || typeof data !== "object") throw new MalformedStatusError();
   const d = data as Record<string, any>;
+  // Any field besides the two objects may carry a failure ("error", a note):
+  // only the mctl API's own not-found note is allowed, and only next to
+  // "not deployed". A failed ArgoCD read is an error answer there.
+  const extra = Object.keys(d).filter((k) => k !== "argocd" && k !== "service");
   if (d.argocd === null && d.service === null) {
-    // "Not deployed" must be unambiguous: an extra field may carry a failure.
-    // The mctl API adds only its own fixed not-found note (a failed ArgoCD
-    // read is an error answer there, never this shape).
-    const extra = Object.keys(d).filter((k) => k !== "argocd" && k !== "service");
-    const knownNote = extra.length === 1 && extra[0] === "note" && typeof d.note === "string" && d.note.startsWith(NOT_FOUND_NOTE);
-    if (extra.length > 0 && !knownNote) throw new MalformedStatusError();
+    if (extra.length === 0) return null;
+    const note = extra.length === 1 && extra[0] === "note" && typeof d.note === "string" ? d.note : "";
+    // The note names the ArgoCD application; when the question is known it
+    // must be about the service asked for.
+    const prefix = asked ? `${NOT_FOUND_NOTE}${asked.team}-${asked.service}` : NOT_FOUND_NOTE;
+    const known = note.startsWith(prefix) && (!asked || note.length === prefix.length || note[prefix.length] === " ");
+    if (!known) throw new MalformedStatusError();
     return null;
   }
+  if (extra.length > 0) throw new MalformedStatusError();
   const argocd = d.argocd;
   const service = d.service;
   if (!argocd || typeof argocd !== "object" || !service || typeof service !== "object") throw new MalformedStatusError();
@@ -69,10 +75,9 @@ function canonical(value: unknown): string {
 /**
  * The tool's answer. At most one text block: with several, one may report a
  * failure the other hides. Without structuredContent the text is the answer,
- * as JSON. With it, a JSON text must be exactly the same answer; a prose text
- * (the MCP spec only recommends a JSON copy) is set aside next to a full
- * status, but not next to "not deployed", where it may be the only sign that
- * the read failed.
+ * as JSON (what the mctl API sends). With it, any text must be exactly the
+ * same answer in JSON: a prose text may report a failure the structured copy
+ * hides, so it is not set aside.
  */
 function resultData(result: any): unknown {
   const texts = Array.isArray(result?.content) ? result.content.filter((c: any) => c?.type === "text") : [];
@@ -84,18 +89,7 @@ function resultData(result: any): unknown {
     if (typeof text !== "string") throw new MalformedStatusError();
     return parseJson(text);
   }
-  if (typeof text === "string") {
-    let fromText: unknown;
-    let isJson = true;
-    try {
-      fromText = JSON.parse(text);
-    } catch {
-      isJson = false;
-    }
-    if (isJson ? canonical(fromText) !== canonical(structured) : parseServiceStatus(structured) === null) {
-      throw new MalformedStatusError();
-    }
-  }
+  if (typeof text === "string" && canonical(parseJson(text)) !== canonical(structured)) throw new MalformedStatusError();
   return structured;
 }
 
@@ -198,7 +192,7 @@ export class McpStatusSource implements StatusSource {
       // A tool-level error is an answer over a healthy connection: no reset.
       if ((result as any)?.isError) throw new MalformedStatusError();
       const data = resultData(result);
-      const status = parseServiceStatus(data);
+      const status = parseServiceStatus(data, { team, service });
       // The answer must be about the team and service that were asked for.
       if (status && (status.service !== service || (data as any).service.team !== team)) throw new MalformedStatusError();
       return status;

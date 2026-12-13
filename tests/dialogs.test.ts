@@ -230,6 +230,10 @@ describe("dialogs skills config", () => {
     ["статус api worker", { "бэкенд": "api--worker" }, "labs/api--worker"],
     // "помощью" is not a request for help.
     ["статус помощью", { "помощью": "mctl-support" }, "labs/mctl-support"],
+    // A status question that also says "помощь" is still a status question.
+    ["статус сервиса помощь", { "помощь": "mctl-support" }, "labs/mctl-support"],
+    // A letter outside Latin and Cyrillic also continues the word.
+    ["статус apié", { "бэкенд": "api" }, "labs/mctl-alice"],
   ])("reads «%s» against configured names", async (phrase, aliases, expected) => {
     const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
     await answerUtterance(phrase, { ...skill, aliases }, source, 1000);
@@ -469,6 +473,13 @@ describe("McpStatusSource against an MCP server", () => {
           structuredContent: { argocd: { health: "Healthy", syncStatus: "Synced" }, service: { team: args.team, name: args.service, imageTag: "2.23.0" } },
           content: [{ type: "text" as const, text: "mctl-alice is healthy" }],
         };
+        if (args.service === "healthy-with-error") return { content: [{ type: "text" as const, text: JSON.stringify({
+          argocd: { health: "Healthy", syncStatus: "Synced" }, service: { team: args.team, name: args.service, imageTag: "2.23.0" }, error: "ArgoCD read failed",
+        }) }] };
+        if (args.service === "not-deployed" || args.service === "not-found-other-app") return { content: [{ type: "text" as const, text: JSON.stringify({
+          argocd: null, service: null,
+          note: `ArgoCD application not found: ${args.service === "not-deployed" ? `${args.team}-${args.service}` : "labs-x"} (service may not be deployed yet)`,
+        }) }] };
         if (args.service === "tool-error") return { isError: true, content: [{ type: "text" as const, text: "boom" }] };
         return { content: [{ type: "text", text: JSON.stringify({
           argocd: { health: "Degraded", syncStatus: "OutOfSync" },
@@ -550,8 +561,13 @@ describe("McpStatusSource against an MCP server", () => {
       // A JSON text that adds anything to "not deployed" is not "not deployed".
       await expect(source.getStatus("labs", "structured-and-json-note")).rejects.toThrow(/unexpected result/);
       await expect(source.getStatus("labs", "text-null-with-note")).rejects.toThrow(/unexpected result/);
-      // A prose summary next to a full structured status is set aside.
-      expect((await source.getStatus("labs", "structured-and-prose"))?.health).toBe("Healthy");
+      // A prose text next to structuredContent may report a failure: not trusted.
+      await expect(source.getStatus("labs", "structured-and-prose")).rejects.toThrow(/unexpected result/);
+      // A healthy-looking answer with an extra field (here an error) is not trusted.
+      await expect(source.getStatus("labs", "healthy-with-error")).rejects.toThrow(/unexpected result/);
+      // The not-found note must name the service asked for.
+      expect(await source.getStatus("labs", "not-deployed")).toBeNull();
+      await expect(source.getStatus("labs", "not-found-other-app")).rejects.toThrow(/unexpected result/);
       disableTool = true;
       await expect(source.getStatus("labs", "mctl-alice")).rejects.toBeInstanceOf(McpError);
       // -32000 is also the SDK's ConnectionClosed code; sent by a server it is still just an answer.

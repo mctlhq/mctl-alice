@@ -234,6 +234,9 @@ describe("dialogs skills config", () => {
     ["статус сервиса помощь", { "помощь": "mctl-support" }, "labs/mctl-support"],
     // A letter outside Latin and Cyrillic also continues the word.
     ["статус apié", { "бэкенд": "api" }, "labs/mctl-alice"],
+    // "_" and dashes join words too.
+    ["статус api_worker", { "бэкенд": "api" }, "labs/mctl-alice"],
+    ["статус api–worker", { "бэкенд": "api" }, "labs/mctl-alice"],
     // Checked by code point: a letter outside the BMP also continues the word.
     ["статус api\u{10428}", { "бэкенд": "api" }, "labs/mctl-alice"],
     // A trailing letter is part of the word, not punctuation to trim.
@@ -304,6 +307,9 @@ describe("mctl service status parsing", () => {
     expect(hasDuplicateKeys('{"a":{"b":1},"c":{"b":2}}')).toBe(false);
     expect(hasDuplicateKeys('{"a":"x\\",\\"a\\":1","b":[{"a":1},{"a":2}]}')).toBe(false);
     expect(hasDuplicateKeys('{"a\\u0062":1,"ab":2}')).toBe(true);
+    // A known field of the wrong type may be a failure in disguise.
+    expect(() => parseServiceStatus({ ...ok, argocd: { ...ok.argocd, syncStatus: { error: "ArgoCD read timed out" } } })).toThrow();
+    expect(() => parseServiceStatus({ ...ok, service: { ...ok.service, hasDatabase: "yes" } })).toThrow();
     // "Healthy" with a health message is not a confirmed healthy state.
     expect(parseServiceStatus({ ...ok, argocd: { ...ok.argocd, message: "Cached health; current ArgoCD read timed out" } })?.health).toBe("Unknown");
     expect(parseServiceStatus({ ...ok, argocd: { ...ok.argocd, health: "Degraded", message: "back-off" } })?.health).toBe("Degraded");
@@ -593,7 +599,8 @@ describe("McpStatusSource against an MCP server", () => {
       await expect(source.getStatus("labs", "two-texts")).rejects.toThrow(/unexpected result/);
       // structuredContent must agree with the text: a failure next to "not deployed" is not "not deployed".
       await expect(source.getStatus("labs", "structured-and-failure")).rejects.toThrow(/unexpected result/);
-      expect(await source.getStatus("labs", "structured-and-mirror")).toBeNull();
+      // structuredContent is refused even with a matching text: the mctl API does not send it.
+      await expect(source.getStatus("labs", "structured-and-mirror")).rejects.toThrow(/unexpected result/);
       // A JSON text that adds anything to "not deployed" is not "not deployed".
       await expect(source.getStatus("labs", "structured-and-json-note")).rejects.toThrow(/unexpected result/);
       await expect(source.getStatus("labs", "text-null-with-note")).rejects.toThrow(/unexpected result/);

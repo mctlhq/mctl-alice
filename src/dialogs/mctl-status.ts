@@ -19,16 +19,23 @@ export class MalformedStatusError extends Error {
  * known fields hide, so an answer with one is not trusted.
  */
 const TOP_FIELDS = new Set(["argocd", "service"]);
-const ARGOCD_FIELDS = new Set(["name", "health", "syncStatus", "revision", "message", "updatedAt", "namespace", "project", "destNamespace"]);
-const SERVICE_FIELDS = new Set(["team", "name", "imageTag", "host", "port", "componentType", "hasDatabase"]);
+// Field → JSON type, as the Go structs encode them.
+const ARGOCD_FIELDS: Record<string, string> = {
+  name: "string", health: "string", syncStatus: "string", revision: "string", message: "string",
+  updatedAt: "string", namespace: "string", project: "string", destNamespace: "string",
+};
+const SERVICE_FIELDS: Record<string, string> = {
+  team: "string", name: "string", imageTag: "string", host: "string", port: "string", componentType: "string", hasDatabase: "boolean",
+};
 
 /** The mctl API's own "not deployed" note, word for word, for the asked service. */
 function notFoundNote(team: string, service: string): string {
   return `ArgoCD application not found: ${team}-${service} (service may not be deployed yet or uses a different naming convention)`;
 }
 
-function onlyFields(o: Record<string, unknown>, allowed: Set<string>): boolean {
-  return Object.keys(o).every((k) => allowed.has(k));
+/** Only known fields, each of its known type: a wrong type may be a failure in disguise. */
+function knownFields(o: Record<string, unknown>, types: Record<string, string>): boolean {
+  return Object.keys(o).every((k) => Object.hasOwn(types, k) && typeof o[k] === types[k]);
 }
 
 /**
@@ -49,11 +56,12 @@ export function parseServiceStatus(data: unknown, asked?: { team: string; servic
     if (asked && extra.length === 1 && extra[0] === "note" && d.note === notFoundNote(asked.team, asked.service)) return null;
     throw new MalformedStatusError();
   }
-  if (!onlyFields(d, TOP_FIELDS)) throw new MalformedStatusError();
+  if (!Object.keys(d).every((k) => TOP_FIELDS.has(k))) throw new MalformedStatusError();
   const argocd = d.argocd;
   const service = d.service;
   if (!argocd || typeof argocd !== "object" || !service || typeof service !== "object") throw new MalformedStatusError();
-  if (!onlyFields(argocd, ARGOCD_FIELDS) || !onlyFields(service, SERVICE_FIELDS)) throw new MalformedStatusError();
+  if (Array.isArray(argocd) || Array.isArray(service)) throw new MalformedStatusError();
+  if (!knownFields(argocd, ARGOCD_FIELDS) || !knownFields(service, SERVICE_FIELDS)) throw new MalformedStatusError();
   if (typeof argocd.health !== "string") throw new MalformedStatusError();
   if (typeof service.name !== "string" || !service.name) throw new MalformedStatusError();
   // The answer must be about what was asked: the service, its team and the
@@ -64,7 +72,6 @@ export function parseServiceStatus(data: unknown, asked?: { team: string; servic
   // ArgoCD leaves the health message empty for a healthy application. A
   // "Healthy" with a message (a cached state, a failed read) is not confirmed.
   const unconfirmed = argocd.health === "Healthy" && typeof argocd.message === "string" && argocd.message.trim() !== "";
-  if (argocd.message !== undefined && typeof argocd.message !== "string") throw new MalformedStatusError();
   return {
     service: service.name,
     health: unconfirmed ? "Unknown" : argocd.health,
@@ -116,36 +123,18 @@ function parseJson(text: string): unknown {
   return data;
 }
 
-/** JSON with object keys sorted, so two copies of one answer compare equal. */
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (value && typeof value === "object") {
-    const o = value as Record<string, unknown>;
-    return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`).join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "null";
-}
-
 /**
- * The tool's answer. Exactly one content block, of type text: with more (a
- * second text, an embedded resource, an image), one may report a failure the
- * other hides. Without structuredContent the text is the answer,
- * as JSON (what the mctl API sends). With it, any text must be exactly the
- * same answer in JSON: a prose text may report a failure the structured copy
- * hides, so it is not set aside.
+ * The tool's answer: exactly one content block, a text holding JSON, as the
+ * mctl API sends it. A second block (text, an embedded resource, an image)
+ * may report a failure the first hides. structuredContent is refused: the
+ * mctl API does not send it, and a repeated key in it is already lost when
+ * the message is parsed, so it could hide a failure this check cannot see.
  */
 function resultData(result: any): unknown {
+  if (result?.structuredContent !== undefined) throw new MalformedStatusError();
   const content = Array.isArray(result?.content) ? result.content : [];
-  if (content.length > 1 || (content.length === 1 && content[0]?.type !== "text")) throw new MalformedStatusError();
-  const text: unknown = content[0]?.text;
-  if (content.length === 1 && typeof text !== "string") throw new MalformedStatusError();
-  const structured = result?.structuredContent;
-  if (!structured) {
-    if (typeof text !== "string") throw new MalformedStatusError();
-    return parseJson(text);
-  }
-  if (typeof text === "string" && canonical(parseJson(text)) !== canonical(structured)) throw new MalformedStatusError();
-  return structured;
+  if (content.length !== 1 || content[0]?.type !== "text" || typeof content[0].text !== "string") throw new MalformedStatusError();
+  return parseJson(content[0].text);
 }
 
 /**

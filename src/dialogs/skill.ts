@@ -134,8 +134,8 @@ export function describeStatus(service: string, status: ServiceStatus): string {
   return parts.join(" ");
 }
 
-/** A letter, mark or digit of any script, or a hyphen: part of a word. */
-const WORD_CHAR = "[\\p{L}\\p{M}\\p{N}-]";
+/** A letter, mark or digit of any script, a connector such as "_", or a dash: part of a word. */
+const WORD_CHAR = "[\\p{L}\\p{M}\\p{N}\\p{Pc}\\p{Pd}]";
 
 /**
  * Whether `fragment` occurs in `text` as whole words (not inside a longer

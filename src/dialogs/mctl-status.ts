@@ -3,6 +3,9 @@ import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontex
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import { VERSION } from "../version.js";
 import { mediaTypeEssence } from "@modelcontextprotocol/sdk/shared/mediaType.js";
+import { hasDuplicateKeys } from "./json.js";
+
+export { hasDuplicateKeys };
 import type { ServiceStatus, StatusSource } from "./skill.js";
 
 const TOOL = "mctl_get_service_status";
@@ -87,37 +90,6 @@ export function parseServiceStatus(data: unknown, asked?: { team: string; servic
   };
 }
 
-/**
- * Whether a JSON text repeats a key inside one object. JSON.parse keeps the
- * last copy silently, so {"argocd":null,"argocd":{...}} would read as the
- * second one; the mctl API never writes such a text.
- */
-export function hasDuplicateKeys(text: string): boolean {
-  const stack: Array<Set<string> | null> = [];
-  let expectKey = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === "{") { stack.push(new Set()); expectKey = true; }
-    else if (c === "[") { stack.push(null); expectKey = false; }
-    else if (c === "}" || c === "]") { stack.pop(); expectKey = false; }
-    else if (c === ",") { expectKey = stack[stack.length - 1] instanceof Set; }
-    else if (c === '"') {
-      let j = i + 1;
-      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
-      if (expectKey) {
-        const keys = stack[stack.length - 1];
-        let key: string;
-        try { key = JSON.parse(text.slice(i, j + 1)); } catch { return true; }
-        if (keys && keys.has(key)) return true;
-        keys?.add(key);
-        expectKey = false;
-      }
-      i = j;
-    }
-  }
-  return false;
-}
-
 function parseJson(text: string): unknown {
   let data: unknown;
   try {
@@ -135,6 +107,9 @@ function parseJson(text: string): unknown {
  * the last copy silently: {"isError":true,"isError":false} would read as a
  * success. Plain JSON bodies are checked whole, event streams per event.
  */
+/** The longest event strictJsonFetch holds; a status answer is a few hundred bytes. */
+const MAX_EVENT_CHARS = 1 << 20;
+
 export async function strictJsonFetch(url: string | URL, init?: RequestInit): Promise<Response> {
   const res = await fetch(url, init);
   // The same reading of Content-Type the SDK uses to pick how it parses the body.
@@ -155,6 +130,9 @@ export async function strictJsonFetch(url: string | URL, init?: RequestInit): Pr
     let pending = "";
     let event = "";
     let data: string[] = [];
+    // An event is held until its blank line: a stream that never sends one
+    // (endless comment lines, say) must not grow the buffer without bound.
+    const tooLong = () => event.length + pending.length > MAX_EVENT_CHARS;
     const take = (text: string, controller: TransformStreamDefaultController<Uint8Array>) => {
       for (const m of text.matchAll(/([^\r\n]*)(\r\n|\r|\n)/g)) {
         const l = m[1];
@@ -178,6 +156,7 @@ export async function strictJsonFetch(url: string | URL, init?: RequestInit): Pr
         const cut = Math.max(end, cr) + 1;
         take(pending.slice(0, cut), controller);
         pending = pending.slice(cut);
+        if (tooLong()) throw new MalformedStatusError();
       },
       flush(controller) {
         pending += decoder.decode();

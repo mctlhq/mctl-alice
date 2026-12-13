@@ -5,6 +5,8 @@
  * version, so nothing a data source returns is ever spoken as free text.
  */
 
+import { hasDuplicateKeys } from "./json.js";
+
 export interface SkillConfig {
   /** Dialogs skill id; every request carries it in session.skill_id. */
   skillId: string;
@@ -56,6 +58,9 @@ export function parseSkillsConfig(raw: string | undefined): SkillConfig[] {
   } catch {
     return fail("not valid JSON");
   }
+  // JSON.parse keeps the last copy of a repeated key, so an entry with two
+  // "team" values would be checked and used as whichever came last.
+  if (hasDuplicateKeys(raw)) return fail("a key is repeated inside one object");
   if (!Array.isArray(list)) return fail("must be a JSON array");
   const seen = new Set<string>();
   const secrets = new Set<string>();
@@ -186,9 +191,9 @@ export async function answerUtterance(utterance: string, skill: SkillConfig, sou
   try {
     const result = await Promise.race([source.getStatus(skill.team, service, controller.signal), late]);
     if (result === "late") return TOO_SLOW;
-    // The mctl API only knows there is no ArgoCD application by that name: the
-    // service may be undeployed or deployed under another name, so say just that.
-    if (!result) return `В ArgoCD нет приложения для сервиса ${spoken(service)}. Возможно, он ещё не развёрнут.`;
+    // The mctl API only knows there is no ArgoCD application by the expected
+    // name: the service may be undeployed or named differently, as its note says.
+    if (!result) return `Не нашла в ArgoCD приложение для сервиса ${spoken(service)}. Возможно, он ещё не развёрнут или называется иначе.`;
     return describeStatus(service, result);
   } catch {
     return controller.signal.aborted ? TOO_SLOW : UNAVAILABLE;

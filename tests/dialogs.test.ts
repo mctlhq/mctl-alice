@@ -97,13 +97,13 @@ describe("dialogs skill answers", () => {
     const source: StatusSource = { getStatus: async () => parseServiceStatus({ argocd: {}, service: {} }) };
     const text = await answerUtterance("какой статус", skill, source, 1000);
     expect(text).toMatch(/не получается/i);
-    expect(text).not.toMatch(/не нашла/i);
+    expect(text).not.toMatch(/argocd/i);
   });
 
   it("says only that ArgoCD has no application when the source finds none", async () => {
     const text = await answerUtterance("какой статус", skill, fakeSource(() => null), 1000);
     // The API cannot tell an undeployed service from one under another name.
-    expect(text).toBe("В ArgoCD нет приложения для сервиса mctl alice. Возможно, он ещё не развёрнут.");
+    expect(text).toBe("Не нашла в ArgoCD приложение для сервиса mctl alice. Возможно, он ещё не развёрнут или называется иначе.");
   });
 
   it("falls back to a short reply when the source is slower than the deadline", async () => {
@@ -270,6 +270,11 @@ describe("dialogs skills config", () => {
     expect(source.calls).toEqual(["labs/mctl-bot", "labs/mctl-telegram"]);
   });
 
+  it("refuses a config entry that repeats a key", () => {
+    const entry = JSON.stringify({ ...skill, aliases: {} }).slice(1);
+    expect(() => parseSkillsConfig(`[{"team":"admins",${entry}]`)).toThrow(/repeated/);
+  });
+
   it("accepts an upper-case secret hash", () => {
     const parsed = parseSkillsConfig(JSON.stringify([{ ...skill, secretSha256: skill.secretSha256.toUpperCase() }]));
     expect(parsed[0]?.secretSha256).toBe(skill.secretSha256);
@@ -351,6 +356,20 @@ describe("mctl service status parsing", () => {
       const read = (await strictJsonFetch("http://example.invalid/mcp")).text();
       if (refused) await expect(read).rejects.toThrow(/unexpected result/);
       else expect(await read).toBe(chunks.join(""));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("refuses a stream that holds one event past the size limit", async () => {
+    const encoder = new TextEncoder();
+    const comment = encoder.encode(": heartbeat\n".repeat(10_000));
+    const body = new ReadableStream<Uint8Array>({
+      start(c) { for (let i = 0; i < 20; i++) c.enqueue(comment); c.close(); },
+    });
+    vi.stubGlobal("fetch", async () => new Response(body, { headers: { "content-type": "text/event-stream" } }));
+    try {
+      await expect((await strictJsonFetch("http://example.invalid/mcp")).text()).rejects.toThrow(/unexpected result/);
     } finally {
       vi.unstubAllGlobals();
     }

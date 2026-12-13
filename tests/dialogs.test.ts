@@ -189,6 +189,15 @@ describe("dialogs skills config", () => {
     expect(text).toMatch(/версия неизвестна/);
   });
 
+  it.each([
+    ["какой статус mctl pa server", "labs/mctl-pa-server"],
+    ["какой статус mctl-a и mctl-pa-server", "labs/mctl-pa-server"],
+  ])("takes the longest spoken name from «%s»", async (phrase, expected) => {
+    const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
+    await answerUtterance(phrase, { ...skill, aliases: {} }, source, 1000);
+    expect(source.calls).toEqual([expected]);
+  });
+
   it("prefers the longest matching alias whatever the config order", async () => {
     const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
     const overlapping = { ...skill, aliases: { "телеграм": "mctl-telegram", "телеграм бот": "mctl-bot" } };
@@ -352,11 +361,15 @@ describe("McpStatusSource against an MCP server", () => {
     await new Promise<void>((resolve) => hung.listen(0, "127.0.0.1", resolve));
     const port = (hung.address() as import("node:net").AddressInfo).port;
     try {
-      const source = new McpStatusSource(`http://127.0.0.1:${port}/mcp`, "t");
-      await expect(source.getStatus("labs", "mctl-alice", AbortSignal.timeout(100))).rejects.toThrow();
-      await expect(source.getStatus("labs", "mctl-alice", AbortSignal.timeout(100))).rejects.toThrow();
-      // Each lookup started its own initialize instead of waiting on the first.
+      const source = new McpStatusSource(`http://127.0.0.1:${port}/mcp`, "t", 50);
+      await expect(source.getStatus("labs", "mctl-alice", AbortSignal.timeout(200))).rejects.toThrow();
+      await expect(source.getStatus("labs", "mctl-alice", AbortSignal.timeout(200))).rejects.toThrow();
+      // The stuck handshake timed out and was dropped; the second lookup started its own.
       expect(posts).toBe(2);
+      // And its socket was closed rather than left open.
+      await new Promise((r) => setTimeout(r, 50));
+      const open = await new Promise<number>((r) => hung.getConnections((_e, n) => r(n)));
+      expect(open).toBe(0);
     } finally {
       hung.closeAllConnections();
       await new Promise<void>((r) => hung.close(() => r()));
@@ -372,6 +385,8 @@ describe("McpStatusSource against an MCP server", () => {
     let disableTool = false;
     let rpcErrorCode = -32603;
     let httpStatus = 0;
+    let delayInitMs = 0;
+    let initializes = 0;
     const seen: { auth?: string; args?: unknown; posts: number } = { posts: 0 };
     const httpServer = http.createServer(async (req, res) => {
       seen.auth = req.headers.authorization;
@@ -388,6 +403,10 @@ describe("McpStatusSource against an MCP server", () => {
       const chunks: Buffer[] = [];
       for await (const c of req) chunks.push(c as Buffer);
       const parsed = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
+      if (parsed?.method === "initialize") {
+        initializes++;
+        if (delayInitMs) await new Promise((r) => setTimeout(r, delayInitMs));
+      }
       // A JSON-RPC error response, as a server sends for an internal failure.
       if (httpStatus && parsed?.method === "tools/call") {
         res.writeHead(httpStatus, { "content-type": "text/plain" });
@@ -407,6 +426,19 @@ describe("McpStatusSource against an MCP server", () => {
     await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
     const port = (httpServer.address() as import("node:net").AddressInfo).port;
     try {
+      // Two lookups share one slow handshake; the first giving up does not cancel it for the second.
+      delayInitMs = 150;
+      const shared = new McpStatusSource(`http://127.0.0.1:${port}/mcp`, "test-token");
+      const [early, patient] = await Promise.allSettled([
+        shared.getStatus("labs", "mctl-alice", AbortSignal.timeout(30)),
+        shared.getStatus("labs", "mctl-alice"),
+      ]);
+      expect(early.status).toBe("rejected");
+      expect(patient.status).toBe("fulfilled");
+      expect(initializes).toBe(1);
+      await shared.close();
+      delayInitMs = 0;
+
       const source = new McpStatusSource(`http://127.0.0.1:${port}/mcp`, "test-token");
       const status = await source.getStatus("labs", "mctl-alice");
       expect(seen.auth).toBe("Bearer test-token");

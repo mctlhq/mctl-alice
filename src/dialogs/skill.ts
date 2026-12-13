@@ -130,12 +130,27 @@ export function describeStatus(service: string, status: ServiceStatus): string {
   return parts.join(" ");
 }
 
-const SPOKEN_NAME = /(?:^|[^a-z0-9-])(mctl[- ][a-z0-9][a-z0-9-]{0,56})(?![a-z0-9-])/;
+/** "mctl" followed by name words joined by hyphens or spaces. */
+const SPOKEN_NAME = /(?<![a-z0-9-])mctl(?:[- ][a-z0-9]+)+/g;
+
+/** Every reading of a spoken "mctl …" name: each prefix of its words, joined by hyphens. */
+function spokenNames(text: string): Array<[string, string]> {
+  const found: Array<[string, string]> = [];
+  for (const match of text.matchAll(SPOKEN_NAME)) {
+    const words = match[0].split(/[- ]/);
+    for (let n = 2; n <= words.length; n++) {
+      const fragment = match[0].slice(0, words.slice(0, n).join(" ").length);
+      const name = words.slice(0, n).join("-");
+      if (NAME.test(name)) found.push([fragment, name]);
+    }
+  }
+  return found;
+}
 
 /**
  * The service a phrase is about. Candidates are the configured aliases, the
  * configured service names themselves (said with a hyphen or a space), and
- * any "mctl-…" name said in full; the longest one found in the phrase wins,
+ * every "mctl …" name said in full; the longest one found in the phrase wins,
  * whatever the config order. With none, the skill's default. The team stays
  * the skill's own, so a name can only pick among that team's services.
  */
@@ -144,8 +159,7 @@ function pickService(text: string, skill: SkillConfig): string {
   for (const service of new Set([skill.defaultService, ...Object.values(skill.aliases ?? {})])) {
     candidates.push([service, service], [service.replace(/-/g, " "), service]);
   }
-  const named = SPOKEN_NAME.exec(text)?.[1];
-  if (named && NAME.test(named.replace(" ", "-"))) candidates.push([named, named.replace(" ", "-")]);
+  candidates.push(...spokenNames(text));
   let best: [string, string] | undefined;
   for (const [fragment, service] of candidates) {
     if (text.includes(fragment) && (!best || fragment.length > best[0].length)) best = [fragment, service];

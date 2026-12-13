@@ -87,10 +87,18 @@ function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> 
  */
 export class McpStatusSource implements StatusSource {
   private client: Promise<Client> | null = null;
-  /** Handshakes that have finished, either way. */
-  private readonly settled = new WeakSet<Promise<Client>>();
 
-  constructor(private readonly url: string, private readonly token: string) {}
+  /**
+   * @param connectTimeoutMs how long one handshake may take. It is shared by
+   *   every lookup waiting on it, so it is bounded on its own, not by any one
+   *   caller's deadline: a handshake that never answers is closed (its fetch
+   *   aborted) after this long, and the next lookup starts a fresh one.
+   */
+  constructor(
+    private readonly url: string,
+    private readonly token: string,
+    private readonly connectTimeoutMs = 2_000,
+  ) {}
 
   private connect(): Promise<Client> {
     if (!this.client) {
@@ -98,9 +106,14 @@ export class McpStatusSource implements StatusSource {
         requestInit: { headers: { Authorization: `Bearer ${this.token}` } },
       });
       const client = new Client({ name: "mctl-alice-dialogs", version: VERSION });
-      const connecting = client.connect(transport).then(() => client);
+      const connecting = client.connect(transport, { timeout: this.connectTimeoutMs }).then(
+        () => client,
+        async (err) => {
+          await client.close().catch(() => {});
+          throw err;
+        },
+      );
       this.client = connecting;
-      connecting.then(() => this.settled.add(connecting), () => this.settled.add(connecting));
       client.onclose = () => {
         if (this.client === connecting) this.client = null;
       };
@@ -115,7 +128,7 @@ export class McpStatusSource implements StatusSource {
   private async reset(failed: Promise<Client> | null): Promise<void> {
     if (!failed || this.client !== failed) return;
     this.client = null;
-    // Not awaited: a handshake that never finishes must not hold up the caller.
+    // Not awaited: a pending handshake must not hold up the caller.
     void failed.then((c) => c.close(), () => {}).catch(() => {});
   }
 
@@ -132,10 +145,9 @@ export class McpStatusSource implements StatusSource {
       if (status && (status.service !== service || (data as any).service.team !== team)) throw new MalformedStatusError();
       return status;
     } catch (err) {
-      // A handshake that is still pending when this caller gives up is not
-      // left cached: the next lookup starts a fresh one.
-      const stuck = !this.settled.has(connecting);
-      if (stuck || (connectionBroken(err) && !signal?.aborted)) await this.reset(connecting);
+      // A caller that gives up during the handshake just stops waiting: other
+      // lookups may share it, and its own timeout bounds it.
+      if (connectionBroken(err) && !signal?.aborted) await this.reset(connecting);
       throw err;
     }
   }

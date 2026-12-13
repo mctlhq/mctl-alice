@@ -286,6 +286,19 @@ describe("dialogs skills config", () => {
     }
   });
 
+  it("refuses an alias that is a configured service's name but points elsewhere", () => {
+    const entry = (aliases: Record<string, string>) => JSON.stringify([{ ...skill, defaultService: "api", aliases }]);
+    expect(() => parseSkillsConfig(entry({ "api": "worker" }))).toThrow(/points to another service/);
+    expect(() => parseSkillsConfig(entry({ "бэкенд": "mctl-bot", "mctl bot": "worker" }))).toThrow(/points to another service/);
+    expect(() => parseSkillsConfig(entry({ "бэкенд": "mctl-bot", "mctl-bot": "worker" }))).toThrow(/points to another service/);
+    expect(parseSkillsConfig(entry({ "api": "api", "бэкенд": "worker" }))[0]?.aliases).toEqual({ "api": "api", "бэкенд": "worker" });
+  });
+
+  it("refuses an unknown field in an entry", () => {
+    const { aliases: _drop, ...rest } = skill as any;
+    expect(() => parseSkillsConfig(JSON.stringify([{ ...rest, alias: { "бэкенд": "api" } }]))).toThrow(/unknown field/);
+  });
+
   it("refuses two configured services that sound the same", () => {
     expect(() => parseSkillsConfig(JSON.stringify([{ ...skill, aliases: { "первый": "api-worker", "второй": "api--worker" } }]))).toThrow(/sound the same/);
     expect(() => parseSkillsConfig(JSON.stringify([{ ...skill, defaultService: "mctl-alice", aliases: { "x": "mctl--alice" } }]))).toThrow(/sound the same/);
@@ -582,6 +595,21 @@ describe("POST /dialogs/<skill_id>/<secret>", () => {
       logged.mockRestore();
       bare.closeAllConnections();
       await new Promise<void>((r) => bare.close(() => r()));
+    }
+  });
+
+  it("answers a request whose phrase fields are not text as malformed", async () => {
+    const logged = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const payload: any = body("");
+      payload.request.original_utterance = 42;
+      payload.request.command = { text: "статус" };
+      const res = await post(`/dialogs/${SKILL_ID}/${SECRET}`, payload);
+      expect(((await res.json()) as any).response.text).toMatch(/Пока я умею только/);
+      const line = logged.mock.calls.map((c) => String(c[0])).find((l) => l.includes('"msg":"dialogs"'));
+      expect(JSON.parse(line!).result).toBe("malformed");
+    } finally {
+      logged.mockRestore();
     }
   });
 

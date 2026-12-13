@@ -76,9 +76,15 @@ export async function handleDialogs(
   const request = body.request && typeof body.request === "object" ? body.request : {};
   const utterance = typeof request.original_utterance === "string" ? request.original_utterance
     : typeof request.command === "string" ? request.command : "";
+  // A field that is present but not text is a malformed request, not an
+  // empty phrase: it must not be greeted and logged as "ok".
+  const malformed = [request.original_utterance, request.command].some((v) => v !== undefined && typeof v !== "string");
   let result = "ok";
   let text: string;
-  if (utterance.trim().toLowerCase() === "ping") {
+  if (malformed) {
+    result = "malformed";
+    text = UNSUPPORTED;
+  } else if (utterance.trim().toLowerCase() === "ping") {
     result = "ping";
     text = "pong";
   } else {

@@ -40,6 +40,8 @@ const HEX64 = /^[0-9a-f]{64}$/;
 // A Kubernetes DNS label: no hyphen at either end, so a name such as "api-"
 // (whose spoken form "api" would tie with a service named "api") cannot exist.
 const NAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+/** The fields a DIALOGS_SKILLS entry may have. */
+const ENTRY_FIELDS = new Set(["skillId", "secretSha256", "team", "defaultService", "aliases"]);
 /** One URL path segment: Dialogs skill ids are UUIDs. */
 const SKILL_ID = /^[A-Za-z0-9-]{1,64}$/;
 
@@ -75,6 +77,8 @@ export function parseSkillsConfig(raw: string | undefined): SkillConfig[] {
     if (!item || typeof item !== "object" || Array.isArray(item)) return fail(`entry ${i} is not an object`);
     const s = item as Record<string, unknown>;
     if ("allowedUsers" in s) fail(`entry ${i}: allowedUsers is not supported (the request user id is caller-supplied; the path secret is the credential)`);
+    // An unknown field (a typo such as "alias") would be ignored silently.
+    if (!Object.keys(s).every((k) => ENTRY_FIELDS.has(k))) fail(`entry ${i}: unknown field (allowed: ${[...ENTRY_FIELDS].join(", ")})`);
     if (typeof s.skillId !== "string" || !SKILL_ID.test(s.skillId)) fail(`entry ${i}: skillId must be letters, digits and hyphens`);
     if (seen.has(s.skillId as string)) fail(`entry ${i}: skillId is listed twice`);
     seen.add(s.skillId as string);
@@ -104,6 +108,12 @@ export function parseSkillsConfig(raw: string | undefined): SkillConfig[] {
       const form = spokenForm(service);
       if (spokenForms.has(form)) fail(`entry ${i}: two configured services sound the same`);
       spokenForms.set(form, service);
+    }
+    // An alias said exactly like a configured service but pointing elsewhere
+    // would turn a question about that service into one about another.
+    for (const [key, target] of Object.entries(aliases)) {
+      const named = spokenForms.get(key) ?? [...spokenForms.values()].find((service) => service === key);
+      if (named !== undefined && named !== target) fail(`entry ${i}: an alias is a configured service's name but points to another service`);
     }
     return { skillId: s.skillId as string, secretSha256, team: s.team as string, defaultService: s.defaultService as string, aliases };
   });

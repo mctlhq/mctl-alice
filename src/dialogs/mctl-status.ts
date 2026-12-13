@@ -292,6 +292,9 @@ function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> 
  */
 export class McpStatusSource implements StatusSource {
   private client: Promise<Client> | null = null;
+  /** The client behind `client`, so close() can abort a handshake still pending. */
+  private current: Client | null = null;
+  private closed = false;
 
   /**
    * @param connectTimeoutMs how long one handshake may take. It is shared by
@@ -306,6 +309,7 @@ export class McpStatusSource implements StatusSource {
   ) {}
 
   private connect(): Promise<Client> {
+    if (this.closed) return Promise.reject(new Error("status source is closed"));
     if (!this.client) {
       const transport = new StreamableHTTPClientTransport(new URL(this.url), {
         requestInit: { headers: { Authorization: `Bearer ${this.token}` } },
@@ -327,6 +331,7 @@ export class McpStatusSource implements StatusSource {
         },
       );
       this.client = connecting;
+      this.current = client;
       client.onclose = () => {
         if (this.client === connecting) this.client = null;
       };
@@ -349,6 +354,8 @@ export class McpStatusSource implements StatusSource {
     const connecting = this.connect();
     try {
       const client = await untilAborted(connecting, signal);
+      // close() may have run while this lookup waited for the handshake.
+      if (this.closed) throw new Error("status source is closed");
       const result = await client.callTool({ name: TOOL, arguments: { team, service } }, undefined, { signal });
       // A tool-level error is an answer over a healthy connection: no reset.
       if ((result as any)?.isError) throw new MalformedStatusError();
@@ -363,15 +370,25 @@ export class McpStatusSource implements StatusSource {
     }
   }
 
+  /**
+   * Closes the source for good: a pending handshake is aborted (its fetch
+   * cancelled) and waited for, so no lookup sends anything after this returns.
+   */
   async close(): Promise<void> {
-    await this.reset(this.client);
+    this.closed = true;
+    const connecting = this.client;
+    const client = this.current;
+    this.client = null;
+    this.current = null;
+    await client?.close().catch(() => {});
+    await connecting?.catch(() => {});
   }
 }
 
 /** The configured source, or undefined when DIALOGS_MCTL_TOKEN is unset. */
 export function statusSourceFromEnv(env: NodeJS.ProcessEnv = process.env): StatusSource | undefined {
   const token = (env.DIALOGS_MCTL_TOKEN || "").trim();
-  if (!token) return undefined;
+  // The URL is checked even without a token, so a typo stops startup at once.
   const url = (env.DIALOGS_MCTL_MCP_URL || "https://api.mctl.ai/mcp").trim();
   // The bearer token must never travel in clear text: https, or http only to
   // this machine. A wrong value stops startup, naming the variable, not it.
@@ -387,5 +404,6 @@ export function statusSourceFromEnv(env: NodeJS.ProcessEnv = process.env): Statu
   if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && local)) {
     throw new Error("DIALOGS_MCTL_MCP_URL: must be https (http only for localhost)");
   }
+  if (!token) return undefined;
   return new McpStatusSource(url, token);
 }

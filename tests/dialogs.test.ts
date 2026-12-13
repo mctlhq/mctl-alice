@@ -495,6 +495,8 @@ describe("mctl service status parsing", () => {
     expect(statusSourceFromEnv({ DIALOGS_MCTL_TOKEN: token, DIALOGS_MCTL_MCP_URL: "http://127.0.0.1:9/mcp" })).toBeDefined();
     expect(statusSourceFromEnv({ DIALOGS_MCTL_TOKEN: token })).toBeDefined();
     expect(statusSourceFromEnv({})).toBeUndefined();
+    // The URL is checked even with no token set.
+    expect(() => statusSourceFromEnv({ DIALOGS_MCTL_MCP_URL: "http://api.example.com/mcp" })).toThrow(/https/);
     // fetch refuses credentials in a URL, so this would fail every lookup.
     expect(() => statusSourceFromEnv({ DIALOGS_MCTL_TOKEN: token, DIALOGS_MCTL_MCP_URL: "https://user:pass@example.com/mcp" })).toThrow(/user name or password/);
   });
@@ -626,6 +628,7 @@ describe("POST /dialogs/<skill_id>/<secret>", () => {
 
   it.each([
     ["a null request", (p: any) => JSON.stringify({ ...p, request: null })],
+    ["a phrase request without its text fields", (p: any) => JSON.stringify({ ...p, request: { type: "SimpleUtterance" } })],
     ["a repeated command key", (p: any) => JSON.stringify(p).replace('"command":""', '"command":42,"command":"какой статус"')],
   ])("answers %s as malformed without a lookup", async (_name, make) => {
     const logged = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -712,6 +715,42 @@ describe("McpStatusSource against an MCP server", () => {
     } finally {
       hung.closeAllConnections();
       await new Promise<void>((r) => hung.close(() => r()));
+    }
+  });
+
+  it("close() aborts a pending handshake: no lookup is sent after it returns", async () => {
+    const { McpServer } = await import("@modelcontextprotocol/sdk/server/mcp.js");
+    const { StreamableHTTPServerTransport } = await import("@modelcontextprotocol/sdk/server/streamableHttp.js");
+    const { z } = await import("zod");
+    const { McpStatusSource } = await import("../src/dialogs/mctl-status.js");
+    let toolCalls = 0;
+    const slow = http.createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(c as Buffer);
+      const parsed = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
+      if (parsed?.method === "tools/call") toolCalls++;
+      if (parsed?.method === "initialize") await new Promise((r) => setTimeout(r, 300));
+      const mcp = new McpServer({ name: "slow", version: "0.0.0" });
+      mcp.registerTool("mctl_get_service_status", { inputSchema: { team: z.string(), service: z.string() } }, async () => ({ content: [] }));
+      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+      res.on("close", () => { transport.close(); mcp.close(); });
+      await mcp.connect(transport);
+      await transport.handleRequest(req, res, parsed);
+    });
+    await new Promise<void>((resolve) => slow.listen(0, "127.0.0.1", resolve));
+    try {
+      const { port } = slow.address() as import("node:net").AddressInfo;
+      const source = new McpStatusSource(`http://127.0.0.1:${port}/mcp`, "t", 5000);
+      const lookup = source.getStatus("labs", "mctl-alice");
+      await new Promise((r) => setTimeout(r, 50));
+      await source.close();
+      await expect(lookup).rejects.toThrow();
+      await new Promise((r) => setTimeout(r, 500));
+      expect(toolCalls).toBe(0);
+      await expect(source.getStatus("labs", "mctl-alice")).rejects.toThrow(/closed/);
+    } finally {
+      slow.closeAllConnections();
+      await new Promise<void>((r) => slow.close(() => r()));
     }
   });
 

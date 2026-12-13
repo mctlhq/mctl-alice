@@ -83,8 +83,12 @@ export async function handleDialogs(
   // empty phrase: it must not be greeted and logged as "ok".
   // So is a request that is not an object, and one that repeats a key, which
   // JSON.parse would have read as its last copy only.
+  // A phrase request (SimpleUtterance, the only type answered) always carries
+  // both fields as text, empty or not; without them it is not a phrase.
+  const phrase = request.type === undefined || request.type === "SimpleUtterance";
   const malformed = request !== body.request || hasDuplicateKeys(raw)
-    || [request.original_utterance, request.command].some((v) => v !== undefined && typeof v !== "string");
+    || [request.original_utterance, request.command].some((v) => v !== undefined && typeof v !== "string")
+    || (phrase && (typeof request.original_utterance !== "string" || typeof request.command !== "string"));
   let result = "ok";
   let text: string;
   if (malformed) {

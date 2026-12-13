@@ -119,7 +119,7 @@ function strictDecode(decoder: { decode(bytes?: Uint8Array, options?: { stream?:
 /** A JSON body read whole, but never past MAX_HELD_CHARS. */
 async function readCapped(body: ReadableStream<Uint8Array>): Promise<string> {
   const reader = body.getReader();
-  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true, fatal: true });
   let text = "";
   for (;;) {
     const { done, value } = await reader.read();
@@ -222,8 +222,10 @@ export async function strictJsonFetch(url: string | URL, init?: RequestInit): Pr
   const type = mediaTypeEssence(res.headers.get("content-type"));
   const keep = { status: res.status, statusText: res.statusText, headers: res.headers };
   if (type === "application/json") {
+    // Read with every BOM kept and passed on as is; the check skips exactly
+    // one, as the SDK's response.json() does, so both read the same text.
     const text = await readCapped(res.body);
-    if (hasDuplicateKeys(text)) throw new MalformedStatusError();
+    if (hasDuplicateKeys(text.startsWith("\uFEFF") ? text.slice(1) : text)) throw new MalformedStatusError();
     return new Response(text, keep);
   }
   if (type === "text/event-stream") return new Response(checkedEvents(res.body), keep);
@@ -372,6 +374,8 @@ export function statusSourceFromEnv(env: NodeJS.ProcessEnv = process.env): Statu
   } catch {
     throw new Error("DIALOGS_MCTL_MCP_URL: not a valid URL");
   }
+  // fetch refuses a URL with credentials in it, so every lookup would fail.
+  if (parsed.username || parsed.password) throw new Error("DIALOGS_MCTL_MCP_URL: must not contain a user name or password");
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
   if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && local)) {
     throw new Error("DIALOGS_MCTL_MCP_URL: must be https (http only for localhost)");

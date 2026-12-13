@@ -37,7 +37,9 @@ export interface StatusSource {
 }
 
 const HEX64 = /^[0-9a-f]{64}$/;
-const NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
+// A Kubernetes DNS label: no hyphen at either end, so a name such as "api-"
+// (whose spoken form "api" would tie with a service named "api") cannot exist.
+const NAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 /** One URL path segment: Dialogs skill ids are UUIDs. */
 const SKILL_ID = /^[A-Za-z0-9-]{1,64}$/;
 

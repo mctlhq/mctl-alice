@@ -270,6 +270,11 @@ describe("dialogs skills config", () => {
     expect(source.calls).toEqual(["labs/mctl-bot", "labs/mctl-telegram"]);
   });
 
+  it.each(["api-", "-api", "a".repeat(64)])("refuses a service name that is not a DNS label: %s", (name) => {
+    expect(() => parseSkillsConfig(JSON.stringify([{ ...skill, defaultService: name }]))).toThrow(/defaultService/);
+    expect(() => parseSkillsConfig(JSON.stringify([{ ...skill, aliases: { "бэкенд": name } }]))).toThrow(/alias/);
+  });
+
   it("refuses a config entry that repeats a key", () => {
     const entry = JSON.stringify({ ...skill, aliases: {} }).slice(1);
     expect(() => parseSkillsConfig(`[{"team":"admins",${entry}]`)).toThrow(/repeated/);
@@ -412,6 +417,15 @@ describe("mctl service status parsing", () => {
     await expect(res.text()).rejects.toThrow(/unexpected result/);
   });
 
+  it("reads a JSON body's BOMs as the SDK does and passes them on", async () => {
+    const encoder = new TextEncoder();
+    const twice = encoder.encode('\uFEFF\uFEFF{"a":1,"a":2}');
+    await expect(throughGuard([twice], "application/json")).rejects.toThrow(/unexpected result/);
+    const once = encoder.encode('\uFEFF{"a":1}');
+    const res = await throughGuard([once], "application/json");
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(once);
+  });
+
   it("leaves a non-2xx answer to the SDK untouched", async () => {
     const body = new TextEncoder().encode(`{"error":"${"x".repeat(1_100_000)}"}`);
     const stream = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(body); c.close(); } });
@@ -439,6 +453,8 @@ describe("mctl service status parsing", () => {
     expect(statusSourceFromEnv({ DIALOGS_MCTL_TOKEN: token, DIALOGS_MCTL_MCP_URL: "http://127.0.0.1:9/mcp" })).toBeDefined();
     expect(statusSourceFromEnv({ DIALOGS_MCTL_TOKEN: token })).toBeDefined();
     expect(statusSourceFromEnv({})).toBeUndefined();
+    // fetch refuses credentials in a URL, so this would fail every lookup.
+    expect(() => statusSourceFromEnv({ DIALOGS_MCTL_TOKEN: token, DIALOGS_MCTL_MCP_URL: "https://user:pass@example.com/mcp" })).toThrow(/user name or password/);
   });
 
   it("refuses a JSON body past the size limit", async () => {

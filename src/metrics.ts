@@ -115,6 +115,8 @@ const ROUTES = new Set([
 export function routeTemplate(pathname: string): string {
   if (ROUTES.has(pathname)) return pathname;
   if (pathname.startsWith("/assets/")) return "/assets/*";
+  // The rest of the path is a skill id and its secret: never a label value.
+  if (pathname.startsWith("/dialogs/")) return "/dialogs/*";
   return "other";
 }
 

@@ -1,6 +1,6 @@
 import type http from "node:http";
 
-export type RateLimitBucket = "register" | "token" | "authorize" | "login" | "qr" | "qrstatus" | "account" | "mcp";
+export type RateLimitBucket = "register" | "token" | "authorize" | "login" | "qr" | "qrstatus" | "account" | "mcp" | "dialogs";
 
 export type RateLimitResult = { allowed: true } | { allowed: false; retryAfterSec: number };
 
@@ -135,6 +135,8 @@ export function rateLimitBucket(pathname: string, method: string | undefined, ac
   if (["/auth/login", "/auth/callback", "/auth/save-cookie", "/auth/save-token"].includes(pathname)) return "login";
   // Account actions; delete and Quasar disconnect each run a scenario cleanup upstream.
   if (pathname.startsWith("/account/") && method === "POST") return "account";
+  // Yandex Dialogs webhooks; the path carries the skill secret, so it is matched by prefix only.
+  if (pathname.startsWith("/dialogs/")) return "dialogs";
   if (["/mcp", "/sse", "/mcp/sse", "/messages", "/mcp/messages"].includes(pathname)) return "mcp";
   // GET / is the landing page unless the client asks for an event stream.
   if (pathname === "/") return (method === "GET" || method === "HEAD") && !accept.includes("text/event-stream") ? null : "mcp";
@@ -151,6 +153,7 @@ export const DEFAULT_RATE_LIMITS: Record<RateLimitBucket, number> = {
   qrstatus: 90,
   account: 30,
   mcp: 300,
+  dialogs: 120,
 };
 
 export function resolveRateLimits(overrides: Partial<Record<RateLimitBucket, number>> = {}): Record<RateLimitBucket, number> {

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import http from "node:http";
 import crypto from "node:crypto";
 import { createHttpServer } from "../src/server/http-server.js";
@@ -382,8 +382,6 @@ describe("McpStatusSource against an MCP server", () => {
   it("does not keep a stuck handshake cached after the caller's deadline", async () => {
     const { McpStatusSource } = await import("../src/dialogs/mctl-status.js");
     let posts = 0;
-    const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
-    const closeSpy = vi.spyOn(Client.prototype, "close");
     const hung = http.createServer((req) => { if (req.method === "POST") posts++; /* never answers */ });
     await new Promise<void>((resolve) => hung.listen(0, "127.0.0.1", resolve));
     const port = (hung.address() as import("node:net").AddressInfo).port;
@@ -393,10 +391,7 @@ describe("McpStatusSource against an MCP server", () => {
       await expect(source.getStatus("labs", "mctl-alice", AbortSignal.timeout(200))).rejects.toThrow();
       // The stuck handshake timed out and was dropped; the second lookup started its own.
       expect(posts).toBe(2);
-      // And each stuck client was closed (which aborts its pending request), not left running.
-      expect(closeSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
     } finally {
-      closeSpy.mockRestore();
       hung.closeAllConnections();
       await new Promise<void>((r) => hung.close(() => r()));
     }

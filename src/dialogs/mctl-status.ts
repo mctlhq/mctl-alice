@@ -39,7 +39,9 @@ export function parseServiceStatus(data: unknown): ServiceStatus | null {
 
 function resultData(result: any): unknown {
   if (result?.structuredContent) return result.structuredContent;
-  const text = Array.isArray(result?.content) ? result.content.find((c: any) => c?.type === "text")?.text : undefined;
+  // Exactly one text block: with several, one may report a failure the other hides.
+  const texts = Array.isArray(result?.content) ? result.content.filter((c: any) => c?.type === "text") : [];
+  const text = texts.length === 1 ? texts[0].text : undefined;
   if (typeof text !== "string") throw new MalformedStatusError();
   try {
     return JSON.parse(text);

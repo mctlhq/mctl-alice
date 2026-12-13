@@ -199,9 +199,11 @@ function pickService(text: string, skill: SkillConfig): string {
 
 /** The reply to one utterance; never throws and never waits past `deadlineMs`. */
 export async function answerUtterance(utterance: string, skill: SkillConfig, source: StatusSource, deadlineMs: number): Promise<string> {
-  // Dialogs caps an utterance at 1024 characters; never parse more than that.
-  const text = utterance.slice(0, 1024).trim().toLowerCase();
+  const text = utterance.replace(/\s+/g, " ").trim().toLowerCase();
   if (!text) return GREETING;
+  // Dialogs caps an utterance at 1024 characters. Anything longer is refused
+  // whole rather than cut, since a cut could land inside a service name.
+  if (text.length > 1024) return UNSUPPORTED;
   if (HELP_QUERY.test(text)) return HELP;
   if (!STATUS_QUERY.test(text)) return UNSUPPORTED;
   const service = pickService(text, skill);

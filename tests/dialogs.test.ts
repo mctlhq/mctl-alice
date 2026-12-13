@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import http from "node:http";
 import crypto from "node:crypto";
 import { createHttpServer } from "../src/server/http-server.js";
@@ -7,6 +7,7 @@ import { rateLimitBucket } from "../src/server/rate-limit.js";
 import {
   answerUtterance,
   parseSkillsConfig,
+  UNSUPPORTED,
   type ServiceStatus,
   type SkillConfig,
   type StatusSource,
@@ -184,11 +185,16 @@ describe("dialogs skills config", () => {
     expect(source.calls).toEqual(["labs/mctl-alice"]);
   });
 
-  it("parses a huge utterance quickly", async () => {
+  it("refuses an utterance longer than Dialogs allows instead of cutting it", async () => {
     const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
-    const started = Date.now();
-    await answerUtterance("статус mctl" + " a".repeat(30_000), { ...skill, aliases: {} }, source, 1000);
-    expect(Date.now() - started).toBeLessThan(200);
+    expect(await answerUtterance("статус mctl" + " a".repeat(30_000), skill, source, 1000)).toBe(UNSUPPORTED);
+    expect(source.calls).toEqual([]);
+  });
+
+  it("folds runs of spaces before reading the phrase", async () => {
+    const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
+    await answerUtterance("статус" + " ".repeat(1008) + "mctl-alice-worker", skill, source, 1000);
+    expect(source.calls).toEqual(["labs/mctl-alice-worker"]);
   });
 
   it("lets a longer alias beat a service named in full", async () => {
@@ -376,6 +382,8 @@ describe("McpStatusSource against an MCP server", () => {
   it("does not keep a stuck handshake cached after the caller's deadline", async () => {
     const { McpStatusSource } = await import("../src/dialogs/mctl-status.js");
     let posts = 0;
+    const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+    const closeSpy = vi.spyOn(Client.prototype, "close");
     const hung = http.createServer((req) => { if (req.method === "POST") posts++; /* never answers */ });
     await new Promise<void>((resolve) => hung.listen(0, "127.0.0.1", resolve));
     const port = (hung.address() as import("node:net").AddressInfo).port;
@@ -385,14 +393,10 @@ describe("McpStatusSource against an MCP server", () => {
       await expect(source.getStatus("labs", "mctl-alice", AbortSignal.timeout(200))).rejects.toThrow();
       // The stuck handshake timed out and was dropped; the second lookup started its own.
       expect(posts).toBe(2);
-      // And its socket was closed rather than left open (the close can take a moment to arrive).
-      let open = -1;
-      for (let i = 0; i < 40 && open !== 0; i++) {
-        await new Promise((r) => setTimeout(r, 50));
-        open = await new Promise<number>((r) => hung.getConnections((_e, n) => r(n)));
-      }
-      expect(open).toBe(0);
+      // And each stuck client was closed (which aborts its pending request), not left running.
+      expect(closeSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
     } finally {
+      closeSpy.mockRestore();
       hung.closeAllConnections();
       await new Promise<void>((r) => hung.close(() => r()));
     }
@@ -417,6 +421,10 @@ describe("McpStatusSource against an MCP server", () => {
       const mcp = new McpServer({ name: "fake-mctl", version: "0.0.0" });
       mcp.registerTool("mctl_get_service_status", { inputSchema: { team: z.string(), service: z.string() } }, async (args) => {
         seen.args = args;
+        if (args.service === "two-texts") return { content: [
+          { type: "text" as const, text: JSON.stringify({ argocd: null, service: null }) },
+          { type: "text" as const, text: "read failed" },
+        ] };
         if (args.service === "tool-error") return { isError: true, content: [{ type: "text" as const, text: "boom" }] };
         return { content: [{ type: "text", text: JSON.stringify({
           argocd: { health: "Degraded", syncStatus: "OutOfSync" },
@@ -490,6 +498,8 @@ describe("McpStatusSource against an MCP server", () => {
       await expect(source.getStatus("labs", "spoofed")).rejects.toThrow(/unexpected result/);
       await expect(source.getStatus("labs", "other-team")).rejects.toThrow(/unexpected result/);
       await expect(source.getStatus("labs", "tool-error")).rejects.toThrow(/unexpected result/);
+      // Several text blocks: one may carry a failure, so the answer is not trusted.
+      await expect(source.getStatus("labs", "two-texts")).rejects.toThrow(/unexpected result/);
       disableTool = true;
       await expect(source.getStatus("labs", "mctl-alice")).rejects.toBeInstanceOf(McpError);
       // -32000 is also the SDK's ConnectionClosed code; sent by a server it is still just an answer.

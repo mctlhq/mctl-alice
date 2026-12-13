@@ -161,6 +161,14 @@ describe("dialogs skills config", () => {
     expect(source.calls).toEqual(["labs/mctl-telegram"]);
   });
 
+  it("prefers the longest matching alias whatever the config order", async () => {
+    const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
+    const overlapping = { ...skill, aliases: { "телеграм": "mctl-telegram", "телеграм бот": "mctl-bot" } };
+    await answerUtterance("какой статус телеграм бот", overlapping, source, 1000);
+    await answerUtterance("какой статус телеграма", overlapping, source, 1000);
+    expect(source.calls).toEqual(["labs/mctl-bot", "labs/mctl-telegram"]);
+  });
+
   it("accepts an upper-case secret hash", () => {
     const parsed = parseSkillsConfig(JSON.stringify([{ ...skill, secretSha256: skill.secretSha256.toUpperCase() }]));
     expect(parsed[0]?.secretSha256).toBe(skill.secretSha256);
@@ -316,6 +324,7 @@ describe("McpStatusSource against an MCP server", () => {
     const { McpStatusSource } = await import("../src/dialogs/mctl-status.js");
     const { McpError } = await import("@modelcontextprotocol/sdk/types.js");
     let disableTool = false;
+    let rpcErrorCode = -32603;
     const seen: { auth?: string; args?: unknown; posts: number } = { posts: 0 };
     const httpServer = http.createServer(async (req, res) => {
       seen.auth = req.headers.authorization;
@@ -335,7 +344,7 @@ describe("McpStatusSource against an MCP server", () => {
       // A JSON-RPC error response, as a server sends for an internal failure.
       if (disableTool && parsed?.method === "tools/call") {
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ jsonrpc: "2.0", id: parsed.id, error: { code: -32603, message: "internal" } }));
+        res.end(JSON.stringify({ jsonrpc: "2.0", id: parsed.id, error: { code: rpcErrorCode, message: "server error" } }));
         return;
       }
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
@@ -365,6 +374,9 @@ describe("McpStatusSource against an MCP server", () => {
       await expect(source.getStatus("labs", "other-team")).rejects.toThrow(/unexpected result/);
       await expect(source.getStatus("labs", "tool-error")).rejects.toThrow(/unexpected result/);
       disableTool = true;
+      await expect(source.getStatus("labs", "mctl-alice")).rejects.toBeInstanceOf(McpError);
+      // -32000 is also the SDK's ConnectionClosed code; sent by a server it is still just an answer.
+      rpcErrorCode = -32000;
       await expect(source.getStatus("labs", "mctl-alice")).rejects.toBeInstanceOf(McpError);
       disableTool = false;
       // Neither rejection reset the shared client.

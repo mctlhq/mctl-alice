@@ -126,11 +126,13 @@ export function describeStatus(service: string, status: ServiceStatus): string {
   return parts.join(" ");
 }
 
+/** The longest matching alias wins, so "телеграм бот" beats "телеграм" whatever the config order. */
 function pickService(text: string, skill: SkillConfig): string {
+  let best: [string, string] | undefined;
   for (const [fragment, service] of Object.entries(skill.aliases ?? {})) {
-    if (text.includes(fragment)) return service;
+    if (text.includes(fragment) && (!best || fragment.length > best[0].length)) best = [fragment, service];
   }
-  return skill.defaultService;
+  return best ? best[1] : skill.defaultService;
 }
 
 /** The reply to one utterance; never throws and never waits past `deadlineMs`. */

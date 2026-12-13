@@ -1,6 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import { VERSION } from "../version.js";
 import type { ServiceStatus, StatusSource } from "./skill.js";
 
@@ -50,14 +50,13 @@ function resultData(result: any): unknown {
 
 /**
  * Whether a failure means the shared connection is unusable. A malformed
- * answer, a tool error or a JSON-RPC error response all arrived over a
- * working connection, and other lookups may still be using it; only a
- * closed connection or a transport failure (not an MCP answer) is.
+ * answer, a tool error or any JSON-RPC error (whatever code a server sends)
+ * arrived over a working connection, and other lookups may still be using
+ * it. A connection that really closes is dropped by the client's onclose
+ * handler instead; here only a transport failure (not an MCP answer) counts.
  */
 function connectionBroken(err: unknown): boolean {
-  if (err instanceof MalformedStatusError) return false;
-  if (err instanceof McpError) return err.code === ErrorCode.ConnectionClosed;
-  return true;
+  return !(err instanceof MalformedStatusError) && !(err instanceof McpError);
 }
 
 /**
@@ -65,7 +64,8 @@ function connectionBroken(err: unknown): boolean {
  * exactly one tool, mctl_get_service_status, for the team configured on the
  * skill; the token's own scope is what limits it to that tenant. One client
  * is kept connected so a lookup does not repeat the initialize handshake; it
- * is dropped and rebuilt after any failure.
+ * is rebuilt only when the connection itself fails: the transport closes or
+ * a request fails below MCP (see `connectionBroken`).
  */
 export class McpStatusSource implements StatusSource {
   private client: Promise<Client> | null = null;
@@ -80,6 +80,9 @@ export class McpStatusSource implements StatusSource {
       const client = new Client({ name: "mctl-alice-dialogs", version: VERSION });
       const connecting = client.connect(transport).then(() => client);
       this.client = connecting;
+      client.onclose = () => {
+        if (this.client === connecting) this.client = null;
+      };
       connecting.catch(() => {
         if (this.client === connecting) this.client = null;
       });

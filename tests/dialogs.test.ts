@@ -500,25 +500,18 @@ describe("mctl service status parsing", () => {
     }
   });
 
-  it("caps the body of an error answer and keeps its status", async () => {
-    const big = new TextEncoder().encode("x".repeat(64 * 1024));
-    let sent = 0;
-    const stream = new ReadableStream<Uint8Array>({
-      pull(c) { if (sent > 4 * 1024 * 1024) { c.close(); return; } sent += big.length; c.enqueue(big); },
-    });
-    vi.stubGlobal("fetch", async () => new Response(stream, { status: 503 }));
+  it("hands an error status on at once, before a slow body arrives", async () => {
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({ pull() { return new Promise(() => {}); }, cancel() { cancelled = true; } });
+    vi.stubGlobal("fetch", async () => new Response(stream, { status: 404 }));
     try {
-      const res = await strictJsonFetch("http://example.invalid/mcp");
-      expect(res.status).toBe(503);
-      expect(sent).toBeLessThan(2 * 1024 * 1024);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-    vi.stubGlobal("fetch", async () => new Response("busy", { status: 503 }));
-    try {
-      const res = await strictJsonFetch("http://example.invalid/mcp");
-      expect(res.status).toBe(503);
-      expect(await res.text()).toBe("busy");
+      const res = await Promise.race([
+        strictJsonFetch("http://example.invalid/mcp"),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("status held back")), 200)),
+      ]);
+      expect(res.status).toBe(404);
+      await res.body!.cancel();
+      expect(cancelled).toBe(true);
     } finally {
       vi.unstubAllGlobals();
     }

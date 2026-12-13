@@ -63,6 +63,20 @@ function connectionBroken(err: unknown): boolean {
   return true;
 }
 
+/** Resolves like `promise`, or rejects as soon as `signal` aborts. */
+function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason ?? new Error("aborted"));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new Error("aborted"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (v) => { signal.removeEventListener("abort", onAbort); resolve(v); },
+      (e) => { signal.removeEventListener("abort", onAbort); reject(e); },
+    );
+  });
+}
+
 /**
  * Status from the mctl API MCP server with a read-only bearer token. Calls
  * exactly one tool, mctl_get_service_status, for the team configured on the
@@ -73,6 +87,8 @@ function connectionBroken(err: unknown): boolean {
  */
 export class McpStatusSource implements StatusSource {
   private client: Promise<Client> | null = null;
+  /** Handshakes that have finished, either way. */
+  private readonly settled = new WeakSet<Promise<Client>>();
 
   constructor(private readonly url: string, private readonly token: string) {}
 
@@ -84,6 +100,7 @@ export class McpStatusSource implements StatusSource {
       const client = new Client({ name: "mctl-alice-dialogs", version: VERSION });
       const connecting = client.connect(transport).then(() => client);
       this.client = connecting;
+      connecting.then(() => this.settled.add(connecting), () => this.settled.add(connecting));
       client.onclose = () => {
         if (this.client === connecting) this.client = null;
       };
@@ -98,13 +115,14 @@ export class McpStatusSource implements StatusSource {
   private async reset(failed: Promise<Client> | null): Promise<void> {
     if (!failed || this.client !== failed) return;
     this.client = null;
-    await failed.then((c) => c.close(), () => {}).catch(() => {});
+    // Not awaited: a handshake that never finishes must not hold up the caller.
+    void failed.then((c) => c.close(), () => {}).catch(() => {});
   }
 
   async getStatus(team: string, service: string, signal?: AbortSignal): Promise<ServiceStatus | null> {
     const connecting = this.connect();
     try {
-      const client = await connecting;
+      const client = await untilAborted(connecting, signal);
       const result = await client.callTool({ name: TOOL, arguments: { team, service } }, undefined, { signal });
       // A tool-level error is an answer over a healthy connection: no reset.
       if ((result as any)?.isError) throw new MalformedStatusError();
@@ -114,7 +132,10 @@ export class McpStatusSource implements StatusSource {
       if (status && (status.service !== service || (data as any).service.team !== team)) throw new MalformedStatusError();
       return status;
     } catch (err) {
-      if (connectionBroken(err) && !signal?.aborted) await this.reset(connecting);
+      // A handshake that is still pending when this caller gives up is not
+      // left cached: the next lookup starts a fresh one.
+      const stuck = !this.settled.has(connecting);
+      if (stuck || (connectionBroken(err) && !signal?.aborted)) await this.reset(connecting);
       throw err;
     }
   }

@@ -124,7 +124,7 @@ function safeVersion(version: string): string {
 export function describeStatus(service: string, status: ServiceStatus): string {
   const health = Object.hasOwn(HEALTH, status.health) ? HEALTH[status.health] : HEALTH.Unknown;
   const version = safeVersion(status.version);
-  const parts = [`Сервис ${spoken(service)} ${health}${version ? `, версия ${version}` : ""}.`];
+  const parts = [`Сервис ${spoken(service)} ${health}${version ? `, версия ${version}` : ", версия неизвестна"}.`];
   const sync = Object.hasOwn(SYNC, status.sync) ? SYNC[status.sync] : SYNC_UNKNOWN;
   if (sync) parts.push(sync);
   return parts.join(" ");
@@ -133,17 +133,21 @@ export function describeStatus(service: string, status: ServiceStatus): string {
 const SPOKEN_NAME = /(?:^|[^a-z0-9-])(mctl[- ][a-z0-9][a-z0-9-]{0,56})(?![a-z0-9-])/;
 
 /**
- * The service a phrase is about: a service name said or typed in full
- * ("mctl-telegram", "mctl telegram"), else the longest matching alias (so
- * "телеграм бот" beats "телеграм" whatever the config order), else the
- * skill's default. The team stays the skill's own, so a name can only pick
- * among that team's services.
+ * The service a phrase is about. Candidates are the configured aliases, the
+ * configured service names themselves (said with a hyphen or a space), and
+ * any "mctl-…" name said in full; the longest one found in the phrase wins,
+ * whatever the config order. With none, the skill's default. The team stays
+ * the skill's own, so a name can only pick among that team's services.
  */
 function pickService(text: string, skill: SkillConfig): string {
-  const named = SPOKEN_NAME.exec(text)?.[1].replace(" ", "-");
-  if (named && NAME.test(named)) return named;
+  const candidates: Array<[string, string]> = Object.entries(skill.aliases ?? {});
+  for (const service of new Set([skill.defaultService, ...Object.values(skill.aliases ?? {})])) {
+    candidates.push([service, service], [service.replace(/-/g, " "), service]);
+  }
+  const named = SPOKEN_NAME.exec(text)?.[1];
+  if (named && NAME.test(named.replace(" ", "-"))) candidates.push([named, named.replace(" ", "-")]);
   let best: [string, string] | undefined;
-  for (const [fragment, service] of Object.entries(skill.aliases ?? {})) {
+  for (const [fragment, service] of candidates) {
     if (text.includes(fragment) && (!best || fragment.length > best[0].length)) best = [fragment, service];
   }
   return best ? best[1] : skill.defaultService;

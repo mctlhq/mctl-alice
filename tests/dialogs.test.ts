@@ -172,6 +172,23 @@ describe("dialogs skills config", () => {
     expect(source.calls).toEqual([expected]);
   });
 
+  it("recognises a configured service name said without the mctl prefix", async () => {
+    const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
+    await answerUtterance("какой статус api", { ...skill, aliases: { "бэкенд": "api" } }, source, 1000);
+    expect(source.calls).toEqual(["labs/api"]);
+  });
+
+  it("lets a longer alias beat a service named in full", async () => {
+    const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
+    await answerUtterance("статус mctl telegram бот", { ...skill, aliases: { "mctl telegram бот": "mctl-bot" } }, source, 1000);
+    expect(source.calls).toEqual(["labs/mctl-bot"]);
+  });
+
+  it("says the version is unknown when the source gives none", async () => {
+    const text = await answerUtterance("какая версия сейчас", skill, fakeSource(() => ({ ...healthy, version: "" })), 1000);
+    expect(text).toMatch(/версия неизвестна/);
+  });
+
   it("prefers the longest matching alias whatever the config order", async () => {
     const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
     const overlapping = { ...skill, aliases: { "телеграм": "mctl-telegram", "телеграм бот": "mctl-bot" } };
@@ -328,6 +345,24 @@ describe("dialogs endpoint when no skill is configured", () => {
 });
 
 describe("McpStatusSource against an MCP server", () => {
+  it("does not keep a stuck handshake cached after the caller's deadline", async () => {
+    const { McpStatusSource } = await import("../src/dialogs/mctl-status.js");
+    let posts = 0;
+    const hung = http.createServer((req) => { if (req.method === "POST") posts++; /* never answers */ });
+    await new Promise<void>((resolve) => hung.listen(0, "127.0.0.1", resolve));
+    const port = (hung.address() as import("node:net").AddressInfo).port;
+    try {
+      const source = new McpStatusSource(`http://127.0.0.1:${port}/mcp`, "t");
+      await expect(source.getStatus("labs", "mctl-alice", AbortSignal.timeout(100))).rejects.toThrow();
+      await expect(source.getStatus("labs", "mctl-alice", AbortSignal.timeout(100))).rejects.toThrow();
+      // Each lookup started its own initialize instead of waiting on the first.
+      expect(posts).toBe(2);
+    } finally {
+      hung.closeAllConnections();
+      await new Promise<void>((r) => hung.close(() => r()));
+    }
+  });
+
   it("sends the bearer token, calls mctl_get_service_status and parses its text result", async () => {
     const { McpServer } = await import("@modelcontextprotocol/sdk/server/mcp.js");
     const { StreamableHTTPServerTransport } = await import("@modelcontextprotocol/sdk/server/streamableHttp.js");

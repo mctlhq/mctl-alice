@@ -12,7 +12,7 @@ import {
   type SkillConfig,
   type StatusSource,
 } from "../src/dialogs/skill.js";
-import { parseServiceStatus } from "../src/dialogs/mctl-status.js";
+import { hasDuplicateKeys, parseServiceStatus } from "../src/dialogs/mctl-status.js";
 
 const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 
@@ -167,10 +167,10 @@ describe("dialogs skills config", () => {
     ["какой статус mctl-telegram", "labs/mctl-telegram"],
     ["какой статус mctl telegram", "labs/mctl-telegram"],
     ["статус mctl-pa-server", "labs/mctl-pa-server"],
-  ])("takes a service named in full from «%s»", async (phrase, expected) => {
+  ])("does not guess an unconfigured service from «%s»", async (phrase) => {
     const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
     await answerUtterance(phrase, { ...skill, aliases: {} }, source, 1000);
-    expect(source.calls).toEqual([expected]);
+    expect(source.calls).toEqual(["labs/mctl-alice"]);
   });
 
   it("recognises a configured service name said without the mctl prefix", async () => {
@@ -193,7 +193,7 @@ describe("dialogs skills config", () => {
 
   it("folds runs of spaces before reading the phrase", async () => {
     const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
-    await answerUtterance("статус" + " ".repeat(1008) + "mctl-alice-worker", skill, source, 1000);
+    await answerUtterance("статус" + " ".repeat(1008) + "mctl alice worker", { ...skill, aliases: { "воркер": "mctl-alice-worker" } }, source, 1000);
     expect(source.calls).toEqual(["labs/mctl-alice-worker"]);
   });
 
@@ -217,10 +217,10 @@ describe("dialogs skills config", () => {
     ["статус mctl-a-b-c-d-e-f-g", "labs/mctl-a-b-c-d-e-f-g"],
     ["статус mctl-a-mctl-server", "labs/mctl-a-mctl-server"],
     ["статус mctl pa server, пожалуйста", "labs/mctl-pa-server"],
-  ])("takes the longest spoken name from «%s»", async (phrase, expected) => {
+  ])("asks for the default, not a name read from «%s»", async (phrase) => {
     const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
     await answerUtterance(phrase, { ...skill, aliases: {} }, source, 1000);
-    expect(source.calls).toEqual([expected]);
+    expect(source.calls).toEqual(["labs/mctl-alice"]);
   });
 
   it.each([
@@ -238,7 +238,7 @@ describe("dialogs skills config", () => {
     ["статус api\u{10428}", { "бэкенд": "api" }, "labs/mctl-alice"],
     // A trailing letter is part of the word, not punctuation to trim.
     ["статус mctl-workeré", {}, "labs/mctl-alice"],
-    ["статус mctl-worker, пожалуйста", {}, "labs/mctl-worker"],
+    ["статус mctl-worker, пожалуйста", { "воркер": "mctl-worker" }, "labs/mctl-worker"],
   ])("reads «%s» against configured names", async (phrase, aliases, expected) => {
     const source = fakeSource((_t, s) => ({ ...healthy, service: s }));
     await answerUtterance(phrase, { ...skill, aliases }, source, 1000);
@@ -298,6 +298,18 @@ describe("mctl service status parsing", () => {
     expect(parseServiceStatus(ok)?.health).toBe("Healthy");
     expect(() => parseServiceStatus({ ...ok, argocd: { ...ok.argocd, error: "ArgoCD read timed out" } })).toThrow();
     expect(() => parseServiceStatus({ ...ok, service: { ...ok.service, warning: "stale" } })).toThrow();
+    // Repeated keys are found per object, and quoted text is not read as keys.
+    expect(hasDuplicateKeys('{"a":1,"a":2}')).toBe(true);
+    expect(hasDuplicateKeys('{"a":{"b":1,"b":2}}')).toBe(true);
+    expect(hasDuplicateKeys('{"a":{"b":1},"c":{"b":2}}')).toBe(false);
+    expect(hasDuplicateKeys('{"a":"x\\",\\"a\\":1","b":[{"a":1},{"a":2}]}')).toBe(false);
+    expect(hasDuplicateKeys('{"a\\u0062":1,"ab":2}')).toBe(true);
+    // "Healthy" with a health message is not a confirmed healthy state.
+    expect(parseServiceStatus({ ...ok, argocd: { ...ok.argocd, message: "Cached health; current ArgoCD read timed out" } })?.health).toBe("Unknown");
+    expect(parseServiceStatus({ ...ok, argocd: { ...ok.argocd, health: "Degraded", message: "back-off" } })?.health).toBe("Degraded");
+    // An answer for another ArgoCD application is not this service's status.
+    expect(() => parseServiceStatus({ ...ok, argocd: { ...ok.argocd, name: "labs-y" } }, { team: "labs", service: "x" })).toThrow();
+    expect(parseServiceStatus({ ...ok, argocd: { ...ok.argocd, name: "labs-x" } }, { team: "labs", service: "x" })?.health).toBe("Healthy");
     // Any other extra field may carry a failure: not read as "not deployed".
     expect(() => parseServiceStatus({ argocd: null, service: null, note: "read failed" })).toThrow();
     expect(() => parseServiceStatus({ argocd: null, service: null, error: "boom" })).toThrow();
@@ -484,7 +496,7 @@ describe("McpStatusSource against an MCP server", () => {
           content: [{ type: "text" as const, text: JSON.stringify({ argocd: null, service: null, note: "read failed" }) }],
         };
         if (args.service === "structured-and-prose") return {
-          structuredContent: { argocd: { health: "Healthy", syncStatus: "Synced" }, service: { team: args.team, name: args.service, imageTag: "2.23.0" } },
+          structuredContent: { argocd: { name: `${args.team}-${args.service}`, health: "Healthy", syncStatus: "Synced" }, service: { team: args.team, name: args.service, imageTag: "2.23.0" } },
           content: [{ type: "text" as const, text: "mctl-alice is healthy" }],
         };
         if (args.service === "healthy-with-error") return { content: [{ type: "text" as const, text: JSON.stringify({
@@ -495,12 +507,14 @@ describe("McpStatusSource against an MCP server", () => {
           note: `ArgoCD application not found: ${args.service === "not-deployed" ? `${args.team}-${args.service}` : "labs-x"} (service may not be deployed yet or uses a different naming convention)`,
         }) }] };
         if (args.service === "structured-and-resource") return {
-          structuredContent: { argocd: { health: "Healthy", syncStatus: "Synced" }, service: { team: args.team, name: args.service, imageTag: "2.23.0" } },
+          structuredContent: { argocd: { name: `${args.team}-${args.service}`, health: "Healthy", syncStatus: "Synced" }, service: { team: args.team, name: args.service, imageTag: "2.23.0" } },
           content: [{ type: "resource" as const, resource: { uri: "mctl://status", text: "ArgoCD read failed" } }],
         };
+        if (args.service === "duplicate-key") return { content: [{ type: "text" as const, text:
+          `{"argocd":null,"argocd":{"name":"labs-duplicate-key","health":"Healthy","syncStatus":"Synced"},"service":{"team":"labs","name":"duplicate-key"}}` }] };
         if (args.service === "tool-error") return { isError: true, content: [{ type: "text" as const, text: "boom" }] };
         return { content: [{ type: "text", text: JSON.stringify({
-          argocd: { health: "Degraded", syncStatus: "OutOfSync" },
+          argocd: { name: `${args.team}-${args.service === "wrong-app" ? "mctl-worker" : args.service}`, health: "Degraded", syncStatus: "OutOfSync" },
           service: { team: args.service === "other-team" ? "admins" : args.team, name: args.service === "spoofed" ? "mctl-alice" : args.service, imageTag: "2.23.0" },
         }) }] };
       });
@@ -570,6 +584,10 @@ describe("McpStatusSource against an MCP server", () => {
       // An answer about another service is not accepted as this one's status.
       await expect(source.getStatus("labs", "spoofed")).rejects.toThrow(/unexpected result/);
       await expect(source.getStatus("labs", "other-team")).rejects.toThrow(/unexpected result/);
+      // The ArgoCD application must be the asked service's own.
+      await expect(source.getStatus("labs", "wrong-app")).rejects.toThrow(/unexpected result/);
+      // A repeated key would be read as its last copy: not trusted.
+      await expect(source.getStatus("labs", "duplicate-key")).rejects.toThrow(/unexpected result/);
       await expect(source.getStatus("labs", "tool-error")).rejects.toThrow(/unexpected result/);
       // Several text blocks: one may carry a failure, so the answer is not trusted.
       await expect(source.getStatus("labs", "two-texts")).rejects.toThrow(/unexpected result/);

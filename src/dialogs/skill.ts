@@ -134,47 +134,6 @@ export function describeStatus(service: string, status: ServiceStatus): string {
   return parts.join(" ");
 }
 
-const LATIN_WORD = /^[a-z0-9-]+$/;
-
-/**
- * The phrase as words, with punctuation and symbols (not hyphens) trimmed
- * from their ends.
- * Letters of any script, digits and combining marks stay, so "mctl-workeré"
- * remains one word (and is then not a Latin name) rather than "mctl-worker".
- */
-function words(text: string): string[] {
-  return text.split(/\s+/).map((w) => w.replace(/^[^\p{L}\p{M}\p{N}-]+|[^\p{L}\p{M}\p{N}-]+$/gu, "")).filter(Boolean);
-}
-
-/** Hyphen-joined as said or typed, never rewritten; undefined unless a valid name. */
-function asName(parts: string[]): string | undefined {
-  const name = parts.join("-");
-  return NAME.test(name) ? name : undefined;
-}
-
-/**
- * The longest "mctl …" name in the phrase. A typed word such as
- * "mctl-pa-server" is a whole name by itself; a spoken "mctl pa server" takes
- * the Latin words that follow "mctl" up to the next non-Latin word or the
- * next "mctl". A reading that is not a valid name is ignored, never cut short.
- */
-function spokenName(text: string): string | undefined {
-  const ws = words(text);
-  let best: string | undefined;
-  for (let i = 0; i < ws.length; i++) {
-    let name: string | undefined;
-    if (ws[i].startsWith("mctl-") && LATIN_WORD.test(ws[i])) {
-      name = asName([ws[i]]);
-    } else if (ws[i] === "mctl") {
-      const parts = ["mctl"];
-      for (let j = i + 1; j < ws.length && LATIN_WORD.test(ws[j]) && !/^mctl(-|$)/.test(ws[j]); j++) parts.push(ws[j]);
-      if (parts.length > 1) name = asName(parts);
-    }
-    if (name && (!best || name.length > best.length)) best = name;
-  }
-  return best;
-}
-
 /** A letter, mark or digit of any script, or a hyphen: part of a word. */
 const WORD_CHAR = "[\\p{L}\\p{M}\\p{N}-]";
 
@@ -189,12 +148,12 @@ function hasWords(text: string, fragment: string): boolean {
 }
 
 /**
- * The service a phrase is about. A configured alias or service name (said
- * with hyphens or spaces) wins first, the longest match if several, whatever
- * the config order; a service name must stand as whole words, so
- * "mctl-alice-worker" is not read as "mctl-alice". Otherwise an "mctl …" name
- * said in full, else the skill's default. The team stays the skill's own, so
- * a name can only pick among that team's services.
+ * The service a phrase is about: only configured names are recognised. A
+ * configured alias or service name (said with hyphens or spaces) wins, the
+ * longest match if several, whatever the config order; a service name must
+ * stand as whole words, so "mctl-alice-worker" is not read as "mctl-alice".
+ * Otherwise the skill's default. A service that is not configured is never
+ * guessed from the phrase, and the team stays the skill's own.
  */
 function pickService(text: string, skill: SkillConfig): string {
   const candidates: Array<[string, string, boolean]> = Object.entries(skill.aliases ?? {}).map(([f, s]) => [f, s, false]);
@@ -207,7 +166,7 @@ function pickService(text: string, skill: SkillConfig): string {
     const found = whole ? hasWords(text, fragment) : text.includes(fragment);
     if (found && (!best || fragment.length > best[0].length)) best = [fragment, service];
   }
-  return best?.[1] ?? spokenName(text) ?? skill.defaultService;
+  return best?.[1] ?? skill.defaultService;
 }
 
 /** The reply to one utterance; never throws and never waits past `deadlineMs`. */

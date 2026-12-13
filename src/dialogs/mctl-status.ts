@@ -56,21 +56,64 @@ export function parseServiceStatus(data: unknown, asked?: { team: string; servic
   if (!onlyFields(argocd, ARGOCD_FIELDS) || !onlyFields(service, SERVICE_FIELDS)) throw new MalformedStatusError();
   if (typeof argocd.health !== "string") throw new MalformedStatusError();
   if (typeof service.name !== "string" || !service.name) throw new MalformedStatusError();
+  // The answer must be about what was asked: the service, its team and the
+  // ArgoCD application the mctl API names <team>-<service>.
+  if (asked && (service.name !== asked.service || service.team !== asked.team || argocd.name !== `${asked.team}-${asked.service}`)) {
+    throw new MalformedStatusError();
+  }
+  // ArgoCD leaves the health message empty for a healthy application. A
+  // "Healthy" with a message (a cached state, a failed read) is not confirmed.
+  const unconfirmed = argocd.health === "Healthy" && typeof argocd.message === "string" && argocd.message.trim() !== "";
+  if (argocd.message !== undefined && typeof argocd.message !== "string") throw new MalformedStatusError();
   return {
     service: service.name,
-    health: argocd.health,
+    health: unconfirmed ? "Unknown" : argocd.health,
     // A missing sync state stays missing: the reply then says it is unknown.
     sync: typeof argocd.syncStatus === "string" ? argocd.syncStatus : "",
     version: typeof service.imageTag === "string" ? service.imageTag : "",
   };
 }
 
+/**
+ * Whether a JSON text repeats a key inside one object. JSON.parse keeps the
+ * last copy silently, so {"argocd":null,"argocd":{...}} would read as the
+ * second one; the mctl API never writes such a text.
+ */
+export function hasDuplicateKeys(text: string): boolean {
+  const stack: Array<Set<string> | null> = [];
+  let expectKey = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "{") { stack.push(new Set()); expectKey = true; }
+    else if (c === "[") { stack.push(null); expectKey = false; }
+    else if (c === "}" || c === "]") { stack.pop(); expectKey = false; }
+    else if (c === ",") { expectKey = stack[stack.length - 1] instanceof Set; }
+    else if (c === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+      if (expectKey) {
+        const keys = stack[stack.length - 1];
+        let key: string;
+        try { key = JSON.parse(text.slice(i, j + 1)); } catch { return true; }
+        if (keys && keys.has(key)) return true;
+        keys?.add(key);
+        expectKey = false;
+      }
+      i = j;
+    }
+  }
+  return false;
+}
+
 function parseJson(text: string): unknown {
+  let data: unknown;
   try {
-    return JSON.parse(text);
+    data = JSON.parse(text);
   } catch {
     throw new MalformedStatusError();
   }
+  if (hasDuplicateKeys(text)) throw new MalformedStatusError();
+  return data;
 }
 
 /** JSON with object keys sorted, so two copies of one answer compare equal. */
@@ -205,8 +248,6 @@ export class McpStatusSource implements StatusSource {
       if ((result as any)?.isError) throw new MalformedStatusError();
       const data = resultData(result);
       const status = parseServiceStatus(data, { team, service });
-      // The answer must be about the team and service that were asked for.
-      if (status && (status.service !== service || (data as any).service.team !== team)) throw new MalformedStatusError();
       return status;
     } catch (err) {
       // A caller that gives up during the handshake just stops waiting: other

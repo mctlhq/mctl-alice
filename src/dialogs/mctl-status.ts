@@ -57,10 +57,10 @@ export function parseServiceStatus(data: unknown, asked?: { team: string; servic
   if (!data || typeof data !== "object" || Array.isArray(data)) throw new MalformedStatusError();
   const d = data as Record<string, any>;
   if (d.argocd === null && d.service === null) {
+    // "Not deployed" is trusted only with the mctl API's own note, word for
+    // word, for the asked service (the API always sends it); a bare pair of
+    // nulls or any other note (a cached result, a failed read) is not.
     const extra = Object.keys(d).filter((k) => !TOP_FIELDS.has(k));
-    if (extra.length === 0) return null;
-    // A note is accepted only when it is exactly the API's own one for this
-    // service; anything else (a cached result, a failed read) is not trusted.
     if (asked && extra.length === 1 && extra[0] === "note" && d.note === notFoundNote(asked.team, asked.service)) return null;
     throw new MalformedStatusError();
   }

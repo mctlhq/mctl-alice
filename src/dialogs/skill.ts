@@ -49,6 +49,11 @@ const SKILL_ID = /^[A-Za-z0-9-]{1,64}$/;
  * a value, so a typo stops startup instead of silently turning every webhook
  * into a 404 or leaving a skill looser than configured.
  */
+/** How a service name is said: one space per run of hyphens, as the phrase's spaces are folded. */
+function spokenForm(service: string): string {
+  return service.split("-").filter(Boolean).join(" ");
+}
+
 export function parseSkillsConfig(raw: string | undefined): SkillConfig[] {
   if (!raw || !raw.trim()) return [];
   const fail = (what: string): never => {
@@ -91,6 +96,14 @@ export function parseSkillsConfig(raw: string | undefined): SkillConfig[] {
         if (Object.hasOwn(aliases, key)) fail(`entry ${i}: two aliases are the same after folding spaces and lower-casing`);
         aliases[key] = v as string;
       }
+    }
+    // Two services said the same way ("api-worker" and "api--worker" are both
+    // "api worker") would make the choice depend on config order.
+    const spokenForms = new Map<string, string>();
+    for (const service of new Set([s.defaultService as string, ...Object.values(aliases)])) {
+      const form = spokenForm(service);
+      if (spokenForms.has(form)) fail(`entry ${i}: two configured services sound the same`);
+      spokenForms.set(form, service);
     }
     return { skillId: s.skillId as string, secretSha256, team: s.team as string, defaultService: s.defaultService as string, aliases };
   });
@@ -166,7 +179,7 @@ function pickService(text: string, skill: SkillConfig): string {
   const candidates: Array<[string, string, boolean]> = Object.entries(skill.aliases ?? {}).map(([f, s]) => [f, s, false]);
   for (const service of new Set([skill.defaultService, ...Object.values(skill.aliases ?? {})])) {
     // Spoken form: one space per hyphen run, as the phrase's spaces are folded.
-    candidates.push([service, service, true], [service.split("-").filter(Boolean).join(" "), service, true]);
+    candidates.push([service, service, true], [spokenForm(service), service, true]);
   }
   let best: [string, string] | undefined;
   for (const [fragment, service, whole] of candidates) {

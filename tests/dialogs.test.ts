@@ -275,6 +275,11 @@ describe("dialogs skills config", () => {
     expect(() => parseSkillsConfig(JSON.stringify([{ ...skill, aliases: { "бэкенд": name } }]))).toThrow(/alias/);
   });
 
+  it("refuses two configured services that sound the same", () => {
+    expect(() => parseSkillsConfig(JSON.stringify([{ ...skill, aliases: { "первый": "api-worker", "второй": "api--worker" } }]))).toThrow(/sound the same/);
+    expect(() => parseSkillsConfig(JSON.stringify([{ ...skill, defaultService: "mctl-alice", aliases: { "x": "mctl--alice" } }]))).toThrow(/sound the same/);
+  });
+
   it("refuses a config entry that repeats a key", () => {
     const entry = JSON.stringify({ ...skill, aliases: {} }).slice(1);
     expect(() => parseSkillsConfig(`[{"team":"admins",${entry}]`)).toThrow(/repeated/);
@@ -301,7 +306,9 @@ describe("mctl service status parsing", () => {
   });
 
   it("returns null when the service is not deployed", () => {
-    expect(parseServiceStatus({ argocd: null, service: null })).toBeNull();
+    // Without the API's note a pair of nulls is not trusted as "not deployed".
+    expect(() => parseServiceStatus({ argocd: null, service: null }, { team: "labs", service: "x" })).toThrow();
+    expect(() => parseServiceStatus({ argocd: null, service: null })).toThrow();
     const note = "ArgoCD application not found: labs-x (service may not be deployed yet or uses a different naming convention)";
     expect(parseServiceStatus({ argocd: null, service: null, note }, { team: "labs", service: "x" })).toBeNull();
     // A note is trusted only word for word and only for the asked service.

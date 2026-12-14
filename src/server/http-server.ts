@@ -311,20 +311,17 @@ ${breadcrumbs}
 <a href="/" aria-current="true">Alice</a>
 <a href="https://gm.mctl.ai/">Job Feed</a>
 <a href="https://academy.mctl.ai/">Academy</a>
-<div class="mx-more"><a href="https://mctl.ai/platform/">Platform</a> <a href="https://mctl.ai/approach/">Approach</a> <a href="https://docs.mctl.ai/">Docs</a></div><a href="/auth/login" data-i18n="nav_login">Вход (OAuth)</a>
+<div class="mx-more"><a href="https://mctl.ai/approach/">Approach</a></div><a href="/auth/login" data-i18n="nav_login">Вход (OAuth)</a>
       <a href="/auth/cookie" data-i18n="nav_cookie">Quasar Cookie</a>
       <a href="https://github.com/mctlhq/mctl-alice">GitHub</a>
       </div>
-      <a href="https://mctl.ai/platform/">Platform</a> <a href="https://mctl.ai/approach/">Approach</a> <a href="https://docs.mctl.ai/">Docs</a>
+      <a href="https://mctl.ai/approach/">Approach</a>
     </nav>
     <div class="mx-tools">
       <div class="mx-switch"><div class="lang-switcher" id="lang-switcher" role="group" aria-label="Выбор языка / Language selection">
         <button class="lang-btn" id="lang-btn-en" type="button" data-lang="en" lang="en" aria-label="English" aria-pressed="false">EN</button>
         <button class="lang-btn is-active" id="lang-btn-ru" type="button" data-lang="ru" lang="ru" aria-label="Русский" aria-pressed="true">RU</button>
-      </div></div><div class="mx-switch" role="group" aria-label="Тема" data-i18n-aria-label="nav_theme">
-        <button type="button" data-mx-theme="light" aria-label="Светлая тема" data-i18n-aria-label="theme_light"><svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
-<button type="button" data-mx-theme="dark" aria-label="Тёмная тема" data-i18n-aria-label="theme_dark"><svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/></svg></button>
-</div>
+      </div></div>
     </div>
         <button type="button" popovertarget="mx-apps" class="mx-menu" aria-label="Меню MCTL" data-i18n-aria-label="nav_mctl_menu"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></button>
   </div>
@@ -343,14 +340,10 @@ ${breadcrumbs}
   </div>
 </main>
 <div class="wrap alice-notes">
-  <div class="footer-row">
-    <span data-i18n-html="footer_part">mctl-alice — часть платформы <a href="https://mctl.ai" target="_blank" rel="noopener">mctl</a>. Независимый проект, не связан с ООО «Яндекс» и не одобрен им; «Яндекс», «Алиса» и «Яндекс Станция» — товарные знаки их владельцев.</span>
-  </div>
+  <p data-i18n="footer_part">Независимый проект MCTL, не связанный с Яндексом. «Яндекс», «Алиса» и «Яндекс Станция» — товарные знаки их владельцев.</p>
 </div>
 <footer class="mx-foot">
-  <small>© 2026 MCTL</small>
   <nav aria-label="MCTL footer">
-    <a href="https://docs.mctl.ai/">Docs</a>
     <a href="https://github.com/mctlhq">GitHub</a>
     <a href="https://mctl.ai/contact/">Contact</a>
     <a href="https://mctl.ai/privacy/">Privacy</a>

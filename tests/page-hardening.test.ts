@@ -105,6 +105,21 @@ describe("CSP, CORS and HTML hardening", () => {
     expect(readAsset("site.js")).not.toMatch(/style=\\?"/);
   });
 
+  it("has no theme switch and no platform or platform docs links in the header and footer", () => {
+    let checked = 0;
+    for (const [page, { body }] of htmlPages) {
+      const chrome = [...body.matchAll(/<(header|footer) class="mx-(?:head|foot)">[\s\S]*?<\/\1>/g)].map(m => m[0]);
+      if (chrome.length === 0) continue;
+      checked++;
+      expect(chrome, page).toHaveLength(2);
+      expect(body, page).not.toContain("data-mx-theme");
+      expect(chrome.join(""), page).not.toMatch(/mctl\.ai\/platform|docs\.mctl\.ai/);
+      expect([...chrome[1].matchAll(/<a href="[^"]*">([^<]*)<\/a>/g)].map(m => m[1]), page).toEqual(["GitHub", "Contact", "Privacy"]);
+      expect(chrome[1], page).not.toContain("© 2026 MCTL");
+    }
+    expect(checked).toBeGreaterThan(5);
+  });
+
   it("serves every stylesheet and script the pages reference", async () => {
     const referenced = new Set<string>();
     for (const [page, { body }] of htmlPages) {

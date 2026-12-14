@@ -29,7 +29,8 @@ html.mx-site {
 .mx-site .hero .lead { max-width: 34rem; font: 440 1.125rem/1.55 var(--mx-type); min-height: 3lh; }
 .hero .cta-row { display: grid; grid-template-columns: repeat(3,minmax(0, 15rem)); }
 .hero .cta-row > * { justify-content: center; text-align: center; min-height: 48px; }
-.alice-notes { padding-block: 2rem; color: var(--mx-muted); font-size: .9rem; }
+.alice-notes { padding-block: 1rem; color: var(--mx-muted); font-size: .8rem; line-height: 1.5; text-align: start; }
+.alice-notes p { margin: 0; }
 @media(max-width:800px) {
   .hero .cta-row { grid-template-columns: minmax(0,22rem); }
 }

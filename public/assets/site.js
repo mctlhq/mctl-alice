@@ -1,4 +1,4 @@
-// Shared by mctl-alice web pages. Theme handling, i18n, and MCP URL utilities.
+// Shared by mctl-alice web pages. i18n and MCP URL utilities.
 (function () {
   function focusDirectoryTrigger() {
     var buttons = document.querySelectorAll('[popovertarget="mx-apps"]');
@@ -32,26 +32,6 @@
     if (menu.matches(':popover-open')) menu.hidePopover();
   });
   var root = document.documentElement;
-
-  // ── Theme toggle ─────────────────────────────────────────────────────────
-  var storedTheme = null;
-  try { storedTheme = localStorage.getItem("alice-theme"); } catch (e) {}
-  if (storedTheme === "light" || storedTheme === "dark") root.setAttribute("data-theme", storedTheme);
-
-  var modes = document.querySelectorAll("[data-mx-theme]");
-  function syncTheme() {
-    modes.forEach(function (button) {
-      button.setAttribute("aria-pressed", String(button.dataset.mxTheme === root.dataset.theme));
-    });
-  }
-  modes.forEach(function (button) {
-    button.addEventListener("click", function () {
-      root.dataset.theme = button.dataset.mxTheme;
-      try { localStorage.setItem("alice-theme", root.dataset.theme); } catch (e) {}
-      syncTheme();
-    });
-  });
-  syncTheme();
 
   // ── Dynamic MCP endpoint URL based on current host ──────────────────────
   var origin = window.location.origin;
@@ -150,13 +130,9 @@
       prompt_5: "<strong>«Поставь музыку на паузу»</strong> — <code>alice_media_control</code> приостанавливает текущее воспроизведение.",
       prompt_6: "<strong>«Запусти сценарий Спокойной ночи»</strong> — <code>alice_trigger_scenario</code> активирует вечернюю автоматизацию.",
       ecosystem_title: "Больше возможностей с MCTL",
-      ecosystem_subtitle: "Подключите другие инструменты к AI-ассистенту или разверните свои сервисы.",
+      ecosystem_subtitle: "Подключите другие инструменты к AI-ассистенту.",
       ecosystem_telegram_title: "Telegram для AI-ассистентов",
       ecosystem_telegram_desc: "Подключите Telegram к Claude и ChatGPT через MCP, чтобы работать с чатами и сообщениями.",
-      ecosystem_platform_title: "Платформа MCTL для разработчиков",
-      ecosystem_platform_desc: "Развёртывайте свои сервисы в Kubernetes с GitOps, секретами Vault и MCP-инструментами.",
-      ecosystem_docs_title: "Документация платформы MCTL",
-      ecosystem_docs_desc: "Изучите настройку платформы, развёртывание сервисов и интеграции MCP.",
       setup_title: "Как подключить",
       setup_subtitle: "Три простых шага для подключения к вашим любимым AI-клиентам.",
       setup_step1_title: "Шаг 1. Добавьте коннектор в вашего AI-ассистента:",
@@ -180,7 +156,7 @@
       faq_a5: "В ChatGPT откройте пользовательские подключения (Plugins / Custom MCP) и укажите адрес сервера: <code>https://alice.mctl.ai/mcp</code>. Авторизуйтесь через Яндекс ID и подтвердите доступ к устройствам. После этого ChatGPT сможет отвечать на вопросы о состоянии умного дома и управлять им. Пошаговые действия описаны в <a href=\"/setup\">инструкции по подключению</a>.",
       faq_q6: "Как подключить Яндекс Станцию к ChatGPT и воспроизводить речь?",
       faq_a6: "Для управления колонками и синтеза речи подключите режим Quasar в <a href=\"/account\">личном кабинете</a>. Это позволит ChatGPT передавать фразы для озвучивания на колонку через инструмент <code>alice_say_phrase</code> (TTS) или запускать команды через <code>alice_send_command</code>.",
-      footer_part: "mctl-alice — часть платформы <a href=\"https://mctl.ai\" target=\"_blank\" rel=\"noopener\">mctl</a>. Независимый проект, не связан с ООО «Яндекс» и не одобрен им; «Яндекс», «Алиса» и «Яндекс Станция» — товарные знаки их владельцев.",
+      footer_part: "Независимый проект MCTL, не связанный с Яндексом. «Яндекс», «Алиса» и «Яндекс Станция» — товарные знаки их владельцев.",
       nav_home: "Главная",
       cookie_page_title: "mctl-alice — Настройка Quasar Cookie",
       cookie_title: "mctl-alice — Настройка Quasar (Динамический голос и команды)",
@@ -332,11 +308,8 @@
       nav_menu_label: "Меню",
       nav_close_menu: "Закрыть меню",
       nav_mctl_menu: "Меню MCTL",
-      nav_theme: "Тема",
       nav_apps: "Apps — приложения",
       nav_mctl_home: "Главная MCTL",
-      theme_light: "Светлая тема",
-      theme_dark: "Тёмная тема",
       nav_setup: "Настройка",
       footer_setup: "Подключение",
       hero_connect_btn: "Подключить ассистента",
@@ -426,13 +399,9 @@
       prompt_5: "<strong>“Pause the music”</strong> — <code>alice_media_control</code> pauses current playback.",
       prompt_6: "<strong>“Trigger the Good Night routine”</strong> — <code>alice_trigger_scenario</code> activates the evening routine.",
       ecosystem_title: "Build more with MCTL",
-      ecosystem_subtitle: "Connect more tools to your AI assistant or deploy your own services.",
+      ecosystem_subtitle: "Connect more tools to your AI assistant.",
       ecosystem_telegram_title: "Telegram for AI assistants",
       ecosystem_telegram_desc: "Connect Telegram to Claude and ChatGPT through MCP to work with chats and messages.",
-      ecosystem_platform_title: "MCTL developer platform",
-      ecosystem_platform_desc: "Deploy your services to Kubernetes with GitOps, Vault secrets and MCP tools.",
-      ecosystem_docs_title: "MCTL platform documentation",
-      ecosystem_docs_desc: "Explore platform setup, service deployment and MCP integrations.",
       setup_title: "Setup Guide",
       setup_subtitle: "Three simple steps to connect with your favorite AI clients.",
       setup_step1_title: "Step 1. Add connector to your AI assistant:",
@@ -456,7 +425,7 @@
       faq_a5: "In ChatGPT, open custom integrations (Plugins / Custom MCP) and enter the server address: <code>https://alice.mctl.ai/mcp</code>. Sign in with Yandex ID and grant access to your devices. Afterwards, ChatGPT can answer questions about your smart home and control it. Step-by-step instructions are in the <a href=\"/setup\">setup guide</a>.",
       faq_q6: "How do I connect a Yandex Station to ChatGPT to play spoken responses?",
       faq_a6: "To control speakers and play speech, connect the Quasar mode in your <a href=\"/account\">account area</a>. This allows ChatGPT to speak phrases through any Yandex Station via <code>alice_say_phrase</code> (TTS) or run voice commands via <code>alice_send_command</code>.",
-      footer_part: "mctl-alice is part of the <a href=\"https://mctl.ai\" target=\"_blank\" rel=\"noopener\">mctl</a> platform. An independent project, not affiliated with or endorsed by Yandex; Yandex, Alice and Yandex Station are trademarks of their respective owners.",
+      footer_part: "Independent project by MCTL, not affiliated with Yandex. Yandex, Alice and Yandex Station are trademarks of their owners.",
       nav_home: "Home",
       cookie_page_title: "mctl-alice — Quasar Cookie Setup",
       cookie_title: "mctl-alice — Quasar Setup (Dynamic Voice & Commands)",
@@ -608,11 +577,8 @@
       nav_menu_label: "Menu",
       nav_close_menu: "Close menu",
       nav_mctl_menu: "MCTL menu",
-      nav_theme: "Theme",
       nav_apps: "Apps",
       nav_mctl_home: "MCTL home",
-      theme_light: "Light theme",
-      theme_dark: "Dark theme",
       nav_setup: "Setup guide",
       footer_setup: "Connect",
       hero_connect_btn: "Connect your assistant",
@@ -797,9 +763,13 @@
     var fmt = function (n) {
       try { return new Intl.NumberFormat(root.lang === "en" ? "en-US" : "ru-RU").format(n); } catch (e) { return String(n); }
     };
-    var setStat = function (id, n) {
+    // Tool calls grow without bound: from 1000 on, show full thousands only.
+    var fmtThousands = function (n) {
+      return n < 1000 ? String(n) : Math.floor(n / 1000) + "k";
+    };
+    var setStat = function (id, n, format) {
       var el = document.getElementById(id);
-      if (el && typeof n === "number" && isFinite(n)) el.textContent = fmt(n);
+      if (el && typeof n === "number" && isFinite(n)) el.textContent = (format || fmt)(n);
     };
     var loadStats = function () {
       if (document.hidden) return;
@@ -807,7 +777,7 @@
         .then(function (res) { return res.ok ? res.json() : null; })
         .then(function (d) {
           if (!d) return;
-          setStat("stat-calls", d.toolCalls);
+          setStat("stat-calls", d.toolCalls, fmtThousands);
           setStat("stat-accounts", d.connectedAccounts);
           setStat("stat-active", d.activeUsers30d);
           setStat("stat-online", d.sessionsOnline);

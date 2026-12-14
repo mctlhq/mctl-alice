@@ -1,29 +1,29 @@
 /* mctl-alice landing page components. Built on @mctlhq/css design tokens. */
 
 :root {
-  --accent: var(--mctl-color-lilac);
-  --accent-highlight: var(--mctl-color-lilac-highlight);
-  --accent-deep: var(--mctl-color-lilac-deep);
-  --accent-soft: var(--mctl-color-lilac-soft);
-  --accent-soft-dark: var(--mctl-color-lilac-soft-dark);
+  --accent: var(--mctl-color-terracotta);
+  --accent-highlight: var(--mctl-color-terracotta-highlight);
+  --accent-deep: var(--mctl-color-terracotta-deep);
+  --accent-soft: var(--mctl-color-terracotta-soft);
+  --accent-soft-dark: var(--mctl-color-terracotta-soft-dark);
 }
 
 /* Contrast (WCAG AA, 4.5:1 for body text): the token "subtle" grey is 3.6:1
-   on dark cards, and the light lilac accent is 2.5:1 on the light surface,
-   so this site uses a lighter grey on dark and the deep lilac on light. */
+   on dark cards, and the base accent is too light for text on the light
+   surface, so this site uses a lighter grey on dark and the deep accent on light. */
 :root {
   --surface-fg-subtle: #8a8f97;
 }
 :root[data-theme="light"] {
   --surface-fg-subtle: #5c6169;
-  --accent: var(--mctl-color-lilac-deep);
-  --accent-highlight: var(--mctl-color-lilac-deeper);
+  --accent: var(--mctl-color-terracotta-deep);
+  --accent-highlight: var(--mctl-color-terracotta-deeper);
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     --surface-fg-subtle: #5c6169;
-    --accent: var(--mctl-color-lilac-deep);
-    --accent-highlight: var(--mctl-color-lilac-deeper);
+    --accent: var(--mctl-color-terracotta-deep);
+    --accent-highlight: var(--mctl-color-terracotta-deeper);
   }
 }
 
@@ -97,7 +97,7 @@ pre {
 /* Brand nowrap, burger flex:none and the actions/burger pair (actions take
    the right-edge push, the burger follows) come from site.css 0.20.2. */
 
-/* Phones: brand, chip, language switch, theme toggle and burger share one row
+/* Phones: brand, chip, language switch and burger share one row
    of 360px or so. Tighter gaps first; below 420px the header chip goes on
    pages whose hero carries its own BETA marker (the landing page). Other
    pages keep it. */
@@ -112,24 +112,6 @@ pre {
   body:has(.hero .chip-beta) .mctl-site-header .mctl-site-chip {
     display: none;
   }
-}
-
-.theme-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 1px solid var(--surface-line-strong);
-  border-radius: var(--mctl-radius-md);
-  background: var(--surface-elevated);
-  color: var(--surface-fg-muted);
-  cursor: pointer;
-}
-.theme-toggle:hover {
-  color: var(--surface-fg);
-  border-color: var(--accent);
 }
 
 .lang-switcher {
@@ -163,8 +145,8 @@ pre {
 }
 
 /* Text on accent fills uses the page background colour: dark text on the
-   light lilac of the dark theme, light text on the deep lilac of the light
-   theme (white on #b07aff was 2.9:1). */
+   accent of the dark theme, light text on the deep accent of the light
+   theme. */
 .lang-btn.is-active {
   background: var(--accent);
   color: var(--surface-bg);
@@ -244,20 +226,9 @@ pre {
 }
 
 
-.theme-toggle[hidden],
 .btn[hidden] {
   display: none;
 }
-
-.theme-toggle .icon-sun {
-  display: none;
-}
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) .theme-toggle .icon-moon { display: none; }
-  :root:not([data-theme="dark"]) .theme-toggle .icon-sun { display: inline; }
-}
-:root[data-theme="light"] .theme-toggle .icon-moon { display: none; }
-:root[data-theme="light"] .theme-toggle .icon-sun { display: inline; }
 
 /* ── sections ────────────────────────────────────────────────────────── */
 
@@ -307,8 +278,8 @@ section:last-of-type {
   background: var(--accent-soft);
   color: var(--accent-deep);
 }
-/* The same light look for a light operating system with no saved choice: there
-   is no data-theme attribute then, so the rule above never matches. */
+/* The same light look for a light operating system before or without
+   theme-init.js: there is no data-theme attribute then, so the rule above never matches. */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) .chip-beta {
     background: var(--accent-soft);
@@ -595,22 +566,9 @@ footer {
   color: var(--surface-fg-subtle);
   font-size: 14px;
 }
-.footer-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-  justify-content: space-between;
-}
 footer a {
   color: var(--surface-fg-muted);
 }
-/* The sentence's link sits in running text of a near colour; underline it so
-   it is not told apart by colour alone. */
-footer .footer-row > span:first-child a {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
 /* ── narrow screens ──────────────────────────────────────────────────── */
 
 @media (max-width: 640px) {
@@ -714,6 +672,7 @@ footer .footer-row > span:first-child a {
   line-height: 1.1;
   color: var(--surface-fg);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .stat-label {
   font-family: var(--font-mono);
@@ -738,6 +697,7 @@ footer .footer-row > span:first-child a {
   color: var(--surface-fg-muted);
 }
 .stats-chip b {
+  white-space: nowrap;
   font-size: 18px;
   color: var(--surface-fg);
   font-variant-numeric: tabular-nums;
@@ -747,4 +707,14 @@ footer .footer-row > span:first-child a {
   .stat:nth-child(3) { border-left: 0; }
   .stat:nth-child(n + 3) { border-top: 1px solid var(--surface-line); }
   .stat-value { font-size: 28px; }
+}
+
+/* One group of footer links on the content's left edge. */
+.mx-foot nav[aria-label] {
+  margin-inline: 0;
+  column-gap: 1.75rem;
+}
+.mx-foot nav[aria-label] a {
+  min-width: 48px;
+  min-height: 48px;
 }

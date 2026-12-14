@@ -3,6 +3,14 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.27.0](https://github.com/mctlhq/mctl-alice/compare/2.26.0...2.27.0) (2026-12-14)
+
+
+### Features
+
+* **ui:** follow the system theme, shared accent and mobile footer ([929ae5d](https://github.com/mctlhq/mctl-alice/commit/929ae5d8259b411f3e8357a9cda372b895459042))
+* **ui:** follow the system theme, shared accent and mobile footer ([359d5d0](https://github.com/mctlhq/mctl-alice/commit/359d5d0198f35381ed4204e3b1fd82f0af28a81b))
+
 ## [2.26.0](https://github.com/mctlhq/mctl-alice/compare/2.25.0...2.26.0) (2026-12-14)
 
 

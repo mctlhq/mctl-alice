@@ -348,7 +348,7 @@ describe("HTTP Server & ChatGPT REST API", () => {
     expect(html).toContain("Session_id");
     expect(html).toContain("/assets/tokens.css");
     expect(html).toContain("/assets/components.css");
-    expect(html).toContain('data-mx-theme="dark"');
+    expect(html).not.toContain('data-mx-theme');
     expect(html).toContain('id="lang-switcher"');
     expect(html).toContain('data-i18n="cookie_title"');
     expect(html).toContain('class="qr-card"');
@@ -384,7 +384,7 @@ describe("HTTP Server & ChatGPT REST API", () => {
     expect(html).toContain("mctl-alice — Авторизация");
     expect(html).toContain("/assets/tokens.css");
     expect(html).toContain("/assets/components.css");
-    expect(html).toContain('data-mx-theme="dark"');
+    expect(html).not.toContain('data-mx-theme');
     expect(html).toContain('id="lang-switcher"');
     expect(html).toContain('data-i18n="callback_success_title"');
   });

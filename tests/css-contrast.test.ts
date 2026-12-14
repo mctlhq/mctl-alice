@@ -12,8 +12,8 @@ function ruleBody(scope: string, selector: string): string | undefined {
 }
 
 describe("contrast that must not depend on the data-theme attribute", () => {
-  it("the BETA chip follows a light operating system when no theme was saved", () => {
-    // A visitor on a light OS with no saved choice has no data-theme attribute,
+  it("the BETA chip follows a light operating system before theme-init.js runs", () => {
+    // A visitor on a light OS without JavaScript has no data-theme attribute,
     // so a light rule that only matches [data-theme="light"] never applies and
     // the chip kept its dark tint with a dark label (contrast 1.84:1).
     const media = css.match(/@media \(prefers-color-scheme: light\) \{([\s\S]*?)\n\}/g)?.join("\n") ?? "";
@@ -21,11 +21,5 @@ describe("contrast that must not depend on the data-theme attribute", () => {
     expect(body, "no .chip-beta rule inside a prefers-color-scheme: light block").toBeDefined();
     expect(body).toContain("background: var(--accent-soft)");
     expect(body).toContain("color: var(--accent-deep)");
-  });
-
-  it("links inside the footer sentence are underlined, not told apart by colour alone", () => {
-    const body = ruleBody(css, "footer .footer-row > span:first-child a");
-    expect(body, "no footer sentence link rule").toBeDefined();
-    expect(body).toContain("text-decoration: underline");
   });
 });

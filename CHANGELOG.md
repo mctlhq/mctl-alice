@@ -3,6 +3,22 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.26.0](https://github.com/mctlhq/mctl-alice/compare/2.25.0...2.26.0) (2026-12-14)
+
+
+### Features
+
+* pin Alice styles to ui.mctl.ai 0.23.0 ([9d583e1](https://github.com/mctlhq/mctl-alice/commit/9d583e1ea5cc063370cce79e31300a5b2cf2d44b))
+* pin Alice styles to ui.mctl.ai 0.23.0 ([450f279](https://github.com/mctlhq/mctl-alice/commit/450f279a008c6c098853d973f0f36309c103e79b))
+* use one bar and the hub footer on Alice ([0ca1970](https://github.com/mctlhq/mctl-alice/commit/0ca19706ba06c79628520a399e3904b1ad05b3a1))
+* use one bar and the hub footer on Alice ([e7ca53e](https://github.com/mctlhq/mctl-alice/commit/e7ca53e3f59c645798a321feedb6d8d22ec75c3c))
+
+
+### Bug Fixes
+
+* keep Alice page links under the title ([9e247d6](https://github.com/mctlhq/mctl-alice/commit/9e247d6ffbdfde414e7d0d5d3e86f5d27dfeb433))
+* link Alice legal pages from inner chrome ([85da561](https://github.com/mctlhq/mctl-alice/commit/85da561f08ac3631f0e7ace30f4d29f85ee19ead))
+
 ## [2.25.0](https://github.com/mctlhq/mctl-alice/compare/2.24.0...2.25.0) (2026-12-13)
 
 

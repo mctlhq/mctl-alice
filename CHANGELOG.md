@@ -3,6 +3,13 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.27.1](https://github.com/mctlhq/mctl-alice/compare/2.27.0...2.27.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* the Job Feed host is jf.mctl.ai, not jb.mctl.ai ([13777fb](https://github.com/mctlhq/mctl-alice/commit/13777fb0250b3f644c15dd806ee684df760690f3))
+
 ## [2.27.0](https://github.com/mctlhq/mctl-alice/compare/2.26.0...2.27.0) (2026-12-14)
 
 

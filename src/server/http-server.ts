@@ -311,9 +311,7 @@ ${breadcrumbs}
 <a href="/" aria-current="true">Alice</a>
 <a href="https://jf.mctl.ai/">Job Feed</a>
 <a href="https://academy.mctl.ai/">Academy</a>
-<div class="mx-more"><a href="https://mctl.ai/approach/">Approach</a></div><a href="/auth/login" data-i18n="nav_login">Вход (OAuth)</a>
-      <a href="/auth/cookie" data-i18n="nav_cookie">Quasar Cookie</a>
-      <a href="https://github.com/mctlhq/mctl-alice">GitHub</a>
+<div class="mx-more"><a href="https://mctl.ai/approach/">Approach</a></div>
       </div>
       <a href="https://mctl.ai/approach/">Approach</a>
     </nav>
@@ -326,10 +324,18 @@ ${breadcrumbs}
         <button type="button" popovertarget="mx-apps" class="mx-menu" aria-label="Меню MCTL" data-i18n-aria-label="nav_mctl_menu"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></button>
   </div>
 </header>
-<main class="wrap" id="main" tabindex="-1">
-  <nav class="page-sections" aria-label="Alice">
+<div class="alice-sub">
+  <nav class="alice-nav" aria-label="Alice">
+    <a class="alice-home" href="/">Alice</a>
     <a href="/setup" data-i18n="nav_setup">Настройка</a>
     <a href="/account" data-i18n="nav_account">Доступ</a>
+    <a href="/auth/cookie" data-i18n="nav_cookie">Quasar Cookie</a>
+    <a href="https://github.com/mctlhq/mctl-alice">GitHub</a>
+    <a class="alice-signin" href="/auth/login" data-i18n="nav_login">Войти через Яндекс</a>
+  </nav>
+</div>
+<main class="wrap" id="main" tabindex="-1">
+  <nav class="page-sections" aria-label="About Alice">
     <a href="/about" data-i18n="footer_about">О сервисе</a>
     <a href="/privacy" data-i18n="footer_privacy">Конфиденциальность</a>
     <a href="/terms" data-i18n="footer_terms">Условия</a>

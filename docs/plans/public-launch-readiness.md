@@ -72,7 +72,7 @@ Candidate state:
 - GitOps PR https://github.com/mctlhq/mctl-gitops/pull/2055 adds the candidate,
   `maxUnavailable=0`, `maxSurge=1`, and readiness `/readyz`. Helm rendering
   passed; CI and review passed with no P1/P2 findings; merged as `54c4b0d`.
-- The operator authorized the `mashkoffdmitry` account for read-only production
+- The operator authorized their own account for read-only production
   verification. No device-control commands are authorized for this smoke test.
 - Production rollout completed on 2026-10-21. ArgoCD is Synced/Healthy;
   the candidate pod is Ready and the old `2.2.1` pod has terminated.
@@ -102,8 +102,8 @@ Outstanding release gates:
 - Home history is disabled by default. Users may enable minute-by-minute
   sampling with 30-day retention and controls to stop collection and erase it.
 - Present this as a personal open-source project. The owner confirmed the
-  public details: Dmitry Mashkov, Montenegro; `mashkovd@live.ru` for support
-  and privacy requests; `security@mctl.ai` for confidential security reports.
+  public details: the operator name shown on the privacy page; `support@mctl.ai`
+  for support and privacy requests; `security@mctl.ai` for confidential security reports.
 - Repository documentation remains English; the public UI supports Russian
   and English. Preserve the existing visual identity rather than redesigning
   the product before fixing its trust and authorization model.

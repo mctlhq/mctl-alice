@@ -3,6 +3,19 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.28.0](https://github.com/mctlhq/mctl-alice/compare/2.27.1...2.28.0) (2026-12-16)
+
+
+### Features
+
+* **web:** move Alice links out of the Apps menu into a second header ([f87609a](https://github.com/mctlhq/mctl-alice/commit/f87609ac683a92b25799d3ec9f685d8820ba475b))
+* **web:** move Alice links out of the Apps menu into a second header ([0a2fa27](https://github.com/mctlhq/mctl-alice/commit/0a2fa27cb97b7f8705a8527f304981f60b0a2636))
+
+
+### Bug Fixes
+
+* **web:** keep the Alice bar's tab order matching what is seen ([ab1eca3](https://github.com/mctlhq/mctl-alice/commit/ab1eca3389779ec7e6a9bc3a65644430ac50c49e))
+
 ## [2.27.1](https://github.com/mctlhq/mctl-alice/compare/2.27.0...2.27.1) (2026-12-15)
 
 

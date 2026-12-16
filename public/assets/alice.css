@@ -15,13 +15,21 @@ html.mx-site {
   font-weight: 600;
 }
 .page-sections a { min-height: 44px; display: inline-flex; align-items: center; }
+.alice-sub { border-bottom: 1px solid var(--mx-line); background: var(--mx-paper); }
 .alice-nav {
-  width: var(--mx-width); margin-inline: auto; display: flex; align-items: center;
-  gap: 1.5rem; font-size: .95rem; min-height: 3.5rem;
+  width: var(--mx-width); margin-inline: auto; display: flex; flex-wrap: wrap; align-items: center;
+  gap: .25rem 1.5rem; font: 500 .95rem/1.4 var(--mx-type); min-height: 3.75rem; padding-block: .4rem;
 }
-.alice-nav a { display: inline-flex; gap: .5rem; align-items: center; min-height: 44px; }
-.alice-nav a:first-child { margin-right: auto; font-weight: 630; }
-.alice-nav a:hover { color: var(--mx-accent); }
+.alice-nav a { display: inline-flex; align-items: center; min-height: 44px; color: var(--mx-muted); text-decoration: none; }
+.alice-nav a:hover, .alice-nav a[aria-current] { color: var(--mx-accent); }
+.alice-nav .alice-home { margin-right: auto; font-weight: 630; color: var(--mx-ink); }
+.alice-links { display: flex; align-items: center; gap: inherit; min-width: 0; }
+.alice-nav .alice-signin {
+  min-height: 40px; padding: 0 1.1rem; border-radius: 6px; font-weight: 600;
+  background: var(--mx-mark); color: var(--mx-paper);
+}
+.alice-nav .alice-signin:hover { color: var(--mx-paper); filter: brightness(1.08); }
+.alice-signin .alice-short { display: none; }
 .mx-site .wrap { width: var(--mx-width); max-width: none; padding-inline: 0; }
 .mx-site main.wrap { max-width: 780px; }
 .mx-site .hero { padding-block: clamp(2rem,5vw,4rem); }
@@ -35,12 +43,23 @@ html.mx-site {
   .hero .cta-row { grid-template-columns: minmax(0,22rem); }
 }
 @media(max-width:540px) {
-  .alice-nav { gap: .75rem; font-size: .85rem; }
-  .alice-nav .chip-beta { font-size:.65rem; padding:2px; }
+  /* One row in source order (no visual reordering, so Tab follows what
+     is seen): Alice, a sideways-scrolling strip of links, sign-in. */
+  .alice-nav { flex-wrap: nowrap; gap: .8rem; font-size: .84rem; }
+  .alice-nav .alice-home { margin-right: 0; flex: none; }
+  .alice-links {
+    flex: 1 1 auto; overflow-x: auto; scrollbar-width: none; white-space: nowrap;
+    mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
+  }
+  .alice-links::-webkit-scrollbar { display: none; }
+  .alice-links a:last-child { padding-right: 1.5rem; }
+  .alice-nav .alice-signin { flex: none; padding: 0 .9rem; }
+  .alice-signin .alice-long { display: none; }
+  .alice-signin .alice-short { display: inline; }
   .mx-site .hero .lead { font-size: 1rem; min-height: 4lh; }
 }
 @media(max-width:380px) {
   .mx-site .hero h1 { font-size: 1.8rem; }
   .mx-site .hero .lead { min-height: 5lh; }
-  .alice-nav { font-size: .79rem; gap: .5rem; }
+  .alice-nav { font-size: .82rem; gap: .6rem; }
 }

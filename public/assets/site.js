@@ -75,7 +75,8 @@
     ru: {
       meta_title: "Алиса MCP — Управление Яндекс Станцией и умным домом | mctl-alice",
       meta_desc: "Готовый MCP-сервер для колонок Яндекс Станция с Алисой. Голосовые команды текстом, музыка, сценарии умного дома, громкость и TTS через Claude и Cursor.",
-      nav_login: "Вход (OAuth)",
+      nav_login: "Войти через Яндекс",
+      nav_login_short: "Войти",
       nav_cookie: "Quasar Cookie",
       nav_github: "GitHub",
       hero_eyebrow: "Model Context Protocol",
@@ -344,7 +345,8 @@
     en: {
       meta_title: "Alice MCP — Yandex Station & Smart Home Control | mctl-alice",
       meta_desc: "Hosted Model Context Protocol (MCP) server for Yandex Station and Alice smart home. Voice commands via text, music, volume, and TTS via Claude and Cursor.",
-      nav_login: "Sign In (OAuth)",
+      nav_login: "Sign in with Yandex",
+      nav_login_short: "Sign in",
       nav_cookie: "Quasar Cookie",
       nav_github: "GitHub",
       hero_eyebrow: "Model Context Protocol",

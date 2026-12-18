@@ -3,6 +3,14 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.28.1](https://github.com/mctlhq/mctl-alice/compare/2.28.0...2.28.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **web:** drop the Approach link from the MCTL menu ([3406f63](https://github.com/mctlhq/mctl-alice/commit/3406f636c36185ebbfdeb120c2fa843b66b883a8))
+* **web:** drop the Approach link from the MCTL menu ([4060497](https://github.com/mctlhq/mctl-alice/commit/406049735117d233eeca97fdf1f94c64f87dee80))
+
 ## [2.28.0](https://github.com/mctlhq/mctl-alice/compare/2.27.1...2.28.0) (2026-12-16)
 
 

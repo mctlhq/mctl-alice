@@ -311,9 +311,7 @@ ${breadcrumbs}
 <a href="/" aria-current="true">Alice</a>
 <a href="https://jf.mctl.ai/">Job Feed</a>
 <a href="https://academy.mctl.ai/">Academy</a>
-<div class="mx-more"><a href="https://mctl.ai/approach/">Approach</a></div>
       </div>
-      <a href="https://mctl.ai/approach/">Approach</a>
     </nav>
     <div class="mx-tools">
       <div class="mx-switch"><div class="lang-switcher" id="lang-switcher" role="group" aria-label="Выбор языка / Language selection">

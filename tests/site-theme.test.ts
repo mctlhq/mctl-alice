@@ -47,8 +47,8 @@ describe("theme follows the system setting only", () => {
     expect(page.attrs["data-theme"]).toBe("light");
   });
 
-  it("still applies the saved language", () => {
-    expect(run(false, { "alice-lang": "en" }).attrs.lang).toBe("en");
+  it("ignores a language saved by the bilingual version", () => {
+    expect(run(false, { "alice-lang": "en" }).attrs.lang).toBeUndefined();
   });
 
   it("site.js neither reads nor sets a theme", () => {

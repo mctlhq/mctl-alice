@@ -29,7 +29,7 @@ describe("Public Informational Pages and Account Dashboard", () => {
     const res = await fetch(`${baseUrl}/about`);
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("О сервисе mctl-alice");
+    expect(html).toContain("About mctl-alice");
     expect(html).toContain("support@mctl.ai");
     expect(html).toContain("Apache 2.0");
   });
@@ -38,7 +38,7 @@ describe("Public Informational Pages and Account Dashboard", () => {
     const res = await fetch(`${baseUrl}/privacy`);
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("Политика конфиденциальности");
+    expect(html).toContain("Privacy");
     expect(html).toContain("AES-256-GCM");
     expect(html).toContain("Yandex Quasar");
   });
@@ -47,15 +47,15 @@ describe("Public Informational Pages and Account Dashboard", () => {
     const res = await fetch(`${baseUrl}/terms`);
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("Условия использования");
-    expect(html).toContain("Ответственность за физические устройства");
+    expect(html).toContain("Terms of Service");
+    expect(html).toContain("hysical");
   });
 
   it("should serve /security page with vulnerability disclosure policy", async () => {
     const res = await fetch(`${baseUrl}/security`);
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("Политика безопасности");
+    expect(html).toContain("Security Policy");
     expect(html).toContain("security@mctl.ai");
   });
 
@@ -80,7 +80,7 @@ describe("Public Informational Pages and Account Dashboard", () => {
     expect(secHtml).toContain('data-page-description-key="security_page_description"');
   });
 
-  it("should maintain i18n description and title key parity between RU and EN dictionaries", async () => {
+  it("should maintain i18n description and title key in the dictionary", async () => {
     const fs = await import("node:fs");
     const path = await import("node:path");
     const siteJs = fs.readFileSync(path.resolve("public/assets/site.js"), "utf-8");
@@ -95,11 +95,11 @@ describe("Public Informational Pages and Account Dashboard", () => {
     ];
     for (const key of keys) {
       const occurrences = (siteJs.match(new RegExp(`${key}:`, "g")) || []).length;
-      expect(occurrences).toBe(2);
+      expect(occurrences).toBe(1);
     }
   });
 
-  it("keeps the English /setup copy to the same verified clients as the Russian one", async () => {
+  it("keeps the /setup copy to the verified clients", async () => {
     const fs = await import("node:fs");
     const path = await import("node:path");
     const siteJs = fs.readFileSync(path.resolve("public/assets/site.js"), "utf-8");
@@ -129,8 +129,8 @@ describe("Public Informational Pages and Account Dashboard", () => {
     const res = await fetch(`${baseUrl}/account`);
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("Личный кабинет");
-    expect(html).toContain("Войти через Яндекс ID");
+    expect(html).toContain("Account Dashboard");
+    expect(html).toContain("Yandex ID");
   });
 
   it("should serve /account dashboard with user details and handle data deletion", async () => {
@@ -158,7 +158,7 @@ describe("Public Informational Pages and Account Dashboard", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain("Тестовый Пользователь");
-    expect(html).toContain("Подключено");
+    expect(html).toContain("Connected");
 
     // Perform account deletion
     const delRes = await fetch(`${baseUrl}/account/delete`, {

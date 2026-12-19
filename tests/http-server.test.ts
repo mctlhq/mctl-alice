@@ -279,10 +279,8 @@ describe("HTTP Server & ChatGPT REST API", () => {
     expect(text).toContain("mctl-alice");
     expect(text).toContain("BETA");
     expect(text).toContain("alice_send_command");
-    expect(text).toContain('id="lang-switcher"');
-    // The switcher is a pair of real links, one per language URL.
-    expect(text).toContain('hreflang="ru" href="/"');
-    expect(text).toContain('hreflang="en" href="/en/"');
+    expect(text).not.toContain("lang-switcher");
+    expect(text).not.toMatch(/[А-Яа-яЁё]/);
     expect(text).toContain("data-i18n=");
     expect(text).toContain(`/assets/site.js?v=${VERSION}`);
     // Should NOT contain openapi link in navigation or hero GitHub CTA button
@@ -344,12 +342,12 @@ describe("HTTP Server & ChatGPT REST API", () => {
     const res = await fetch(`${baseUrl}/auth/cookie`);
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("mctl-alice — Настройка Quasar");
+    expect(html).toContain("Quasar");
     expect(html).toContain("Session_id");
     expect(html).toContain("/assets/tokens.css");
     expect(html).toContain("/assets/components.css");
     expect(html).not.toContain('data-mx-theme');
-    expect(html).toContain('id="lang-switcher"');
+    expect(html).not.toMatch(/[А-Яа-яЁё]/);
     expect(html).toContain('data-i18n="cookie_title"');
     expect(html).toContain('class="qr-card"');
     expect(html).toContain('data-i18n="cookie_qr_title"');
@@ -381,11 +379,11 @@ describe("HTTP Server & ChatGPT REST API", () => {
     const res = await fetch(`${baseUrl}/auth/callback`);
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("mctl-alice — Авторизация");
+    expect(html).toContain("<title>");
     expect(html).toContain("/assets/tokens.css");
     expect(html).toContain("/assets/components.css");
     expect(html).not.toContain('data-mx-theme');
-    expect(html).toContain('id="lang-switcher"');
+    expect(html).not.toMatch(/[А-Яа-яЁё]/);
     expect(html).toContain('data-i18n="callback_success_title"');
   });
 
@@ -456,7 +454,7 @@ describe("HTTP Server & ChatGPT REST API", () => {
     );
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("Авторизация приложения");
+    expect(html).toContain("Authoriz");
     expect(html).toContain("test_client");
     expect(html).toContain('name="session_id"');
     expect(html).toContain('value="approve"');

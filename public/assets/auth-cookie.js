@@ -20,12 +20,8 @@
     el.classList.add("alert", "alert-" + kind);
   }
 
-  function lang() {
-    return document.documentElement.getAttribute("lang") || "ru";
-  }
-
   function getI18nMsg(key, fallback) {
-    var dict = window.mctlAliceTranslations && window.mctlAliceTranslations[lang()];
+    var dict = window.mctlAliceTranslations && window.mctlAliceTranslations.en;
     return (dict && dict[key]) || fallback;
   }
 
@@ -64,7 +60,7 @@
     qrStatus.hidden = false;
     showSpinner();
     setAlert(qrStatus, "info");
-    qrStatus.textContent = getI18nMsg("cookie_qr_waiting", "Ожидание сканирования QR-кода...");
+    qrStatus.textContent = getI18nMsg("cookie_qr_waiting", "Waiting for QR code scan...");
     qrMobileBtn.style.display = "none";
     qrRefreshBtn.style.display = "none";
     qrHomeBtn.style.display = "none";
@@ -83,13 +79,13 @@
       } else {
         showFailure();
         setAlert(qrStatus, "error");
-        qrStatus.textContent = data.message || "Ошибка загрузки QR-кода";
+        qrStatus.textContent = data.message || "Could not load the QR code";
         qrRefreshBtn.style.display = "inline-flex";
       }
     } catch (err) {
       showFailure();
       setAlert(qrStatus, "error");
-      qrStatus.textContent = "Ошибка сети: " + err.message;
+      qrStatus.textContent = "Network error: " + err.message;
       qrRefreshBtn.style.display = "inline-flex";
     }
   }
@@ -102,19 +98,19 @@
         if (data.status === "ok") {
           clearInterval(pollTimer);
           setAlert(qrStatus, "success");
-          qrStatus.textContent = getI18nMsg("cookie_qr_success", "Авторизация успешна! Quasar Cookie настроены автоматически.");
+          qrStatus.textContent = getI18nMsg("cookie_qr_success", "Authorization successful! Quasar Cookie configured automatically.");
           qrMobileBtn.style.display = "none";
           qrRefreshBtn.style.display = "none";
           qrHomeBtn.style.display = "inline-flex";
         } else if (data.status === "expired") {
           clearInterval(pollTimer);
           setAlert(qrStatus, "error");
-          qrStatus.textContent = getI18nMsg("cookie_qr_expired", "Срок действия QR-кода истёк. Нажмите «Обновить QR-код».");
+          qrStatus.textContent = getI18nMsg("cookie_qr_expired", "QR code expired. Click 'Refresh QR code'.");
           qrRefreshBtn.style.display = "inline-flex";
         } else if (data.status === "error") {
           clearInterval(pollTimer);
           setAlert(qrStatus, "error");
-          qrStatus.textContent = (data.message || "Ошибка авторизации");
+          qrStatus.textContent = (data.message || "Sign-in failed");
           qrRefreshBtn.style.display = "inline-flex";
         }
       } catch (e) {
@@ -141,7 +137,7 @@
     btn.disabled = true;
     statusEl.style.display = "block";
     setAlert(statusEl, "info");
-    statusEl.textContent = lang() === "en" ? "Verifying session with Yandex Quasar..." : "Проверка сессии в Yandex Quasar...";
+    statusEl.textContent = "Verifying session with Yandex Quasar...";
 
     try {
       var res = await fetch("/auth/save-cookie", {
@@ -154,15 +150,15 @@
         setAlert(statusEl, "success");
         statusEl.textContent = lang() === "en"
           ? "Cookie verified and saved successfully! Dynamic TTS and voice text commands are now available."
-          : "Куки успешно проверены и сохранены! Теперь доступны динамический TTS (произвольный текст) и текстовые голосовые команды.";
+          : "Cookie verified and saved. Arbitrary phrases and text commands now work.";
       } else {
         setAlert(statusEl, "error");
-        var errMsg = data.message || (lang() === "en" ? "failed to obtain CSRF token" : "не удалось получить CSRF токен");
-        statusEl.textContent = (lang() === "en" ? "Cookie verification error: " : "Ошибка проверки куки: ") + errMsg;
+        var errMsg = data.message || ("failed to obtain CSRF token");
+        statusEl.textContent = ("Cookie verification error: ") + errMsg;
       }
     } catch (err) {
       setAlert(statusEl, "error");
-      statusEl.textContent = (lang() === "en" ? "Network error: " : "Ошибка сети: ") + err.message;
+      statusEl.textContent = ("Network error: ") + err.message;
     } finally {
       btn.disabled = false;
     }

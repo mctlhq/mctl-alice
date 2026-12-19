@@ -2,35 +2,21 @@ import fs from "node:fs";
 import vm from "node:vm";
 
 /**
- * Server-side language variants of the public pages.
- *
- * The strings of both languages live once, in the `translations` table of
- * public/assets/site.js (the browser still uses it for the account and OAuth
- * pages, which have no per-language URL). This module reads that table and
- * renders the English variant of a Russian page by applying it to the
- * data-i18n markers, so /en/... is real HTML for crawlers and for visitors
- * without JavaScript. Russian stays the default at the unprefixed URLs.
+ * The site is English only. Page sources still carry the former Russian text
+ * between their data-i18n markers; this module replaces it, on the server, with
+ * the English strings of the `translations` table in public/assets/site.js, so
+ * crawlers and visitors without JavaScript get English too.
  */
 
-export type Lang = "ru" | "en";
-export type Translations = Record<Lang, Record<string, string>>;
+export type Translations = { en: Record<string, string> };
 
-/** Pages that exist in both languages: Russian at the path, English under /en. */
 export const LOCALIZED_PATHS = ["/", "/setup", "/about", "/privacy", "/terms", "/security"];
 
-export function enPath(pagePath: string): string {
-  return pagePath === "/" ? "/en/" : `/en${pagePath}`;
-}
-
-/** Maps a request path to its language and the Russian-variant path, or null. */
-export function matchLocalizedPath(pathname: string): { lang: Lang; path: string } | null {
-  if (LOCALIZED_PATHS.includes(pathname)) return { lang: "ru", path: pathname };
-  if (pathname === "/en/") return { lang: "en", path: "/" };
-  if (pathname.startsWith("/en/")) {
-    const rest = pathname.slice(3);
-    if (LOCALIZED_PATHS.includes(rest) && rest !== "/") return { lang: "en", path: rest };
-  }
-  return null;
+/** English used to live under /en. Returns the current path of such a URL, or null. */
+export function legacyEnPath(pathname: string): string | null {
+  if (pathname === "/en" || pathname === "/en/") return "/";
+  const rest = pathname.startsWith("/en/") ? pathname.slice(3) : "";
+  return rest !== "/" && LOCALIZED_PATHS.includes(rest) ? rest : null;
 }
 
 const MARKER = "var translations = ";
@@ -47,7 +33,7 @@ export function loadTranslations(siteJsPath: string, origin: string): Translatio
   if (start < 0 || end < 0) throw new Error("site.js: translations table not found");
   const literal = src.slice(start + MARKER.length, end + "\n  }".length);
   const table = vm.runInNewContext(`(${literal})`, { mcpUrl: `${origin}/mcp`, sseUrl: `${origin}/sse` }, { timeout: 1000 }) as Translations;
-  if (!table || typeof table.ru !== "object" || typeof table.en !== "object") throw new Error("site.js: translations table is malformed");
+  if (!table || typeof table.en !== "object") throw new Error("site.js: translations table is malformed");
   return table;
 }
 
@@ -156,75 +142,38 @@ function translateJsonLd(html: string, dict: Record<string, string>, titleKey: s
   });
 }
 
-const SWITCHER_RE = /<div class="lang-switcher"[\s\S]*?<\/div>/;
-
-function switcherHtml(lang: Lang, pagePath: string): string {
-  const link = (l: Lang, href: string, label: string, short: string): string =>
-    `<a class="lang-btn${l === lang ? " is-active" : ""}" lang="${l}" hreflang="${l}" href="${href}" aria-label="${label}"${l === lang ? ' aria-current="page"' : ""}>${short}</a>`;
-  return `<nav class="lang-switcher" id="lang-switcher" aria-label="Language / Язык">
-        ${link("en", enPath(pagePath), "English", "EN")}
-        ${link("ru", pagePath, "Русский", "RU")}
-      </nav>`;
-}
-
 /**
- * Turns the Russian rendering of a public page into the requested variant:
- * <html lang>, real-link language switcher, reciprocal hreflang (with
- * x-default) and, for English, translated text and /en-prefixed internal links.
- *
- * `base` is the absolute origin used in <head> (self-hosted without a public
- * origin passes ""; absolute alternates are then omitted, as the canonical is).
- * The static landing passes the "__BASE_URL__" placeholder, which the static
- * file server fills in or strips together with the canonical.
+ * Puts the English text into a page. Running it twice changes nothing.
  */
 export function localizePage(
   html: string,
-  { lang, path: pagePath, base, dict }: { lang: Lang; path: string; base: string; dict: Record<string, string> }
+  { path: pagePath, dict }: { path: string; dict: Record<string, string> }
 ): string {
-  let out = html.replace(/<html lang="[a-z]+"/, `<html lang="${lang}" data-lang-static`);
-
-  if (lang === "en") {
-    const titleKey = /<html[^>]*\sdata-page-title-key="([^"]+)"/.exec(out)?.[1] ?? "meta_title";
-    const descKey = /<html[^>]*\sdata-page-description-key="([^"]+)"/.exec(out)?.[1] ?? "meta_desc";
-    out = translateMarkers(out, dict);
-    out = translateJsonLd(out, dict, titleKey);
-    const title = dict[titleKey] ?? dict.meta_title;
-    if (title) {
-      out = out.replace(/<title>[\s\S]*?<\/title>/, () => `<title>${esc(title)}</title>`);
-      out = out.replace(/(<meta property="og:title" content=")[^"]*(")/, (_m, a, b) => a + esc(title) + b);
-    }
-    const desc = dict[descKey] ?? dict.meta_desc;
-    if (desc && /<meta name="description"/.test(out)) {
-      for (const sel of ['name="description"', 'property="og:description"', 'name="twitter:description"']) {
-        out = out.replace(new RegExp(`(<meta ${sel} content=")[^"]*(")`), (_m, a, b) => a + esc(desc) + b);
-      }
-    }
-    if (dict.meta_og_image_alt) {
-      out = out.replace(/(<meta property="og:image:alt" content=")[^"]*(")/, (_m, a, b) => a + esc(dict.meta_og_image_alt) + b);
-    }
-    if (/\sid="copy-url"/.test(out) && dict.hero_copy_idle) {
-      out = out.replace(/<button[^>]*\sid="copy-url"[^>]*>[\s\S]*?<\/button>/, (btn) => {
-        let tag = /^<button[^>]*>/.exec(btn)![0];
-        tag = setAttr(setAttr(tag, "data-idle", dict.hero_copy_idle), "data-done", dict.hero_copy_done);
-        return tag + esc(dict.hero_copy_idle) + "</button>";
-      });
-    }
-    // Internal links to pages that have an English variant stay in English.
-    out = out.replace(/href="(\/(?:setup|about|privacy|terms|security)?)([#?][^"]*)?"/g, (_m, p: string, rest = "") => `href="${enPath(p)}${rest}"`);
-    if (base) {
-      const url = base + enPath(pagePath);
-      out = out.replace(/(<link rel="canonical" href=")[^"]*(")/, (_m, a, b) => a + esc(url) + b);
-      out = out.replace(/(<meta property="og:url" content=")[^"]*(")/, (_m, a, b) => a + esc(url) + b);
+  let out = html.replace(/<html lang="[a-z]+"(?: data-lang-static)?/, '<html lang="en" data-lang-static');
+  const titleKey = /<html[^>]*\sdata-page-title-key="([^"]+)"/.exec(out)?.[1] ?? (pagePath === "/" ? "meta_title" : "");
+  const descKey = /<html[^>]*\sdata-page-description-key="([^"]+)"/.exec(out)?.[1] ?? (pagePath === "/" ? "meta_desc" : "");
+  out = translateMarkers(out, dict);
+  out = translateJsonLd(out, dict, titleKey);
+  const title = dict[titleKey];
+  if (title) {
+    out = out.replace(/<title>[\s\S]*?<\/title>/, () => `<title>${esc(title)}</title>`);
+    out = out.replace(/(<meta property="og:title" content=")[^"]*(")/, (_m, a, b) => a + esc(title) + b);
+  }
+  const desc = dict[descKey];
+  if (desc) {
+    for (const sel of ['name="description"', 'property="og:description"', 'name="twitter:description"']) {
+      out = out.replace(new RegExp(`(<meta ${sel} content=")[^"]*(")`), (_m, a, b) => a + esc(desc) + b);
     }
   }
-
-  // After the link rewrite above: the switcher's own hrefs are fixed paths.
-  out = out.replace(SWITCHER_RE, () => switcherHtml(lang, pagePath));
-
-  if (base) {
-    const alt = (hreflang: string, href: string): string => `<link rel="alternate" hreflang="${hreflang}" href="${esc(href)}">`;
-    const block = [alt("ru", base + pagePath), alt("en", base + enPath(pagePath)), alt("x-default", base + pagePath)].join("\n");
-    out = out.replace("</head>", () => `${block}\n</head>`);
+  if (dict.meta_og_image_alt) {
+    out = out.replace(/(<meta property="og:image:alt" content=")[^"]*(")/, (_m, a, b) => a + esc(dict.meta_og_image_alt) + b);
+  }
+  if (/\sid="copy-url"/.test(out) && dict.hero_copy_idle) {
+    out = out.replace(/<button[^>]*\sid="copy-url"[^>]*>[\s\S]*?<\/button>/, (btn) => {
+      let tag = /^<button[^>]*>/.exec(btn)![0];
+      tag = setAttr(setAttr(tag, "data-idle", dict.hero_copy_idle), "data-done", dict.hero_copy_done);
+      return tag + esc(dict.hero_copy_idle) + "</button>";
+    });
   }
   return out;
 }

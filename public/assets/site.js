@@ -59,9 +59,9 @@
     copy.addEventListener("click", function () {
       navigator.clipboard.writeText(mcpUrl).then(function () {
         if (copyTimer) clearTimeout(copyTimer);
-        copy.textContent = copy.dataset.done || "Скопировано!";
+        copy.textContent = copy.dataset.done || "Copied!";
         copyTimer = setTimeout(function () {
-          copy.textContent = copy.dataset.idle || "Скопировать MCP URL";
+          copy.textContent = copy.dataset.idle || "Copy MCP URL";
           copyTimer = null;
         }, 1600);
       });
@@ -72,276 +72,6 @@
 
   // ── Multi-language (i18n) ────────────────────────────────────────────────
   var translations = {
-    ru: {
-      meta_title: "Алиса MCP — Управление Яндекс Станцией и умным домом | mctl-alice",
-      meta_desc: "Готовый MCP-сервер для колонок Яндекс Станция с Алисой. Голосовые команды текстом, музыка, сценарии умного дома, громкость и TTS через Claude и Cursor.",
-      nav_login: "Войти через Яндекс",
-      nav_login_short: "Войти",
-      nav_cookie: "Quasar Cookie",
-      nav_github: "GitHub",
-      hero_eyebrow: "Model Context Protocol",
-      hero_title: "Управляйте Яндекс Станцией",
-      hero_lead: "Попросите Claude или ChatGPT изменить громкость, поставить музыку на паузу или запустить сценарий умного дома.",
-      meta_og_image_alt: "mctl-alice: AI-ассистенты для колонок Алиса и Умного дома Яндекса",
-      jsonld_description: "Алиса MCP: Model Context Protocol сервер для колонок Яндекс Станция и умного дома",
-      hero_copy_idle: "Скопировать MCP URL",
-      hero_copy_done: "Скопировано!",
-      hero_login_btn: "Войти через Яндекс",
-      stats_calls: "Вызовов инструментов",
-      stats_accounts: "Подключили ассистента",
-      stats_by: "Кто подключил",
-      stats_other: "Другие",
-      stats_active: "Активны за 30 дней",
-      stats_online: "Сессий онлайн сейчас",
-      features_title: "Возможности",
-      features_subtitle: "Все ключевые сценарии взаимодействия с голосовым помощником Алиса в виде стандартных инструментов MCP.",
-      card_cmd_title: "Симуляция голосовых команд",
-      card_cmd_desc: "Выполнение любых команд текстом ровно так, как если бы вы произнесли их вслух в микрофон колонки: «Включи джаз», «Какая погода завтра», «Выключи свет везде».",
-      card_tts_title: "Произвольная речь (TTS)",
-      card_tts_desc: "Озвучивание любого произвольного текста через выбранную колонку. Идеально для голосовых уведомлений, напоминаний, утренних сводок и ответов ассистента.",
-      card_vol_title: "Управление громкостью",
-      card_vol_desc: "Точная регулировка громкости от 1 до 10 для конкретной колонки, комнаты или устройства по умолчанию.",
-      card_media_title: "Управление медиа-плеером",
-      card_media_desc: "Пауза, возобновление проигрывания, остановка трека, переключение на следующий или предыдущий трек в Яндекс Музыке.",
-      card_discovery_title: "Обнаружение умного дома",
-      card_discovery_desc: "Автоматическое получение списка всех колонок, комнат, групп и умных устройств пользователя с информацией об их возможностях.",
-      card_scenarios_title: "Сценарии автоматизации",
-      card_scenarios_desc: "Мгновенный триггер настроенных сценариев умного дома Яндекса по их названию или идентификатору («Доброе утро», «Ушел из дома», «Кино»).",
-      tools_title: "Инструменты MCP",
-      tools_subtitle: "Набор инструментов, регистрируемых сервером mctl-alice. AI-ассистент вызывает их автоматически в диалоге.",
-      th_tool: "Инструмент",
-      th_desc: "Назначение",
-      th_params: "Параметры",
-      th_action: "Действие",
-      badge_read: "чтение",
-      badge_control: "управление",
-      badge_scenario: "сценарий",
-      desc_devices: "Список всех колонок, комнат и умных устройств.",
-      desc_cmd: "Выполнение голосовой команды текстом (прямая симуляция речи).",
-      desc_say: "Синтез произвольной речи через колонку (TTS-сообщения).",
-      desc_vol: "Установка громкости от 1 до 10.",
-      desc_media: "Управление плеером: play, pause, stop, next, prev.",
-      desc_scenario: "Запуск сценария умного дома по названию или ID.",
-      prompts_title: "Примеры запросов к ассистенту",
-      prompts_subtitle: "После подключения просто общайтесь с вашим AI-ассистентом на естественном языке.",
-      prompt_1: "<strong>«Какие колонки Алиса у меня есть и в каких комнатах?»</strong> — ассистент вызывает <code>alice_list_devices</code> и показывает список с именами и расположением.",
-      prompt_2: "<strong>«Включи джаз на колонке в гостиной»</strong> — ассистент симулирует голосовую команду для станции в гостиной через <code>alice_send_command</code>.",
-      prompt_3: "<strong>«Сделай громкость 4 на кухне»</strong> — <code>alice_set_volume</code> меняет громкость целевого устройства.",
-      prompt_4: "<strong>«Скажи через колонку в детской, что пора обедать»</strong> — <code>alice_say_phrase</code> синтезирует речь через нужную станцию.",
-      prompt_5: "<strong>«Поставь музыку на паузу»</strong> — <code>alice_media_control</code> приостанавливает текущее воспроизведение.",
-      prompt_6: "<strong>«Запусти сценарий Спокойной ночи»</strong> — <code>alice_trigger_scenario</code> активирует вечернюю автоматизацию.",
-      ecosystem_title: "Больше возможностей с MCTL",
-      ecosystem_subtitle: "Подключите другие инструменты к AI-ассистенту.",
-      ecosystem_telegram_title: "Telegram для AI-ассистентов",
-      ecosystem_telegram_desc: "Подключите Telegram к Claude и ChatGPT через MCP, чтобы работать с чатами и сообщениями.",
-      setup_title: "Как подключить",
-      setup_subtitle: "Три простых шага для подключения к вашим любимым AI-клиентам.",
-      setup_step1_title: "Шаг 1. Добавьте коннектор в вашего AI-ассистента:",
-      setup_step1_endpoint_label: "Используйте публичный эндпоинт:",
-      setup_step1_claude: "• <strong>Claude.ai</strong>: перейдите в <em>Customize → Connectors → “+” → Add custom connector</em>, вставьте URL <code class=\"mcp-url-slot\">" + mcpUrl + "</code> (или SSE: <code class=\"sse-url-slot\">" + sseUrl + "</code>) и нажмите <em>Add</em>.",
-      setup_step1_chatgpt: "• <strong>ChatGPT</strong>: откройте <em>Plugins</em> (chatgpt.com/plugins), нажмите <em>«+»</em> и выберите добавление custom MCP-сервера, укажите URL <code class=\"mcp-url-slot\">" + mcpUrl + "</code>. Сервер поддерживает RFC 8414 &amp; OAuth 2.1 — ChatGPT автоматически проведет вас через авторизацию в Яндексе.",
-      setup_step2_title: "Шаг 2. Авторизуйтесь в Яндексе (OAuth):",
-      setup_step2_desc: "При подключении через ChatGPT или Claude.ai окно авторизации Яндекса откроется автоматически. Вы также можете выполнить вход заранее на странице <a href=\"/auth/login\">/auth/login</a>. Это свяжет ваш токен управления умным домом с сессией MCP.",
-      setup_step3_title: "Шаг 3 (Опционально). Настройте Quasar Cookie для динамического TTS:",
-      setup_step3_desc: "Официальный API Умного дома Яндекса управляет устройствами и запускает сценарии. Для синтеза речи (TTS) и произвольных текстовых команд подключите неофициальный Quasar API на странице <a href=\"/auth/cookie\">/auth/cookie</a>: он использует вашу веб-сессию Яндекса.",
-      faq_title: "Частые вопросы",
-      faq_q1: "Безопасно ли подключать умный дом через mctl-alice?",
-      faq_a1: "Вход идёт через OAuth 2.1 с PKCE. Токены Яндекса хранятся зашифрованными (AES-256-GCM), а токены ИИ-клиентов — только в виде хешей. Устройствами умного дома сервис управляет через официальный API Умного дома Яндекса. Синтез речи и текстовые команды на колонках работают через Quasar — неофициальный API веб-интерфейса Яндекса. Он подключается только по вашему желанию и может перестать работать без предупреждения.",
-      faq_q2: "Какие модели колонок Яндекс Станция поддерживаются?",
-      faq_a2: "Поддерживаются все актуальные модели: Яндекс Станция Макс, Станция Миди, Станция 2, Станция Лайт, Станция Мини, Станция Дуо Макс, а также сторонние устройства с поддержкой голосового помощника Алиса.",
-      faq_q3: "В чем разница между IoT API и Quasar API?",
-      faq_a3: "API Умного дома Яндекса — официальный и документированный: он показывает устройства, их состояние и сценарии и управляет ими. Quasar — неофициальный внутренний API, которым пользуется веб-интерфейс Яндекса. Для него нужна ваша веб-сессия Яндекса, и через него работают синтез речи (TTS) и текстовые команды. Яндекс не поддерживает Quasar для сторонних сервисов, а сессия даёт доступ шире, чем OAuth, поэтому подключайте его только если вам нужны эти функции.",
-      faq_q4: "Можно ли управлять устройствами умного дома других брендов?",
-      faq_a4: "Да! Любое устройство (лампочки, розетки, реле, роботы-пылесосы, кондиционеры), привязанное к вашему умному дому в приложении «Дом с Алисой», доступно для симуляции команд и запуска через сценарии.",
-      faq_q5: "Как подключить Алису к ChatGPT?",
-      faq_a5: "В ChatGPT откройте пользовательские подключения (Plugins / Custom MCP) и укажите адрес сервера: <code>https://alice.mctl.ai/mcp</code>. Авторизуйтесь через Яндекс ID и подтвердите доступ к устройствам. После этого ChatGPT сможет отвечать на вопросы о состоянии умного дома и управлять им. Пошаговые действия описаны в <a href=\"/setup\">инструкции по подключению</a>.",
-      faq_q6: "Как подключить Яндекс Станцию к ChatGPT и воспроизводить речь?",
-      faq_a6: "Для управления колонками и синтеза речи подключите режим Quasar в <a href=\"/account\">личном кабинете</a>. Это позволит ChatGPT передавать фразы для озвучивания на колонку через инструмент <code>alice_say_phrase</code> (TTS) или запускать команды через <code>alice_send_command</code>.",
-      footer_part: "Независимый проект MCTL, не связанный с Яндексом. «Яндекс», «Алиса» и «Яндекс Станция» — товарные знаки их владельцев.",
-      nav_home: "Главная",
-      cookie_page_title: "mctl-alice — Настройка Quasar Cookie",
-      cookie_title: "mctl-alice — Настройка Quasar (Динамический голос и команды)",
-      cookie_lead: "Официальный API Умного дома Яндекса не умеет произносить произвольный текст (TTS) и выполнять текстовые команды на колонках Алиса без заранее созданных сценариев.<br>Quasar — неофициальный API веб-интерфейса Яндекса. Он подключается через вашу веб-сессию Яндекса и открывает синтез речи и произвольные команды на всех ваших колонках. Сессия даёт доступ шире, чем OAuth, и Яндекс может изменить этот API без предупреждения.",
-      cookie_instructions_title: "Инструкция по настройке:",
-      cookie_step1: "Откройте <a href=\"https://yandex.ru/iot\" target=\"_blank\" rel=\"noopener\">yandex.ru/iot</a> или <a href=\"https://yandex.ru\" target=\"_blank\" rel=\"noopener\">yandex.ru</a> в браузере под вашим аккаунтом Яндекса.",
-      cookie_step2: "Откройте консоль разработчика DevTools (нажмите <code>F12</code> или <code>Cmd + Option + I</code> на Mac).",
-      cookie_step3: "Перейдите на вкладку <strong>Application</strong> (или <strong>Storage</strong>) → <strong>Cookies</strong> → <code>https://yandex.ru</code>.",
-      cookie_step4: "Найдите строку с куки <code>Session_id</code> и скопируйте её значение (или скопируйте всю строку заголовка Cookie).",
-      cookie_step5: "Вставьте в поле ввода ниже и нажмите <strong>Сохранить и проверить</strong>.",
-      cookie_label: "Значение Cookie (Session_id):",
-      cookie_placeholder: "Session_id=3:17... или значение Session_id",
-      cookie_btn_save: "Сохранить и проверить",
-      cookie_btn_home: "Вернуться на главную",
-      cookie_qr_title: "Быстрая настройка через QR-код (Рекомендуется)",
-      cookie_qr_desc: "Отсканируйте QR-код камерой телефона или приложением Яндекс. Сессия будет настроена автоматически без ручного поиска кук.",
-      cookie_qr_waiting: "Ожидание сканирования QR-кода...",
-      cookie_qr_mobile_btn: "Открыть в приложении Яндекс",
-      cookie_qr_refresh: "Обновить QR-код",
-      cookie_qr_success: "Авторизация успешна! Quasar Cookie настроены автоматически.",
-      cookie_qr_expired: "Срок действия QR-кода истёк. Нажмите «Обновить QR-код».",
-      cookie_qr_start: "Показать QR-код для входа",
-      cookie_qr_scope_title: "Вход по QR даёт больше прав, чем вход через OAuth",
-      cookie_qr_scope_desc: "OAuth даёт сервису доступ только к API умного дома. При входе по QR сервис получает cookie веб-сессии вашего аккаунта Яндекса (Session_id) и использует её для неофициального Quasar API: синтез речи и команды на колонках. Cookie хранится зашифрованной, пока вы не отключите Quasar или не удалите аккаунт.",
-      cookie_manual_toggle: "Или настроить вручную через DevTools...",
-      callback_success_page_title: "mctl-alice — Авторизация успешна",
-      callback_success_title: "mctl-alice — Успешный вход",
-      callback_success_msg: "Аккаунт Яндекса подключён: mctl-alice получил доступ к вашему Умному дому. Вернитесь в AI-ассистента и попросите, например, показать список устройств.",
-      callback_speakers_found: "Найденные колонки:",
-      callback_no_speakers: "Колонки не найдены в умном доме, но токен успешно получен и сохранен.",
-      callback_btn_home: "На главную",
-      callback_btn_cookie: "Настроить Quasar Cookie",
-      callback_btn_retry: "Попробовать снова",
-      callback_error_page_title: "mctl-alice — Ошибка авторизации",
-      callback_error_title: "mctl-alice — Ошибка авторизации",
-      callback_status_obtaining: "Получение токена...",
-      callback_status_connecting: "Токен получен. Подключение к колонкам...",
-      callback_status_connected: "Успешно! Умный дом подключен к mctl-alice.",
-      callback_status_token_missing: "Токен не обнаружен в URL перенаправления.",
-      oauth_consent_title: "Авторизация приложения",
-      oauth_consent_lead: "Приложение запрашивает доступ к вашему серверу Alice MCP",
-      oauth_app_name: "Приложение:",
-      oauth_redirect_uri: "Redirect URI:",
-      oauth_scopes_title: "Запрашиваемые права доступа:",
-      oauth_scope_view: "Просмотр списка комнат, устройств, датчиков и их состояния",
-      oauth_scope_control: "Управление устройствами: включение и выключение, свет, громкость, медиа, запуск сценариев",
-      oauth_scope_quasar: "Колонки: произнести фразу или выполнить голосовую команду (нужна подключённая cookie Quasar)",
-      oauth_account_label: "Аккаунт Яндекса (умный дом, к которому выдаётся доступ):",
-      oauth_account_switch: "Не тот аккаунт? Выйдите в <a href=\"/account\" target=\"_blank\" rel=\"noopener\">личном кабинете</a> и начните подключение в ИИ-клиенте заново.",
-      oauth_whole_home: "Доступ выдаётся ко всему дому: ко всем устройствам, комнатам, сценариям и колонкам этого аккаунта Яндекса, включая добавленные позже. Выбрать отдельные устройства нельзя.",
-      oauth_retention_title: "Что сохраняется",
-      oauth_retention_tokens: "Приложение получит токен MCP на 30 дней; мы храним только его SHA-256 хеш.",
-      oauth_retention_yandex: "Ваши токены Яндекса (и cookie Quasar, если вы её подключили) хранятся зашифрованными AES-256-GCM, пока вы не удалите аккаунт.",
-      oauth_retention_revoke: "Отозвать доступ приложения или удалить аккаунт можно в любой момент в личном кабинете; резервные копии хранятся около 14 дней.",
-      oauth_btn_approve: "Разрешить доступ",
-      oauth_btn_deny: "Отклонить",
-      oauth_continue_title: "Возврат в приложение",
-      oauth_continue_lead: "Сейчас вы вернётесь в приложение. Если этого не произошло, нажмите кнопку.",
-      oauth_continue_link: "Продолжить",
-
-      // Navigation & Footer
-      nav_account: "Доступ",
-      footer_account: "Личный кабинет",
-      footer_about: "О сервисе",
-      footer_privacy: "Конфиденциальность",
-      footer_terms: "Условия",
-      footer_security: "Безопасность",
-      nav_privacy: "Конфиденциальность",
-      nav_terms: "Условия использования",
-      nav_security: "Безопасность",
-      nav_about: "О сервисе",
-
-      // Account Dashboard
-      account_title: "Личный кабинет",
-      account_user_label: "Пользователь",
-      account_logout_btn: "Выйти",
-      account_login_title: "Личный кабинет mctl-alice",
-      account_login_desc: "Войдите через Яндекс ID, чтобы управлять подключениями AI-ассистентов, интеграцией с колонками и сохранёнными данными.",
-      btn_login_yandex: "Войти через Яндекс ID",
-      account_status_label: "Статус",
-      account_quasar_title: "Голосовое управление колонками (Quasar)",
-      account_quasar_status_connected: "Подключено (доступны произвольные фразы и команды)",
-      account_quasar_status_not_configured: "Не настроено",
-      account_quasar_disconnect_btn: "Отключить Quasar",
-      account_quasar_setup_btn: "Настроить Quasar Cookie (QR)",
-      account_mcp_title: "Подключённые AI-клиенты (MCP)",
-      account_mcp_no_clients: "Нет активных подключений ассистентов (Claude, ChatGPT, Codex).",
-      account_th_client: "Клиент",
-      account_th_scope: "Разрешения",
-      account_th_connected: "Подключен",
-      account_th_action: "Действие",
-      account_btn_revoke: "Отозвать",
-      account_danger_title: "Опасная зона: удаление аккаунта",
-      account_danger_desc: "Вы можете полностью удалить все данные своей учётной записи из mctl-alice. Будут немедленно отозваны все MCP-токены, удалены сохранённые зашифрованные токены Яндекса, сессии и прокси-сценарии.",
-      account_delete_all_btn: "Удалить все мои данные",
-      account_btn_home: "← На главную",
-
-      // About Page
-      about_title: "О сервисе mctl-alice",
-      about_subtitle: "MCP-сервер и мост для подключения ИИ-ассистентов к Умному дому и колонкам Яндекса.",
-      about_arch_title: "Архитектура и изоляция",
-      about_arch_desc: "Сервис работает в многопользовательском (multi-tenant) режиме. Учетные данные и токены пользователей хранятся в зашифрованном виде (AES-256-GCM) с привязкой к идентификатору пользователя в качестве AAD (Additional Authenticated Data). Эта привязка не даёт использовать зашифрованное значение одного аккаунта в другом. Ключ шифрования у всех аккаунтов общий, поэтому доступ между ними разграничивает код сервиса.",
-      about_operator_title: "Контакты",
-      about_operator_desc: "<strong>Поддержка:</strong> <a href=\"mailto:support@mctl.ai\">support@mctl.ai</a><br><strong>Безопасность:</strong> <a href=\"mailto:security@mctl.ai\">security@mctl.ai</a>",
-      about_license_title: "Открытый исходный код",
-      about_license_desc: "mctl-alice разрабатывается как открытое ПО под лицензией Apache 2.0. Вы можете развернуть собственный экземпляр сервиса на своем сервере или в локальной сети. Исходный код доступен в <a href=\"https://github.com/mctlhq/mctl-alice\" target=\"_blank\" rel=\"noopener\">репозитории GitHub</a>.",
-
-      // Privacy Policy Page
-      privacy_title: "Политика конфиденциальности",
-      privacy_version: "Обновлено 6 ноября 2026",
-      privacy_sec1_title: "1. Собираемые данные",
-      privacy_sec1_desc: "<p class=\"s-2a0ca8\">Что мы храним, зачем и как долго:</p><ul class=\"s-a0190f\"><li><strong>Аккаунт:</strong> Яндекс UID, логин и отображаемое имя. Хранятся, пока вы не удалите аккаунт.</li><li><strong>Доступ к Яндексу:</strong> OAuth access и refresh токены Яндекса и, если вы подключили Quasar, cookie веб-сессии Яндекса. Зашифрованы AES-256-GCM, хранятся до удаления аккаунта (cookie — до отключения Quasar).</li><li><strong>Доступ ИИ-клиентов:</strong> регистрации клиентов (название и адреса возврата), коды авторизации (действуют 5 минут) и токены MCP (действуют 30 дней). Коды и токены хранятся только в виде SHA-256 хешей.</li><li><strong>Вход и сессии:</strong> сессия личного кабинета (действует 30 дней, хранится как хеш) и временные записи входа, согласия и QR (действуют 5–10 минут). Истёкшие коды, токены, сессии и временные записи удаляются в течение 6 часов.</li><li><strong>Счётчик вызовов:</strong> число вызовов инструментов за день по каждому аккаунту, для статистики сервиса. Удаляется вместе с аккаунтом.</li><li><strong>Сценарии колонок:</strong> идентификаторы сценариев <code>mctl-*</code>, которые сервис создал в вашем Умном доме, чтобы удалить их при отключении.</li><li><strong>Телеметрия устройств:</strong> в облачном режиме не собирается. Показания, записанные до 21 октября 2026 года, удаляются автоматически через 30 дней после записи.</li><li><strong>Аналитика посещаемости:</strong> для подсчёта просмотров страниц сервис использует собственную инсталляцию Umami на <code>stats.mctl.ai</code>. Umami не использует cookie и не хранит IP-адрес в открытом виде: идентификатор сессии вычисляется из IP-адреса и данных браузера с солью, которая меняется раз в месяц. Сохраняются адрес страницы, источник перехода, браузер, ОС, устройство, размер экрана, язык, а также страна, регион и город, определённые по IP-адресу. Записи удаляются через 2 года. Третьим лицам эти данные не передаются.</li></ul><p class=\"s-2a0ca8\">Данные хранятся в PostgreSQL на серверах Hetzner в Германии. Ежедневные резервные копии хранятся 14 дней в Cloudflare R2. Трафик к сайту проходит через Cloudflare. Мы не продаём данные и не передаём их никому, кроме этих провайдеров инфраструктуры и самого Яндекса, к API которого идут ваши запросы.</p>",
-      privacy_sec2_title: "2. Модель угроз и защита данных (Threat Model)",
-      privacy_sec2_desc: "<strong>Шифрование at-rest:</strong> Все upstream токены и cookies хранятся в зашифрованном виде с алгоритмом AES-256-GCM. В качестве дополнительных аутентифицированных данных (AAD) используется User ID, что исключает перекрестную подмену токенов между аккаунтами.<br><br><strong>Честное раскрытие архитектурных границ:</strong> В силу архитектуры протокола MCP наш сервер выступает доверенным прокси-исполнителем между ИИ-клиентом и API Яндекса. В момент вызова инструмента токен расшифровывается в оперативной памяти процесса для выполнения запроса к Yandex API. Мы не заявляем о так называемом «Zero-Knowledge», так как любой серверный прокси неизбежно обрабатывает запрос в памяти.",
-      privacy_sec3_title: "3. Особенности работы с колонками (Yandex Quasar)",
-      privacy_sec3_desc: "Чтобы колонка произнесла фразу или выполнила команду, сервис создаёт в вашем Умном доме сценарий <code>mctl-*</code> для этой колонки и переиспользует его. Сервис удаляет сценарии, когда вы отключаете Quasar или удаляете аккаунт. Если Яндекс не выполнит удаление, сценарий останется в вашем Умном доме, и его можно удалить там вручную. Текст фраз и команд передаётся Яндексу и обрабатывается по политике конфиденциальности ООО «Яндекс».",
-      privacy_sec4_title: "4. Полное удаление данных (Right to Erasure)",
-      privacy_sec4_desc: "Вы можете в любой момент отозвать доступ ИИ-клиентов и удалить аккаунт в <a href=\"/account\">Личном кабинете</a>. При удалении мы сразу стираем из рабочей базы аккаунт, токены, сессии и cookie и удаляем созданные сервисом сценарии в вашем Умном доме. В резервных копиях данные остаются до истечения срока их хранения, около 14 дней. Отозвать доступ сервиса со стороны Яндекса можно в настройках Яндекс ID, в разделе доступов приложений.",
-      privacy_sec5_title: "5. Кто управляет сервисом",
-      privacy_sec5_desc: "Сервисом управляет Dmitrii Mashkov. Вопросы о ваших данных и запросы на их удаление или копию присылайте на <a href=\"mailto:support@mctl.ai\">support@mctl.ai</a>.",
-
-      // Terms of Service Page
-      terms_title: "Условия использования",
-      terms_version: "Обновлено 6 ноября 2026",
-      terms_sec1_title: "1. Статус сервиса (Бета)",
-      terms_sec1_desc: "Сервис mctl-alice предоставляется на условиях «как есть» (as is). Мы прилагаем все усилия для обеспечения высокой доступности и стабильности, однако не гарантируем бесперебойную работу сторонних API Яндекса или AI-провайдеров.",
-      terms_sec2_title: "2. Ответственность за физические устройства",
-      terms_sec2_desc: "Вы несете полную ответственность за любые действия, которые ИИ-ассистент производит в вашем умном доме (включение/выключение обогревателей, электроприборов, розеток, замков). Мы категорически не рекомендуем подключать к управлению ИИ критически опасные приборы без физических термопредохранителей и автоматических выключателей.",
-      terms_sec3_title: "3. Ограничения и лимиты (Fair Use)",
-      terms_sec3_desc: "Запрещается использование сервиса для спама, DDoS-атак, сканирования уязвимостей или попыток несанкционированного доступа к чужим тенантам. Исключение: исследования безопасности по правилам нашей Политики безопасности. Действуют автоматические ограничения по количеству запросов в минуту (rate limiting).",
-
-      // Security Page
-      security_title: "Политика безопасности и раскрытия уязвимостей",
-      security_lead: "Vulnerability Disclosure Policy & Safe Harbor",
-      security_sec1_title: "Safe Harbor для исследователей",
-      security_sec1_desc: "Мы приветствуем добросовестные исследования безопасности mctl-alice и не будем предпринимать юридических действий против исследователей, которые соблюдают эти правила. Тестируйте только на собственных аккаунтах и устройствах. Не получайте доступ к чужим данным и не изменяйте их; если такие данные оказались у вас случайно, прекратите просмотр, сообщите нам и удалите их. Не проводите DoS-атаки, рассылку спама и социальную инженерию. Сообщите об уязвимости нам и дайте разумное время на исправление до публичного раскрытия. Это обещание касается только нашего сервиса: на системы Яндекса, Cloudflare и других компаний оно не распространяется, и разрешить их тестирование мы не можем.",
-      security_sec2_title: "Канал связи",
-      security_sec2_desc: "Для сообщений об уязвимостях используйте выделенный адрес: <a href=\"mailto:security@mctl.ai\"><strong>security@mctl.ai</strong></a>.<br>Мы стараемся отвечать на первичные обращения в течение 24 часов.",
-      security_sec3_title: "Применяемые меры защиты",
-      security_sec3_desc: "<li>Строгое шифрование токенов (AES-256-GCM) с аутентификацией каждого шифротекста.</li><li>Защита от SSRF при загрузке метаданных OAuth-клиента: внутренние и служебные адреса не запрашиваются.</li><li>Заголовки безопасности: Content-Security-Policy, X-Frame-Options: DENY, HSTS.</li><li>Регулярное автоматизированное сканирование зависимостей и тесты изоляции тенантов.</li>",
-
-      // Quasar Cookie Page Additions
-      cookie_scenario_heading: "Важно о приватности и хранении команд:",
-      cookie_scenario_disclosure: "Воспроизведение произвольного текста (TTS) и выполнение голосовых команд через Quasar происходит путём создания сценариев в вашем умном доме Яндекс. Текст и параметры команды передаются на серверы Яндекса и сохраняются в истории сценариев вашего аккаунта. mctl-alice создаёт по одному сценарию mctl-* на колонку и переиспользует его. Сервис удаляет сценарии, когда вы отключаете Quasar или удаляете аккаунт. Если Яндекс не выполнит удаление, сценарий останется в вашем Умном доме, и его можно удалить там вручную.",
-      cookie_scenario_ack: "Я понимаю, что команды Quasar сохраняются в истории сценариев Яндекс",
-      // Site navigation, setup guide and 404
-      skip_link: "Перейти к содержимому",
-      nav_main_label: "Основное меню",
-      nav_menu_label: "Меню",
-      nav_close_menu: "Закрыть меню",
-      nav_mctl_menu: "Меню MCTL",
-      nav_apps: "Apps — приложения",
-      nav_mctl_home: "Главная MCTL",
-      nav_setup: "Настройка",
-      footer_setup: "Подключение",
-      hero_connect_btn: "Подключить ассистента",
-      setup_more_link: "Как подключить Алису к ChatGPT или Claude: пошаговая инструкция →",
-      setup_page_title: "Как подключить Алису к ChatGPT и Claude через MCP | mctl-alice",
-      setup_page_description: "Пошагово: добавьте MCP-адрес в ChatGPT или Claude, войдите через Яндекс ID, выберите разрешения и проверьте список устройств «Дома с Алисой».",
-      about_page_description: "О сервисе mctl-alice: независимый открытый MCP-сервер для интеграции голосового ассистента Алиса и умного дома Яндекса с искусственным интеллектом.",
-      security_page_description: "Политика безопасности и архитектура авторизации mctl-alice: OAuth 2.1, PKCE, шифрование токенов в покое и модель изолированных разрешений.",
-      setup_page_h1: "Как подключить Алису и Яндекс Станцию к ChatGPT или Claude",
-      setup_page_lead: "mctl-alice — независимый MCP-сервер: он подключает Яндекс Станцию и устройства из «Дома с Алисой» к ChatGPT или Claude. Добавьте адрес сервера, войдите через Яндекс ID и выберите разрешения. После подключения ассистент сможет показывать устройства и выполнять разрешённые действия.",
-      setup_prerequisites_title: "Что понадобится",
-      setup_prerequisites_desc: "Нужны Яндекс Станция или устройства, уже добавленные в «Дом с Алисой», и доступ к тому же аккаунту Яндекса. Используйте ChatGPT, Claude или Codex с возможностью добавления удалённого MCP-сервера. Для просмотра устройств достаточно разрешения iot:view. Quasar не нужен для этой первой проверки.",
-      setup_check_title: "Первая проверка без управления устройствами",
-      setup_check_desc: "После авторизации попросите ассистента: «Покажи мои устройства умного дома». Он должен вызвать alice_list_devices и показать устройства из вашего аккаунта Яндекса. Если список пуст, проверьте, что вошли в тот же аккаунт, где настроен «Дом с Алисой», и выдали iot:view. Для управления устройствами отдельно разрешите iot:control; речь и текстовые команды на колонках требуют необязательного подключения Quasar.",
-      setup_tested_title: "Проверенные клиенты",
-      setup_tested_list: "<li><strong>ChatGPT</strong>: откройте <em>Plugins</em> (chatgpt.com/plugins), нажмите <em>«+»</em>, выберите добавление custom MCP-сервера и вставьте MCP URL. ChatGPT сам откроет вход через Яндекс ID.</li><li><strong>Claude</strong> (claude.ai и Claude Desktop): <em>Customize → Connectors → «+» → Add custom connector</em>, вставьте MCP URL и нажмите <em>Add</em>, затем <em>Connect</em>.</li><li><strong>Codex</strong>: выполните в терминале первую команду ниже, и Codex сам откроет вход через Яндекс ID. Если окно входа не открылось, выполните вторую. Расширение Codex для IDE и приложение ChatGPT для компьютера берут ту же настройку.</li>",
-      setup_voice_faq_title: "Частый вопрос: заменяет ли это Алису на ChatGPT?",
-      setup_voice_faq_desc: "Нет, сервис не меняет прошивку колонки. Яндекс Станция продолжает штатно работать с Алисой. При этом ваш внешний ИИ-ассистент (ChatGPT, Claude) получает возможность видеть устройства умного дома и управлять ими, а при подключённом Quasar — передавать на колонку фразы для озвучивания (TTS) и текстовые команды.",
-      setup_chatgpt_faq_title: "Подключение ChatGPT к Яндекс Станции и колонкам с Алисой",
-      setup_chatgpt_faq_desc: "Чтобы ChatGPT мог управлять устройствами и воспроизводить речь на колонках Яндекс Станция, добавьте сервер <code class=\"mcp-url-slot\">" + mcpUrl + "</code> в ChatGPT. Для просмотра и управления умным домом достаточно войти через Яндекс ID. Если требуется озвучивать ответы через колонку (TTS) или отдавать ей голосовые команды, подключите Quasar в <a href=\"/account\">личном кабинете</a>.",
-      setup_other_title: "Конфигурации для других MCP-клиентов",
-      setup_other_desc: "Другие клиенты, которые подключают удалённые MCP-серверы с авторизацией OAuth 2.1 (Claude Code, Cursor, Windsurf, Zed), должны подойти, но мы их не проверяли. Скопируйте нужный формат:",
-      setup_walk_title: "Как это проходит",
-      setup_walk_list: "<li>Вы добавляете MCP URL, и ассистент открывает окно входа.</li><li>Вы входите через Яндекс ID и разрешаете mctl-alice доступ к Умному дому.</li><li>На странице согласия вы видите, какой ассистент просит доступ, и можете снять лишние разрешения: <code>iot:view</code> (смотреть устройства), <code>iot:control</code> (управлять ими), <code>quasar</code> (речь и текстовые команды на колонках).</li><li>Вы возвращаетесь в ассистента и пишете, например: «Какие у меня колонки?» или «Выключи весь свет на кухне».</li><li>По желанию подключаете Quasar в <a href=\"/account\">личном кабинете</a>, чтобы колонки могли произносить фразы и выполнять текстовые команды. Без него остальные функции работают.</li>",
-      setup_data_title: "Ваши данные и как отозвать доступ",
-      setup_data_list: "<li><strong>История устройств.</strong> Облачный сервис не собирает и не хранит историю состояний устройств, включать её не нужно. Инструмент <code>alice_get_device_history</code> здесь новых данных не возвращает.</li><li><strong>Ваши данные.</strong> Что хранится и сколько, перечислено в <a href=\"/privacy\">политике конфиденциальности</a>. Кнопки выгрузки нет. Чтобы получить копию сведений о вашем аккаунте, напишите на <a href=\"mailto:support@mctl.ai\">support@mctl.ai</a>.</li><li><strong>Отключить ассистента.</strong> В <a href=\"/account\">личном кабинете</a> нажмите «Отозвать» рядом с ассистентом: его токены перестанут работать сразу.</li><li><strong>Отключить Quasar.</strong> Кнопка в личном кабинете удаляет сохранённую веб-сессию и сценарии <code>mctl-*</code>, созданные сервисом.</li><li><strong>Удалить всё.</strong> «Удалить все мои данные» в личном кабинете стирает аккаунт, токены, сессии и сценарии <code>mctl-*</code>.</li><li><strong>На стороне Яндекса.</strong> Удаление в mctl-alice стирает наши копии ключей, но не отзывает их у Яндекса. Доступ приложения и веб-сессию, созданную входом по QR, можно отозвать в <a href=\"https://id.yandex.ru/security\" target=\"_blank\" rel=\"noopener\">Яндекс ID</a>.</li>",
-      setup_btn_account: "Личный кабинет",
-      notfound_page_title: "mctl-alice — Страница не найдена",
-      notfound_title: "Страница не найдена",
-      notfound_desc: "Такой страницы нет. Возможно, ссылка устарела или в адресе опечатка."
-    },
     en: {
       meta_title: "Alice MCP — Yandex Station & Smart Home Control | mctl-alice",
       meta_desc: "Hosted Model Context Protocol (MCP) server for Yandex Station and Alice smart home. Voice commands via text, music, volume, and TTS via Claude and Cursor.",
@@ -495,6 +225,7 @@
       footer_privacy: "Privacy",
       footer_terms: "Terms",
       footer_security: "Security",
+      footer_support: "Support",
       nav_privacy: "Privacy",
       nav_terms: "Terms of Service",
       nav_security: "Security",
@@ -614,148 +345,22 @@
     }
   };
 
-  function applyLanguage(lang) {
-    if (lang !== "ru" && lang !== "en") lang = "ru";
-    var dict = translations[lang];
-    if (!dict) return;
-
-    root.setAttribute("lang", lang);
-    try { localStorage.setItem("alice-lang", lang); } catch (e) {}
-
-    // Update document title and meta description
-    if (dict.meta_title && document.querySelector('meta[name="description"]')) {
-      document.title = dict.meta_title;
-    }
-    var metaDesc = document.querySelector('meta[name="description"]');
-    var pageDescKey = document.documentElement.getAttribute("data-page-description-key") || (metaDesc && metaDesc.getAttribute("data-page-description-key"));
-    var targetDesc = (pageDescKey && dict[pageDescKey]) || dict.meta_desc;
-    if (metaDesc && targetDesc) metaDesc.setAttribute("content", targetDesc);
-    var ogDesc = document.querySelector('meta[property="og:description"]');
-    if (ogDesc && targetDesc) ogDesc.setAttribute("content", targetDesc);
-    var twDesc = document.querySelector('meta[name="twitter:description"]');
-    if (twDesc && targetDesc) twDesc.setAttribute("content", targetDesc);
-
-    // Update page titles if data-i18n exists on title or body
-    var pageTitleKey = document.documentElement.getAttribute("data-page-title-key");
-    if (pageTitleKey && dict[pageTitleKey]) {
-      document.title = dict[pageTitleKey];
-    }
-    var ogTitle = document.querySelector('meta[property="og:title"]');
-    var targetTitle = (pageTitleKey && dict[pageTitleKey]) || dict.meta_title;
-    if (ogTitle && targetTitle) ogTitle.setAttribute("content", targetTitle);
-
-    // Update copy button dataset
-    if (copy) {
-      copy.dataset.idle = dict.hero_copy_idle;
-      copy.dataset.done = dict.hero_copy_done;
-      if (!copyTimer) {
-        copy.textContent = dict.hero_copy_idle;
-      }
-    }
-
-    // Update text elements
-    Array.prototype.forEach.call(document.querySelectorAll("[data-i18n]"), function (el) {
-      var key = el.getAttribute("data-i18n");
-      if (dict[key] !== undefined) {
-        el.textContent = dict[key];
-      }
-    });
-
-    // Update HTML elements
-    Array.prototype.forEach.call(document.querySelectorAll("[data-i18n-html]"), function (el) {
-      var key = el.getAttribute("data-i18n-html");
-      if (dict[key] !== undefined) {
-        el.innerHTML = dict[key];
-      }
-    });
-
-    // Update placeholders
-    Array.prototype.forEach.call(document.querySelectorAll("[data-i18n-placeholder]"), function (el) {
-      var key = el.getAttribute("data-i18n-placeholder");
-      if (dict[key] !== undefined) {
-        el.setAttribute("placeholder", dict[key]);
-      }
-    });
-
-    // Update aria-labels
-    Array.prototype.forEach.call(document.querySelectorAll("[data-i18n-aria-label]"), function (el) {
-      var key = el.getAttribute("data-i18n-aria-label");
-      if (dict[key] !== undefined) {
-        el.setAttribute("aria-label", dict[key]);
-      }
-    });
-
-    // Update segmented lang switcher buttons
-    Array.prototype.forEach.call(document.querySelectorAll(".lang-btn[data-lang]"), function (btn) {
-      var btnLang = btn.getAttribute("data-lang");
-      if (btnLang === lang) {
-        btn.classList.add("is-active");
-      } else {
-        btn.classList.remove("is-active");
-      }
-      btn.setAttribute("aria-pressed", btnLang === lang ? "true" : "false");
-    });
-
-    // Update single lang toggle button label (shows the next language to switch to)
-    var langBtn = document.getElementById("lang-toggle");
-    if (langBtn) {
-      langBtn.textContent = lang === "ru" ? "EN" : "RU";
-      langBtn.setAttribute("aria-label", lang === "ru" ? "Switch language to English" : "Переключить язык на русский");
-    }
-
-    updateUrls();
-  }
-
-  // Expose globally for programmatic access and verification
-  window.mctlAliceSetLanguage = applyLanguage;
+  // The server already put the English text in; pages that build messages in
+  // the browser read theirs from here.
   window.mctlAliceTranslations = translations;
-  window.mctlAliceCurrentLang = function () {
-    return root.getAttribute("lang") || "ru";
-  };
 
-  // Determine initial language
-  var initialLang = "ru";
-  try {
-    var storedLang = localStorage.getItem("alice-lang");
-    if (storedLang === "ru" || storedLang === "en") {
-      initialLang = storedLang;
-    }
-  } catch (e) {}
-
-  // Wire segmented lang buttons
-  Array.prototype.forEach.call(document.querySelectorAll(".lang-btn[data-lang]"), function (btn) {
-    btn.addEventListener("click", function () {
-      var targetLang = btn.getAttribute("data-lang");
-      if (targetLang) {
-        applyLanguage(targetLang);
-      }
-    });
+  // Mark the current section in the service row (the same markup serves every page).
+  var here = (window.location && window.location.pathname || "").replace(/(.)\/$/, "$1");
+  Array.prototype.forEach.call(document.querySelectorAll(".mx-sub-links a"), function (link) {
+    if (link.pathname !== here) return;
+    link.setAttribute("aria-current", "page");
+    // On a phone the links scroll sideways: bring this one clear of the fade.
+    var strip = link.parentNode;
+    var past = link.offsetLeft + link.offsetWidth - (strip.offsetLeft + strip.clientWidth - 24);
+    if (past > 0) strip.scrollLeft = past;
   });
 
-  // Wire single toggle button fallback
-  var singleLangBtn = document.getElementById("lang-toggle");
-  if (singleLangBtn) {
-    singleLangBtn.addEventListener("click", function () {
-      var currentLang = root.getAttribute("lang") || "ru";
-      var nextLang = currentLang === "ru" ? "en" : "ru";
-      applyLanguage(nextLang);
-    });
-  }
-
-  if (root.hasAttribute("data-lang-static")) {
-    // The page is already rendered in its language at its own URL, and the
-    // switcher is a pair of real links. The text is not touched here; a click
-    // only records the choice so the account and sign-in pages, which have no
-    // per-language URL, open in the same language.
-    Array.prototype.forEach.call(document.querySelectorAll(".lang-switcher a[hreflang]"), function (link) {
-      link.addEventListener("click", function () {
-        try { localStorage.setItem("alice-lang", link.getAttribute("hreflang")); } catch (e) {}
-      });
-    });
-    updateUrls();
-  } else {
-    applyLanguage(initialLang);
-  }
+  updateUrls();
 
   // ── Live usage numbers (home page only) ─────────────────────────────────
   // The strip stays hidden until the first successful answer, so a failed or
@@ -763,7 +368,7 @@
   var statsBox = document.getElementById("usage-stats");
   if (statsBox) {
     var fmt = function (n) {
-      try { return new Intl.NumberFormat(root.lang === "en" ? "en-US" : "ru-RU").format(n); } catch (e) { return String(n); }
+      try { return new Intl.NumberFormat("en-US").format(n); } catch (e) { return String(n); }
     };
     // Tool calls grow without bound: from 1000 on, show full thousands only.
     var fmtThousands = function (n) {

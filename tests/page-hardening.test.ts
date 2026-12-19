@@ -114,7 +114,9 @@ describe("CSP, CORS and HTML hardening", () => {
       expect(chrome, page).toHaveLength(2);
       expect(body, page).not.toContain("data-mx-theme");
       expect(chrome.join(""), page).not.toMatch(/mctl\.ai\/platform|docs\.mctl\.ai/);
-      expect([...chrome[1].matchAll(/<a href="[^"]*">([^<]*)<\/a>/g)].map(m => m[1]), page).toEqual(["GitHub", "Contact", "Privacy"]);
+      expect([...chrome[1].matchAll(/<a href="([^"]*)"/g)].map(m => m[1].replace(/^\/en(?=\/)/, "")), page).toEqual([
+        "https://github.com/mctlhq/mctl-alice", "https://mctl.ai/contact/", "/privacy", "/terms", "/security", "/about",
+      ]);
       expect(chrome[1], page).not.toContain("© 2026 MCTL");
     }
     expect(checked).toBeGreaterThan(5);
@@ -147,8 +149,7 @@ describe("CSP, CORS and HTML hardening", () => {
     for (const name of ["auth-callback.js", "auth-cookie.js", "theme-init.js"]) {
       expect(readAsset(name), name).not.toContain("innerHTML");
     }
-    // The only innerHTML in site.js renders the built-in translation table.
-    expect(readAsset("site.js").match(/innerHTML/g)).toHaveLength(1);
+    expect(readAsset("site.js")).not.toContain("innerHTML");
     expect(readAsset("auth-cookie.js")).toContain('"data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg)');
   });
 
@@ -261,19 +262,16 @@ describe("CSP, CORS and HTML hardening", () => {
     expect(contentSecurityPolicy(formActionSourceFor("javascript:alert(1)"))).toMatch(/form-action 'self'$/);
   });
 
-  // /setup is the canonical answer to the "алиса mcp" / "подключить алису к ..." intent
-  // (mctl-alice#174, D2 of .github#349). The served Russian HTML and the RU dictionary in
-  // site.js must say the same thing: site.js rewrites the title, description and these
-  // blocks at runtime, so a drift shows search engines a different page than the server sent.
+  // The served /setup page and the dictionary in site.js must say the same thing.
   describe("/setup intent copy", () => {
-    const SETUP_TITLE = "Как подключить Алису к ChatGPT и Claude через MCP | mctl-alice";
-    const SETUP_DESCRIPTION = "Пошагово: добавьте MCP-адрес в ChatGPT или Claude, войдите через Яндекс ID, выберите разрешения и проверьте список устройств «Дома с Алисой».";
-    const SETUP_H1 = "Как подключить Алису и Яндекс Станцию к ChatGPT или Claude";
-    const SETUP_ANCHOR = "Как подключить Алису к ChatGPT или Claude: пошаговая инструкция →";
+    const SETUP_TITLE = "How to connect Yandex Alice to ChatGPT and Claude via MCP | mctl-alice";
+    const SETUP_DESCRIPTION = "Step by step: add the MCP URL in ChatGPT or Claude, sign in with Yandex ID, choose permissions and check the list of your Yandex Smart Home devices.";
+    const SETUP_H1 = "How to connect Alice and Yandex Station to ChatGPT or Claude";
+    const SETUP_ANCHOR = "How to connect Alice to ChatGPT or Claude: step-by-step guide →";
 
-    const ruDict = (key: string): string => {
-      const ru = readAsset("site.js").match(/ru:\s*\{([\s\S]*?)\n\s*\},/)![1];
-      const literal = ru.match(new RegExp(`^\\s{6}${key}: ("(?:[^"\\\\]|\\\\.)*"),?$`, "m"));
+    const dict = (key: string): string => {
+      const en = readAsset("site.js").match(/en:\s*\{([\s\S]*?)\n\s*\}\s*\};/)![1];
+      const literal = en.match(new RegExp(`^\\s{6}${key}: ("(?:[^"\\\\]|\\\\.)*"),?$`, "m"));
       expect(literal, key).not.toBeNull();
       return JSON.parse(literal![1]) as string;
     };
@@ -294,16 +292,16 @@ describe("CSP, CORS and HTML hardening", () => {
       expect(body).toContain('<link rel="canonical" href="http://localhost/setup">');
     });
 
-    it("serves the same text that site.js applies for Russian", () => {
+    it("serves the text of the dictionary", () => {
       const body = setupBody();
-      expect(ruDict("setup_page_title")).toBe(SETUP_TITLE);
-      expect(ruDict("setup_page_description")).toBe(SETUP_DESCRIPTION);
+      expect(dict("setup_page_title")).toBe(SETUP_TITLE);
+      expect(dict("setup_page_description")).toBe(SETUP_DESCRIPTION);
       for (const [key, tag] of [
         ["setup_page_h1", "h1"], ["setup_page_lead", "p"], ["setup_tested_list", "ul"],
         ["setup_voice_faq_desc", "p"], ["setup_other_desc", "p"],
         ["setup_prerequisites_desc", "p"],
       ]) {
-        expect(inner(body, key, tag).trim(), key).toBe(ruDict(key));
+        expect(decode(inner(body, key, tag).trim().replace(/&#039;/g, "'")), key).toBe(decode(dict(key)));
       }
     });
 
@@ -311,10 +309,10 @@ describe("CSP, CORS and HTML hardening", () => {
       const tested = inner(setupBody(), "setup_tested_list", "ul");
       expect(tested).toContain("chatgpt.com/plugins");
       expect(tested).toContain("Add custom connector");
-      expect(tested).not.toMatch(/Cursor|Claude Code|ограничено/);
+      expect(tested).not.toMatch(/Cursor|Claude Code|limited/);
       expect(inner(setupBody(), "setup_voice_faq_desc", "p")).not.toContain("Cursor");
       expect(inner(setupBody(), "setup_voice_faq_desc", "p")).toContain("Quasar");
-      expect(inner(setupBody(), "setup_other_desc", "p")).toContain("не проверяли");
+      expect(inner(setupBody(), "setup_other_desc", "p")).toContain("have not tested");
     });
 
     it("lists Codex as tested, with commands that carry this server's MCP URL", () => {
@@ -330,15 +328,15 @@ describe("CSP, CORS and HTML hardening", () => {
     it("claims nothing official in the head, H1 or intro", () => {
       const body = setupBody();
       const head = body.slice(0, body.indexOf("</head>"));
-      expect(head).not.toMatch(/официальн/i);
-      expect(inner(body, "setup_page_h1", "h1")).not.toMatch(/официальн/i);
-      expect(inner(body, "setup_page_lead", "p")).not.toMatch(/официальн/i);
-      expect(inner(body, "setup_page_lead", "p")).toMatch(/^mctl-alice — независимый MCP-сервер/);
+      expect(head).not.toMatch(/official/i);
+      expect(inner(body, "setup_page_h1", "h1")).not.toMatch(/official/i);
+      expect(inner(body, "setup_page_lead", "p")).not.toMatch(/official/i);
+      expect(inner(body, "setup_page_lead", "p")).toMatch(/^mctl-alice is an independent MCP server/);
     });
 
     it("links / to /setup with the descriptive anchor", () => {
       expect(htmlPages.get("/")!.body).toContain(`<a href="/setup" data-i18n="setup_more_link">${SETUP_ANCHOR}</a>`);
-      expect(ruDict("setup_more_link")).toBe(SETUP_ANCHOR);
+      expect(dict("setup_more_link")).toBe(SETUP_ANCHOR);
     });
   });
 

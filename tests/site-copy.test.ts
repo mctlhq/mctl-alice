@@ -92,7 +92,7 @@ describe("contact details", () => {
       .split("\n")
       .filter((line) => NAME.test(line))
       .map((line) => line.trim().split(":")[0]);
-    expect(named).toEqual(["privacy_sec5_desc", "privacy_sec5_desc"]);
+    expect(named).toEqual(["privacy_sec5_desc"]);
   });
 
   it("names no city", () => {

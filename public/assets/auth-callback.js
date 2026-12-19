@@ -17,18 +17,14 @@
     el.classList.add("alert", "alert-" + kind);
   }
 
-  function lang() {
-    return document.documentElement.getAttribute("lang") || "ru";
-  }
-
   function getI18nText(key, fallback) {
-    var dict = window.mctlAliceTranslations && window.mctlAliceTranslations[lang()];
+    var dict = window.mctlAliceTranslations && window.mctlAliceTranslations.en;
     return (dict && dict[key]) || fallback;
   }
 
   function renderSpeakers(names) {
     var prefix = document.createElement("strong");
-    prefix.textContent = getI18nText("callback_speakers_found", "Найденные колонки:");
+    prefix.textContent = getI18nText("callback_speakers_found", "Discovered speakers:");
     speakersEl.replaceChildren(prefix);
     names.forEach(function (name) {
       speakersEl.appendChild(document.createElement("br"));
@@ -38,11 +34,11 @@
 
   if (!token) {
     setAlert(statusEl, "error");
-    statusEl.textContent = getI18nText("callback_status_token_missing", "Токен не найден в URL редиректа.");
+    statusEl.textContent = getI18nText("callback_status_token_missing", "Token not found in redirect URL.");
     return;
   }
 
-  statusEl.textContent = getI18nText("callback_status_connecting", "Токен получен. Подключение к колонкам...");
+  statusEl.textContent = getI18nText("callback_status_connecting", "Token obtained. Connecting to speakers...");
   fetch("/auth/save-token", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -52,7 +48,7 @@
     .then(function (data) {
       if (data.status === "ok") {
         setAlert(statusEl, "success");
-        statusEl.textContent = getI18nText("callback_status_connected", "Успешно! Умный дом подключен к mctl-alice.");
+        statusEl.textContent = getI18nText("callback_status_connected", "Success! Smart home connected to mctl-alice.");
         actionsEl.style.display = "flex";
         if (Array.isArray(data.speakers) && data.speakers.length > 0) {
           speakersEl.style.display = "block";
@@ -60,13 +56,13 @@
         }
       } else {
         setAlert(statusEl, "error");
-        var errPrefix = lang() === "en" ? "Verification error: " : "Ошибка проверки: ";
-        var unknownErr = lang() === "en" ? "unknown error" : "неизвестная ошибка";
+        var errPrefix = "Verification error: ";
+        var unknownErr = "unknown error";
         statusEl.textContent = errPrefix + (data.message || unknownErr);
       }
     })
     .catch(function (err) {
       setAlert(statusEl, "error");
-      statusEl.textContent = (lang() === "en" ? "Error: " : "Ошибка: ") + err.message;
+      statusEl.textContent = ("Error: ") + err.message;
     });
 })();

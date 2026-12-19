@@ -122,24 +122,19 @@
       </div>
     </nav>
     <div class="mx-tools">
-      <div class="mx-switch"><div class="lang-switcher" id="lang-switcher" role="group" aria-label="Выбор языка / Language selection">
-        <button class="lang-btn" id="lang-btn-en" type="button" data-lang="en" lang="en" aria-label="English" aria-pressed="false">EN</button>
-        <button class="lang-btn is-active" id="lang-btn-ru" type="button" data-lang="ru" lang="ru" aria-label="Русский" aria-pressed="true">RU</button>
-      </div></div>
     </div>
         <button type="button" popovertarget="mx-apps" class="mx-menu" aria-label="Меню MCTL" data-i18n-aria-label="nav_mctl_menu"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></button>
   </div>
 </header>
-<div class="alice-sub">
-  <nav class="alice-nav" aria-label="Alice">
-    <a class="alice-home" href="/">Alice</a>
-    <div class="alice-links">
+<div class="mx-sub">
+  <nav class="mx-sub-bar" aria-label="Alice">
+    <a class="mx-sub-name" href="/">Alice</a>
+    <div class="mx-sub-links">
       <a href="/setup" data-i18n="nav_setup">Настройка</a>
       <a href="/account" data-i18n="nav_account">Доступ</a>
       <a href="/auth/cookie" data-i18n="nav_cookie">Quasar Cookie</a>
-      <a href="https://github.com/mctlhq/mctl-alice">GitHub</a>
     </div>
-    <a class="alice-signin" href="/auth/login"><span class="alice-long" data-i18n="nav_login">Войти через Яндекс</span><span class="alice-short" data-i18n="nav_login_short">Войти</span></a>
+    <a class="mx-button" href="/auth/login"><span class="mx-long" data-i18n="nav_login">Войти через Яндекс</span><span class="mx-short" data-i18n="nav_login_short">Войти</span></a>
   </nav>
 </div>
 
@@ -152,12 +147,6 @@
   </div>
   <h1 data-i18n-html="hero_title">Управляйте Яндекс Станцией</h1>
   <p class="page-kicker"><span class="chip-beta">BETA</span></p>
-  <nav class="page-sections" aria-label="About Alice">
-    <a href="/about" data-i18n="footer_about">О сервисе</a>
-    <a href="/privacy" data-i18n="footer_privacy">Конфиденциальность</a>
-    <a href="/terms" data-i18n="footer_terms">Условия</a>
-    <a href="/security" data-i18n="footer_security">Безопасность</a>
-  </nav>
   <p class="lead" data-i18n="hero_lead">Попросите Claude или ChatGPT изменить громкость, поставить музыку на паузу или запустить сценарий умного дома.</p>
 
   <div class="endpoint">
@@ -382,15 +371,18 @@
 
 </main>
 
-<div class="wrap alice-notes">
-  <p data-i18n="footer_part">Независимый проект MCTL, не связанный с Яндексом. «Яндекс», «Алиса» и «Яндекс Станция» — товарные знаки их владельцев.</p>
-</div>
 <footer class="mx-foot">
-  <nav aria-label="MCTL footer">
-    <a href="https://github.com/mctlhq">GitHub</a>
-    <a href="https://mctl.ai/contact/">Contact</a>
-    <a href="https://mctl.ai/privacy/">Privacy</a>
+  <nav aria-label="Alice footer">
+    <a href="https://github.com/mctlhq/mctl-alice">GitHub</a>
+    <a href="https://mctl.ai/contact/" data-i18n="footer_support">Поддержка</a>
+    <a href="/privacy" data-i18n="footer_privacy">Конфиденциальность</a>
+    <a href="/terms" data-i18n="footer_terms">Условия</a>
+    <a href="/security" data-i18n="footer_security">Безопасность</a>
+    <a href="/about" data-i18n="footer_about">О сервисе</a>
   </nav>
+  <div class="mx-legal">
+    <p data-i18n="footer_part">Независимый проект MCTL, не связанный с Яндексом. «Яндекс», «Алиса» и «Яндекс Станция» — товарные знаки их владельцев.</p>
+  </div>
 </footer>
 
 <script defer src="https://stats.mctl.ai/insights.js" data-website-id="b1a11ce0-8b07-4d27-98e6-0b611eeaa707" data-domains="alice.mctl.ai"></script>

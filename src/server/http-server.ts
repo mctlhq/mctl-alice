@@ -52,7 +52,7 @@ import { IStorage, createStorage, createTelemetryStorage, OAuthStorage } from ".
 import { OAuthController, OAuthError } from "../auth/oauth-controller.js";
 import { initQrAuth, checkQrAuthStatus } from "../auth/yandex-qr-auth.js";
 import { fetchYandexProfile } from "../auth/oauth-helper.js";
-import { loadTranslations, localizePage, matchLocalizedPath, enPath, type Lang, type Translations } from "./localize.js";
+import { loadTranslations, localizePage, legacyEnPath, type Translations } from "./localize.js";
 import { renderAboutPage, renderPrivacyPage, renderTermsPage, renderSecurityPage, renderSetupPage, renderNotFoundPage, renderRobotsTxt, renderSitemapXml } from "./pages.js";
 import { renderAccountPage } from "./account-page.js";
 import { PublicStatsCache, publicStatsRefreshMs } from "./public-stats.js";
@@ -73,7 +73,7 @@ const publicDirCandidates = [
 const publicDir = publicDirCandidates.find((d) => fs.existsSync(d)) || publicDirCandidates[0];
 
 const translationsCache = new Map<string, Translations>();
-/** The RU/EN string table of public/assets/site.js, read once per origin. */
+/** The string table of public/assets/site.js, read once per origin. */
 function translations(origin: string): Translations {
   let table = translationsCache.get(origin);
   if (!table) {
@@ -260,7 +260,7 @@ function renderAuthPage({
 <meta property="og:description" content="${escapeHtml(description)}">
 <meta name="twitter:description" content="${escapeHtml(description)}">`
     : "";
-  return `<!doctype html>
+  const page = `<!doctype html>
 <html lang="ru" class="mx-site"${titleKey ? ` data-page-title-key="${escapeHtml(titleKey)}"` : ""}${descriptionKey ? ` data-page-description-key="${escapeHtml(descriptionKey)}"` : ""}>
 <head>
 <meta charset="utf-8">
@@ -314,51 +314,47 @@ ${breadcrumbs}
       </div>
     </nav>
     <div class="mx-tools">
-      <div class="mx-switch"><div class="lang-switcher" id="lang-switcher" role="group" aria-label="Выбор языка / Language selection">
-        <button class="lang-btn" id="lang-btn-en" type="button" data-lang="en" lang="en" aria-label="English" aria-pressed="false">EN</button>
-        <button class="lang-btn is-active" id="lang-btn-ru" type="button" data-lang="ru" lang="ru" aria-label="Русский" aria-pressed="true">RU</button>
-      </div></div>
     </div>
         <button type="button" popovertarget="mx-apps" class="mx-menu" aria-label="Меню MCTL" data-i18n-aria-label="nav_mctl_menu"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></button>
   </div>
 </header>
-<div class="alice-sub">
-  <nav class="alice-nav" aria-label="Alice">
-    <a class="alice-home" href="/">Alice</a>
-    <div class="alice-links">
+<div class="mx-sub">
+  <nav class="mx-sub-bar" aria-label="Alice">
+    <a class="mx-sub-name" href="/">Alice</a>
+    <div class="mx-sub-links">
       <a href="/setup" data-i18n="nav_setup">Настройка</a>
       <a href="/account" data-i18n="nav_account">Доступ</a>
       <a href="/auth/cookie" data-i18n="nav_cookie">Quasar Cookie</a>
-      <a href="https://github.com/mctlhq/mctl-alice">GitHub</a>
     </div>
-    <a class="alice-signin" href="/auth/login"><span class="alice-long" data-i18n="nav_login">Войти через Яндекс</span><span class="alice-short" data-i18n="nav_login_short">Войти</span></a>
+    <a class="mx-button" href="/auth/login"><span class="mx-long" data-i18n="nav_login">Войти через Яндекс</span><span class="mx-short" data-i18n="nav_login_short">Войти</span></a>
   </nav>
 </div>
 <main class="wrap" id="main" tabindex="-1">
-  <nav class="page-sections" aria-label="About Alice">
-    <a href="/about" data-i18n="footer_about">О сервисе</a>
-    <a href="/privacy" data-i18n="footer_privacy">Конфиденциальность</a>
-    <a href="/terms" data-i18n="footer_terms">Условия</a>
-    <a href="/security" data-i18n="footer_security">Безопасность</a>
-  </nav>
   <div class="form-card">
     ${contentHtml}
   </div>
 </main>
-<div class="wrap alice-notes">
-  <p data-i18n="footer_part">Независимый проект MCTL, не связанный с Яндексом. «Яндекс», «Алиса» и «Яндекс Станция» — товарные знаки их владельцев.</p>
-</div>
 <footer class="mx-foot">
-  <nav aria-label="MCTL footer">
-    <a href="https://github.com/mctlhq">GitHub</a>
-    <a href="https://mctl.ai/contact/">Contact</a>
-    <a href="https://mctl.ai/privacy/">Privacy</a>
+  <nav aria-label="Alice footer">
+    <a href="https://github.com/mctlhq/mctl-alice">GitHub</a>
+    <a href="https://mctl.ai/contact/" data-i18n="footer_support">Поддержка</a>
+    <a href="/privacy" data-i18n="footer_privacy">Конфиденциальность</a>
+    <a href="/terms" data-i18n="footer_terms">Условия</a>
+    <a href="/security" data-i18n="footer_security">Безопасность</a>
+    <a href="/about" data-i18n="footer_about">О сервисе</a>
   </nav>
+  <div class="mx-legal">
+    <p data-i18n="footer_part">Независимый проект MCTL, не связанный с Яндексом. «Яндекс», «Алиса» и «Яндекс Станция» — товарные знаки их владельцев.</p>
+  </div>
 </footer>
 ${withAnalytics ? '<script defer src="https://stats.mctl.ai/insights.js" data-website-id="b1a11ce0-8b07-4d27-98e6-0b611eeaa707" data-domains="alice.mctl.ai"></script>\n' : ""}<script src="/assets/site.js?v=${VERSION}"></script>
 ${scriptHtml}
 </body>
 </html>`;
+  return localizePage(page, {
+    path: canonical?.path ?? "",
+    dict: translations(canonical?.siteUrl || "https://alice.mctl.ai").en,
+  });
 }
 
 // Literal markup, so the i18n coverage test sees every key.
@@ -1257,25 +1253,16 @@ export function createHttpServer(
       if (served) return;
     }
 
-    // English variants of the public pages live under /en/. Each is rendered
-    // by the Russian route's own handler and then localized, so a path is
-    // never negotiated by Accept-Language and the two variants cannot drift.
-    let pageLang: Lang = "ru";
+    // English had its own URLs under /en/ while the site was bilingual.
     if (req.method === "GET" || req.method === "HEAD") {
-      if (url.pathname === "/en") {
-        res.writeHead(301, { Location: "/en/" });
+      const moved = legacyEnPath(url.pathname);
+      if (moved) {
+        res.writeHead(301, { Location: moved + url.search });
         res.end();
         return;
       }
-      const localizedRoute = matchLocalizedPath(url.pathname);
-      if (localizedRoute?.lang === "en") {
-        pageLang = "en";
-        url.pathname = localizedRoute.path;
-      }
     }
-    const pagePathFor = (p: string) => (pageLang === "en" ? enPath(p) : p);
-    const finishPage = (html: string, pagePath: string) =>
-      localizePage(html, { lang: pageLang, path: pagePath, base: publicSiteUrl, dict: translations(siteUrl)[pageLang] });
+    const finishPage = (html: string, pagePath: string) => localizePage(html, { path: pagePath, dict: translations(siteUrl).en });
 
     // robots.txt and the sitemap name absolute URLs, so they are built from
     // the configured public origin rather than shipped as static files.
@@ -1997,7 +1984,7 @@ export function createHttpServer(
           description: "Пошагово: добавьте MCP-адрес в ChatGPT или Claude, войдите через Яндекс ID, выберите разрешения и проверьте список устройств «Дома с Алисой».",
           descriptionKey: "setup_page_description",
           contentHtml: renderSetupPage(siteUrl),
-          canonical: canonicalFor(pagePathFor("/setup")),
+          canonical: canonicalFor("/setup"),
           indexable: true,
           withAnalytics: true,
         }), "/setup")
@@ -2014,7 +2001,7 @@ export function createHttpServer(
           description: "mctl-alice — открытый облачный MCP-сервер для интеграции умного дома Яндекса и колонок с Алисой в современные LLM-ассистенты.",
           descriptionKey: "about_page_description",
           contentHtml: renderAboutPage(baseUrl),
-          canonical: canonicalFor(pagePathFor("/about")),
+          canonical: canonicalFor("/about"),
           indexable: true,
           withAnalytics: true,
         }), "/about")
@@ -2032,7 +2019,7 @@ export function createHttpServer(
           title: "mctl-alice — Политика конфиденциальности",
           titleKey: "privacy_title",
           contentHtml: renderPrivacyPage(baseUrl),
-          canonical: canonicalFor(pagePathFor("/privacy")),
+          canonical: canonicalFor("/privacy"),
           indexable: false,
           robotsDirective: "noindex, follow",
           withAnalytics: true,
@@ -2051,7 +2038,7 @@ export function createHttpServer(
           title: "mctl-alice — Условия использования",
           titleKey: "terms_title",
           contentHtml: renderTermsPage(baseUrl),
-          canonical: canonicalFor(pagePathFor("/terms")),
+          canonical: canonicalFor("/terms"),
           indexable: false,
           robotsDirective: "noindex, follow",
           withAnalytics: true,
@@ -2069,7 +2056,7 @@ export function createHttpServer(
           description: "Архитектура безопасности mctl-alice: авторизация OAuth 2.1, шифрование токенов, отсутствие хранения истории устройств и прямой вызов API Яндекса.",
           descriptionKey: "security_page_description",
           contentHtml: renderSecurityPage(baseUrl),
-          canonical: canonicalFor(pagePathFor("/security")),
+          canonical: canonicalFor("/security"),
           indexable: true,
           withAnalytics: true,
         }), "/security")
@@ -2664,12 +2651,12 @@ export function createHttpServer(
     // Web Landing Page
     if (url.pathname === "/" && (req.method === "GET" || req.method === "HEAD")) {
       const accept = req.headers.accept || "";
-      const prefersJson = pageLang === "ru" && accept.includes("application/json") && !accept.includes("text/html");
+      const prefersJson = accept.includes("application/json") && !accept.includes("text/html");
       if (!prefersJson) {
         // "__BASE_URL__" is the static file's own placeholder: filled in, or
         // stripped together with the canonical when no public origin is set.
         const served = serveStaticFile("index.html", res, undefined, publicSiteUrl, (html) =>
-          localizePage(html, { lang: pageLang, path: "/", base: "__BASE_URL__", dict: translations(siteUrl)[pageLang] })
+          finishPage(html, "/")
         );
         if (served) return;
       }

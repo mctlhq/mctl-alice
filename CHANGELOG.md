@@ -3,6 +3,14 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.30.0](https://github.com/mctlhq/mctl-alice/compare/2.29.0...2.30.0) (2026-12-19)
+
+
+### Features
+
+* **web:** use the shared first block and page parts ([112b409](https://github.com/mctlhq/mctl-alice/commit/112b409dbde1e4c0bd6ccbc52554ee51173c0448))
+* **web:** use the shared first block and page parts ([91e1804](https://github.com/mctlhq/mctl-alice/commit/91e1804edf0366c5d0d6af828de010fc24d7e543))
+
 ## [2.29.0](https://github.com/mctlhq/mctl-alice/compare/2.28.1...2.29.0) (2026-12-19)
 
 

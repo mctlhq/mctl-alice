@@ -23,4 +23,11 @@ describe("Internationalization (i18n) Coverage", () => {
       .filter(({ key }) => !keys.has(key));
     expect(missing).toEqual([]);
   });
+
+  it("leaves no call to the removed language helpers in the page scripts", () => {
+    const assets = path.join(rootDir, "public", "assets");
+    for (const file of fs.readdirSync(assets).filter((name) => name.endsWith(".js"))) {
+      expect(fs.readFileSync(path.join(assets, file), "utf-8"), file).not.toMatch(/\b(lang|getI18n|applyLanguage)\(/);
+    }
+  });
 });

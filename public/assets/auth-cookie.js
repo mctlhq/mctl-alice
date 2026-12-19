@@ -148,9 +148,7 @@
       var data = await res.json();
       if (res.ok && data.status === "ok") {
         setAlert(statusEl, "success");
-        statusEl.textContent = lang() === "en"
-          ? "Cookie verified and saved successfully! Dynamic TTS and voice text commands are now available."
-          : "Cookie verified and saved. Arbitrary phrases and text commands now work.";
+        statusEl.textContent = "Cookie verified and saved. Arbitrary phrases and text commands now work.";
       } else {
         setAlert(statusEl, "error");
         var errMsg = data.message || ("failed to obtain CSRF token");

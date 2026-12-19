@@ -3,6 +3,19 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.29.0](https://github.com/mctlhq/mctl-alice/compare/2.28.1...2.29.0) (2026-12-19)
+
+
+### Features
+
+* **web:** make the site English only on the shared layout ([136193b](https://github.com/mctlhq/mctl-alice/commit/136193bf90387ca5116ae13e339d349bf0a458d6))
+* **web:** make the site English only on the shared layout ([bbf30a7](https://github.com/mctlhq/mctl-alice/commit/bbf30a709431f3a1cff5588c61a43b3942dc4611))
+
+
+### Bug Fixes
+
+* **web:** drop the last call to the removed language helper ([47bca8f](https://github.com/mctlhq/mctl-alice/commit/47bca8f861a90339a1799c2aa9276901c48bdbcb))
+
 ## [2.28.1](https://github.com/mctlhq/mctl-alice/compare/2.28.0...2.28.1) (2026-12-18)
 
 

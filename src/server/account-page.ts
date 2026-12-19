@@ -19,7 +19,7 @@ export function renderAccountPage({
         <h1 class="page-title" data-i18n="account_login_title">Личный кабинет mctl-alice</h1>
         <p data-i18n="account_login_desc">Войдите через Яндекс ID, чтобы управлять подключениями AI-ассистентов, интеграцией с колонками и сохранёнными данными.</p>
         <div class="s-784e59">
-          <a href="${baseUrl}/auth/login" class="btn btn-primary" data-i18n="btn_login_yandex">Войти через Яндекс ID</a>
+          <a href="${baseUrl}/auth/login" class="mx-button" data-i18n="btn_login_yandex">Войти через Яндекс ID</a>
         </div>
       </div>
     `;
@@ -53,7 +53,7 @@ export function renderAccountPage({
               <td class="s-4f7a36">
                 <form class="s-2f8710" method="POST" action="/account/revoke-grant">
                   <input type="hidden" name="client_id" value="${escapeHtml(g.clientId)}">
-                  <button type="submit" class="btn btn-sm btn-outline-danger s-0da61a" data-i18n="account_btn_revoke">Отозвать</button>
+                  <button type="submit" class="mx-button mx-button--quiet mx-button--small s-0da61a" data-i18n="account_btn_revoke">Отозвать</button>
                 </form>
               </td>
             </tr>
@@ -76,7 +76,7 @@ export function renderAccountPage({
           </div>
         </div>
         <form method="POST" action="/account/logout">
-          <button type="submit" class="btn btn-secondary btn-sm" data-i18n="account_logout_btn">Выйти</button>
+          <button type="submit" class="mx-button mx-button--quiet mx-button--small" data-i18n="account_logout_btn">Выйти</button>
         </form>
       </div>
 
@@ -94,11 +94,11 @@ export function renderAccountPage({
             hasQuasar
               ? `
             <form method="POST" action="/account/disconnect-quasar" data-confirm="Отключить Quasar и удалить прокси-сценарии с серверов Яндекса?">
-              <button type="submit" class="btn btn-secondary btn-sm" data-i18n="account_quasar_disconnect_btn">Отключить Quasar</button>
+              <button type="submit" class="mx-button mx-button--quiet mx-button--small" data-i18n="account_quasar_disconnect_btn">Отключить Quasar</button>
             </form>
           `
               : `
-            <a href="/auth/cookie" class="btn btn-primary btn-sm" data-i18n="account_quasar_setup_btn">Настроить Quasar Cookie (QR)</a>
+            <a href="/auth/cookie" class="mx-button mx-button--small" data-i18n="account_quasar_setup_btn">Настроить Quasar Cookie (QR)</a>
           `
           }
         </div>
@@ -116,12 +116,12 @@ export function renderAccountPage({
           удалены сохранённые зашифрованные токены Яндекса, сессии и прокси-сценарии.
         </p>
         <form class="s-4bb900" method="POST" action="/account/delete" data-confirm="Вы уверены? Это действие необратимо удалит все ваши токены и данные из сервиса.">
-          <button type="submit" class="btn btn-danger btn-sm s-877506" data-i18n="account_delete_all_btn">Удалить все мои данные</button>
+          <button type="submit" class="mx-button mx-button--quiet mx-button--small s-877506" data-i18n="account_delete_all_btn">Удалить все мои данные</button>
         </form>
       </div>
 
       <div class="s-784e59">
-        <a href="/" class="btn btn-secondary btn-sm" data-i18n="account_btn_home">&larr; На главную</a>
+        <a href="/" class="mx-button mx-button--quiet mx-button--small" data-i18n="account_btn_home">&larr; На главную</a>
       </div>
     </div>
   `;

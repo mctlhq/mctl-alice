@@ -460,7 +460,7 @@ function sendClientRedirect(res: http.ServerResponse, redirectUrl: string): void
     contentHtml: `
             <h2 data-i18n="oauth_continue_title">Возврат в приложение</h2>
             <p class="s-de799f" data-i18n="oauth_continue_lead">Сейчас вы вернётесь в приложение. Если этого не произошло, нажмите кнопку.</p>
-            <p><a href="${escapeHtml(redirectUrl)}" class="btn btn-primary" rel="noreferrer" data-i18n="oauth_continue_link">Продолжить</a></p>
+            <p><a href="${escapeHtml(redirectUrl)}" class="mx-button" rel="noreferrer" data-i18n="oauth_continue_link">Продолжить</a></p>
           `,
   }));
 }
@@ -1356,7 +1356,7 @@ export function createHttpServer(
             contentHtml: `
               <h2>Сессия авторизации не найдена или истекла</h2>
               <p class="s-de799f">${escapeHtml(err.message)}</p>
-              <p><a href="/" class="btn btn-secondary">Вернуться на главную</a></p>
+              <p><a href="/" class="mx-button mx-button--quiet">Вернуться на главную</a></p>
             `,
           }));
           return;
@@ -1458,8 +1458,8 @@ export function createHttpServer(
 
         <form class="s-a8904c" id="consent" method="POST" action="/oauth/authorize">
           <input type="hidden" name="session_id" value="${sessionId}">
-          <button type="submit" name="action" value="deny" class="btn btn-secondary s-634a28" data-i18n="oauth_btn_deny">Отклонить</button>
-          <button type="submit" name="action" value="approve" class="btn btn-primary s-08ec4a" data-i18n="oauth_btn_approve">Разрешить доступ</button>
+          <button type="submit" name="action" value="deny" class="mx-button mx-button--quiet s-634a28" data-i18n="oauth_btn_deny">Отклонить</button>
+          <button type="submit" name="action" value="approve" class="mx-button s-08ec4a" data-i18n="oauth_btn_approve">Разрешить доступ</button>
         </form>
       `;
 
@@ -1509,7 +1509,7 @@ export function createHttpServer(
           contentHtml: `
             <h2>Сессия авторизации не найдена или истекла</h2>
             <p class="s-de799f">${escapeHtml(err.message)}</p>
-            <p><a href="/" class="btn btn-secondary">Вернуться на главную</a></p>
+            <p><a href="/" class="mx-button mx-button--quiet">Вернуться на главную</a></p>
           `,
         }));
         return;
@@ -2229,8 +2229,8 @@ export function createHttpServer(
             <h1 class="page-title" data-i18n="callback_error_title">Ошибка авторизации Яндекс</h1>
             <div class="alert alert-error">${escapeHtml(err.message)}</div>
             <div class="s-4ef6bf">
-              <a href="${baseUrl}/auth/login" class="btn btn-primary" data-i18n="callback_btn_retry">Попробовать снова</a>
-              <a href="/" class="btn btn-secondary" data-i18n="callback_btn_home">На главную</a>
+              <a href="${baseUrl}/auth/login" class="mx-button" data-i18n="callback_btn_retry">Попробовать снова</a>
+              <a href="/" class="mx-button mx-button--quiet" data-i18n="callback_btn_home">На главную</a>
             </div>
           `;
           res.end(renderAuthPage({ title: "mctl-alice — Ошибка авторизации", titleKey: "callback_error_page_title", contentHtml: content }));
@@ -2325,8 +2325,8 @@ export function createHttpServer(
             <div class="alert alert-success" role="status" data-i18n="callback_success_msg">Аккаунт Яндекса подключён: mctl-alice получил доступ к вашему Умному дому. Вернитесь в AI-ассистента и попросите, например, показать список устройств.</div>
             ${speakerHtml}
             <div class="s-4ef6bf">
-              <a href="/" class="btn btn-primary" data-i18n="callback_btn_home">На главную</a>
-              <a href="/auth/cookie" class="btn btn-secondary" data-i18n="callback_btn_cookie">Настроить Quasar Cookie</a>
+              <a href="/" class="mx-button" data-i18n="callback_btn_home">На главную</a>
+              <a href="/auth/cookie" class="mx-button mx-button--quiet" data-i18n="callback_btn_cookie">Настроить Quasar Cookie</a>
             </div>
           `;
           res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
@@ -2339,8 +2339,8 @@ export function createHttpServer(
             <h1 class="page-title" data-i18n="callback_error_title">mctl-alice — Ошибка авторизации</h1>
             <div class="alert alert-error">Ошибка обмена кода: ${escapeHtml(err.message)}</div>
             <div class="s-4ef6bf">
-              <a href="${baseUrl}/auth/login" class="btn btn-primary" data-i18n="callback_btn_retry">Попробовать снова</a>
-              <a href="/" class="btn btn-secondary" data-i18n="callback_btn_home">На главную</a>
+              <a href="${baseUrl}/auth/login" class="mx-button" data-i18n="callback_btn_retry">Попробовать снова</a>
+              <a href="/" class="mx-button mx-button--quiet" data-i18n="callback_btn_home">На главную</a>
             </div>
           `;
           res.end(renderAuthPage({ title: "mctl-alice — Ошибка", titleKey: "callback_error_page_title", contentHtml: content }));
@@ -2353,8 +2353,8 @@ export function createHttpServer(
         <div id="status" class="alert alert-info" data-i18n="callback_status_obtaining">Получение токена...</div>
         <div id="speakers" class="speakers s-fdd932"></div>
         <div class="s-ce02ff" id="actions">
-          <a href="/" class="btn btn-primary" data-i18n="callback_btn_home">На главную</a>
-          <a href="/auth/cookie" class="btn btn-secondary" data-i18n="callback_btn_cookie">Настроить Quasar Cookie</a>
+          <a href="/" class="mx-button" data-i18n="callback_btn_home">На главную</a>
+          <a href="/auth/cookie" class="mx-button mx-button--quiet" data-i18n="callback_btn_cookie">Настроить Quasar Cookie</a>
         </div>
       `;
       const script = `<script src="/assets/auth-callback.js?v=${VERSION}"></script>`;
@@ -2473,7 +2473,7 @@ export function createHttpServer(
             <strong data-i18n="cookie_qr_scope_title">Вход по QR даёт больше прав, чем вход через OAuth</strong><br>
             <span data-i18n="cookie_qr_scope_desc">OAuth даёт сервису доступ только к API умного дома. При входе по QR сервис получает cookie веб-сессии вашего аккаунта Яндекса (Session_id) и использует её для неофициального Quasar API: синтез речи и команды на колонках. Cookie хранится зашифрованной, пока вы не отключите Quasar или не удалите аккаунт.</span>
           </div>
-          <button id="qr-start-btn" type="button" class="btn btn-primary" data-i18n="cookie_qr_start">Показать QR-код для входа</button>
+          <button id="qr-start-btn" type="button" class="mx-button" data-i18n="cookie_qr_start">Показать QR-код для входа</button>
           <div class="qr-frame" id="qr-frame" hidden>
             <div class="qr-spinner" id="qr-spinner"></div>
           </div>
@@ -2481,9 +2481,9 @@ export function createHttpServer(
             Ожидание сканирования QR-кода...
           </div>
           <div class="s-8cb777">
-            <a id="qr-mobile-btn" href="#" target="_blank" rel="noopener" class="btn btn-primary s-5790ff" data-i18n="cookie_qr_mobile_btn">Открыть в приложении Яндекс</a>
-            <button id="qr-refresh-btn" type="button" class="btn btn-secondary s-5790ff" data-i18n="cookie_qr_refresh">Обновить QR-код</button>
-            <a id="qr-home-btn" href="/" class="btn btn-primary s-5790ff" data-i18n="cookie_btn_home">Вернуться на главную</a>
+            <a id="qr-mobile-btn" href="#" target="_blank" rel="noopener" class="mx-button s-5790ff" data-i18n="cookie_qr_mobile_btn">Открыть в приложении Яндекс</a>
+            <button id="qr-refresh-btn" type="button" class="mx-button mx-button--quiet s-5790ff" data-i18n="cookie_qr_refresh">Обновить QR-код</button>
+            <a id="qr-home-btn" href="/" class="mx-button s-5790ff" data-i18n="cookie_btn_home">Вернуться на главную</a>
           </div>
         </div>
 
@@ -2514,8 +2514,8 @@ export function createHttpServer(
               <label class="s-d81573" for="cookieInput" data-i18n="cookie_label">Значение Cookie (Session_id):</label>
               <textarea id="cookieInput" class="form-textarea" placeholder="Session_id=3:17... или значение Session_id" data-i18n-placeholder="cookie_placeholder" required spellcheck="false"></textarea>
               <div class="s-b12d12">
-                <button type="submit" id="saveBtn" class="btn btn-primary" data-i18n="cookie_btn_save">Сохранить и проверить</button>
-                <a href="/" class="btn btn-secondary" data-i18n="cookie_btn_home">Вернуться на главную</a>
+                <button type="submit" id="saveBtn" class="mx-button" data-i18n="cookie_btn_save">Сохранить и проверить</button>
+                <a href="/" class="mx-button mx-button--quiet" data-i18n="cookie_btn_home">Вернуться на главную</a>
               </div>
             </form>
             <div id="status" class="alert s-46936a"></div>

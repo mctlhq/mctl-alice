@@ -40,8 +40,8 @@ export function renderAboutPage(baseUrl: string): string {
     </div>
 
     <div class="s-4ef6bf">
-      <a href="/" class="btn btn-primary" data-i18n="nav_home">На главную</a>
-      <a href="/privacy" class="btn btn-secondary" data-i18n="nav_privacy">Конфиденциальность</a>
+      <a href="/" class="mx-button" data-i18n="nav_home">На главную</a>
+      <a href="/privacy" class="mx-button mx-button--quiet" data-i18n="nav_privacy">Конфиденциальность</a>
     </div>
   `;
 }
@@ -90,8 +90,8 @@ export function renderPrivacyPage(baseUrl: string): string {
     </div>
 
     <div class="s-4ef6bf">
-      <a href="/" class="btn btn-primary" data-i18n="nav_home">На главную</a>
-      <a href="/terms" class="btn btn-secondary" data-i18n="nav_terms">Условия использования</a>
+      <a href="/" class="mx-button" data-i18n="nav_home">На главную</a>
+      <a href="/terms" class="mx-button mx-button--quiet" data-i18n="nav_terms">Условия использования</a>
     </div>
   `;
 }
@@ -125,8 +125,8 @@ export function renderTermsPage(baseUrl: string): string {
     </div>
 
     <div class="s-4ef6bf">
-      <a href="/" class="btn btn-primary" data-i18n="nav_home">На главную</a>
-      <a href="/security" class="btn btn-secondary" data-i18n="nav_security">Безопасность</a>
+      <a href="/" class="mx-button" data-i18n="nav_home">На главную</a>
+      <a href="/security" class="mx-button mx-button--quiet" data-i18n="nav_security">Безопасность</a>
     </div>
   `;
 }
@@ -164,8 +164,8 @@ export function renderSecurityPage(baseUrl: string): string {
     </div>
 
     <div class="s-4ef6bf">
-      <a href="/" class="btn btn-primary" data-i18n="nav_home">На главную</a>
-      <a href="/about" class="btn btn-secondary" data-i18n="nav_about">О сервисе</a>
+      <a href="/" class="mx-button" data-i18n="nav_home">На главную</a>
+      <a href="/about" class="mx-button mx-button--quiet" data-i18n="nav_about">О сервисе</a>
     </div>
   `;
 }
@@ -203,8 +203,8 @@ export function renderNotFoundPage(): string {
     <h1 class="page-title" data-i18n="notfound_title">Страница не найдена</h1>
     <p class="s-d8f4e6" data-i18n="notfound_desc">Такой страницы нет. Возможно, ссылка устарела или в адресе опечатка.</p>
     <div class="s-4ef6bf">
-      <a href="/" class="btn btn-primary" data-i18n="nav_home">На главную</a>
-      <a href="/setup" class="btn btn-secondary" data-i18n="nav_setup">Подключение</a>
+      <a href="/" class="mx-button" data-i18n="nav_home">На главную</a>
+      <a href="/setup" class="mx-button mx-button--quiet" data-i18n="nav_setup">Подключение</a>
     </div>
   `;
 }
@@ -220,12 +220,9 @@ export function renderSetupPage(siteUrl: string): string {
     <h1 class="page-title" data-i18n="setup_page_h1">Как подключить Алису и Яндекс Станцию к ChatGPT или Claude</h1>
     <p class="s-d8f4e6" data-i18n="setup_page_lead">mctl-alice — независимый MCP-сервер: он подключает Яндекс Станцию и устройства из «Дома с Алисой» к ChatGPT или Claude. Добавьте адрес сервера, войдите через Яндекс ID и выберите разрешения. После подключения ассистент сможет показывать устройства и выполнять разрешённые действия.</p>
 
-    <div class="endpoint">
-      <span class="label">MCP URL</span>
+    <div class="mx-endpoint setup-endpoint">
       <code id="mcp-url">${mcpUrl}</code>
-    </div>
-    <div class="cta-row">
-      <button class="btn btn-primary" id="copy-url" type="button" data-idle="Скопировать MCP URL" data-done="Скопировано!">Скопировать MCP URL</button>
+      <button class="mx-button" id="copy-url" type="button" aria-label="Copy MCP URL">Copy</button>
     </div>
 
     <div class="s-71e873 setup-sections">
@@ -301,8 +298,8 @@ export function renderSetupPage(siteUrl: string): string {
     </div>
 
     <div class="s-4ef6bf">
-      <a href="/account" class="btn btn-primary" data-i18n="setup_btn_account">Личный кабинет</a>
-      <a href="/" class="btn btn-secondary" data-i18n="nav_home">На главную</a>
+      <a href="/account" class="mx-button" data-i18n="setup_btn_account">Личный кабинет</a>
+      <a href="/" class="mx-button mx-button--quiet" data-i18n="nav_home">На главную</a>
     </div>
   `;
 }

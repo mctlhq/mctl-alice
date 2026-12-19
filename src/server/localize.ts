@@ -168,12 +168,5 @@ export function localizePage(
   if (dict.meta_og_image_alt) {
     out = out.replace(/(<meta property="og:image:alt" content=")[^"]*(")/, (_m, a, b) => a + esc(dict.meta_og_image_alt) + b);
   }
-  if (/\sid="copy-url"/.test(out) && dict.hero_copy_idle) {
-    out = out.replace(/<button[^>]*\sid="copy-url"[^>]*>[\s\S]*?<\/button>/, (btn) => {
-      let tag = /^<button[^>]*>/.exec(btn)![0];
-      tag = setAttr(setAttr(tag, "data-idle", dict.hero_copy_idle), "data-done", dict.hero_copy_done);
-      return tag + esc(dict.hero_copy_idle) + "</button>";
-    });
-  }
   return out;
 }

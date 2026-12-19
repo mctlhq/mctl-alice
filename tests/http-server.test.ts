@@ -277,7 +277,7 @@ describe("HTTP Server & ChatGPT REST API", () => {
     expect(res.headers.get("content-type")).toContain("text/html");
     const text = await res.text();
     expect(text).toContain("mctl-alice");
-    expect(text).toContain("BETA");
+    expect(text).toContain("Model Context Protocol · Beta");
     expect(text).toContain("alice_send_command");
     expect(text).not.toContain("lang-switcher");
     expect(text).not.toMatch(/[А-Яа-яЁё]/);

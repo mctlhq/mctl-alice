@@ -140,82 +140,63 @@
 
 <main id="main" tabindex="-1">
 
-<section class="hero wrap">
-  <div class="eyebrow-row">
-    <p class="eyebrow" data-i18n="hero_eyebrow">Model Context Protocol</p>
-
+<section class="mx-hero wrap">
+  <p class="mx-hero-eyebrow" data-i18n="hero_eyebrow">Model Context Protocol · Beta</p>
+  <h1 class="mx-hero-title" data-i18n-html="hero_title">Управляйте Яндекс Станцией</h1>
+  <p class="mx-hero-lead" data-i18n="hero_lead">Попросите Claude или ChatGPT изменить громкость, поставить музыку на паузу или запустить сценарий умного дома.</p>
+  <div class="mx-hero-actions">
+    <a class="mx-button" href="/setup" data-i18n="hero_connect_btn">Подключить ассистента</a>
+    <a class="mx-button mx-button--quiet" href="/auth/login" data-i18n="hero_login_btn">Войти через Яндекс</a>
   </div>
-  <h1 data-i18n-html="hero_title">Управляйте Яндекс Станцией</h1>
-  <p class="page-kicker"><span class="chip-beta">BETA</span></p>
-  <p class="lead" data-i18n="hero_lead">Попросите Claude или ChatGPT изменить громкость, поставить музыку на паузу или запустить сценарий умного дома.</p>
 
-  <div class="endpoint">
-    <span class="label">Endpoint</span>
+  <div class="mx-endpoint hero-endpoint">
     <code id="mcp-url">https://alice.mctl.ai/mcp</code>
-  </div>
-
-  <div class="cta-row">
-    <a class="btn btn-primary" href="/setup" data-i18n="hero_connect_btn">Подключить ассистента</a>
-    <button class="btn btn-secondary" id="copy-url" type="button" data-idle="Скопировать MCP URL" data-done="Скопировано!">Скопировать MCP URL</button>
-    <a class="btn btn-secondary" href="/auth/login" data-i18n="hero_login_btn">Войти через Яндекс</a>
-  </div>
-
-  <div class="stats-strip" id="usage-stats" hidden>
-    <div class="stat"><span class="stat-value" id="stat-calls">&ndash;</span><span class="stat-label" data-i18n="stats_calls">Вызовов инструментов</span></div>
-    <div class="stat"><span class="stat-value" id="stat-accounts">&ndash;</span><span class="stat-label" data-i18n="stats_accounts">Подключили ассистента</span></div>
-    <div class="stat"><span class="stat-value" id="stat-active">&ndash;</span><span class="stat-label" data-i18n="stats_active">Активны за 30 дней</span></div>
-    <div class="stat"><span class="stat-value" id="stat-online">&ndash;</span><span class="stat-label" data-i18n="stats_online">Сессий онлайн сейчас</span></div>
-    <div class="stats-by-assistant">
-      <span class="stats-by-label" data-i18n="stats_by">Кто подключил</span>
-      <span class="stats-chip"><b id="stat-chatgpt">&ndash;</b> ChatGPT</span>
-      <span class="stats-chip"><b id="stat-claude">&ndash;</b> Claude</span>
-      <span class="stats-chip"><b id="stat-other">&ndash;</b> <span data-i18n="stats_other">Другие</span></span>
-    </div>
+    <button class="mx-button mx-button--quiet" id="copy-url" type="button" aria-label="Copy MCP URL">Copy</button>
   </div>
 </section>
 
-<section class="wrap" id="features">
+<section class="wrap mx-section" id="features">
   <div class="section-head">
-    <h2 data-i18n="features_title">Возможности</h2>
+    <h2 class="mx-title" data-i18n="features_title">Возможности</h2>
     <p data-i18n="features_subtitle">Все ключевые сценарии взаимодействия с голосовым помощником Алиса в виде стандартных инструментов MCP.</p>
   </div>
   <div class="card-grid">
-    <div class="card">
+    <div class="card mx-card">
       <div class="card-icon">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
       </div>
       <h3 data-i18n="card_cmd_title">Симуляция голосовых команд</h3>
       <p data-i18n="card_cmd_desc">Выполнение любых команд текстом ровно так, как если бы вы произнесли их вслух в микрофон колонки: «Включи джаз», «Какая погода завтра», «Выключи свет везде».</p>
     </div>
-    <div class="card">
+    <div class="card mx-card">
       <div class="card-icon">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
       </div>
       <h3 data-i18n="card_tts_title">Произвольная речь (TTS)</h3>
       <p data-i18n="card_tts_desc">Озвучивание любого произвольного текста через выбранную колонку. Идеально для голосовых уведомлений, напоминаний, утренних сводок и ответов ассистента.</p>
     </div>
-    <div class="card">
+    <div class="card mx-card">
       <div class="card-icon">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
       </div>
       <h3 data-i18n="card_vol_title">Управление громкостью</h3>
       <p data-i18n="card_vol_desc">Точная регулировка громкости от 1 до 10 для конкретной колонки, комнаты или устройства по умолчанию.</p>
     </div>
-    <div class="card">
+    <div class="card mx-card">
       <div class="card-icon">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
       </div>
       <h3 data-i18n="card_media_title">Управление медиа-плеером</h3>
       <p data-i18n="card_media_desc">Пауза, возобновление проигрывания, остановка трека, переключение на следующий или предыдущий трек в Яндекс Музыке.</p>
     </div>
-    <div class="card">
+    <div class="card mx-card">
       <div class="card-icon">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
       </div>
       <h3 data-i18n="card_discovery_title">Обнаружение умного дома</h3>
       <p data-i18n="card_discovery_desc">Автоматическое получение списка всех колонок, комнат, групп и умных устройств пользователя с информацией об их возможностях.</p>
     </div>
-    <div class="card">
+    <div class="card mx-card">
       <div class="card-icon">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
       </div>
@@ -225,9 +206,9 @@
   </div>
 </section>
 
-<section class="wrap" id="tools">
+<section class="wrap mx-section" id="tools">
   <div class="section-head">
-    <h2 data-i18n="tools_title">Инструменты MCP</h2>
+    <h2 class="mx-title" data-i18n="tools_title">Инструменты MCP</h2>
     <p data-i18n="tools_subtitle">Набор инструментов, регистрируемых сервером mctl-alice. AI-ассистент вызывает их автоматически в диалоге.</p>
   </div>
   <div class="table-scroll">
@@ -282,9 +263,9 @@
   </div>
 </section>
 
-<section class="wrap" id="prompts">
+<section class="wrap mx-section" id="prompts">
   <div class="section-head">
-    <h2 data-i18n="prompts_title">Примеры запросов к ассистенту</h2>
+    <h2 class="mx-title" data-i18n="prompts_title">Примеры запросов к ассистенту</h2>
     <p data-i18n="prompts_subtitle">После подключения просто общайтесь с вашим AI-ассистентом на естественном языке.</p>
   </div>
   <ul class="steps">
@@ -297,9 +278,9 @@
   </ul>
 </section>
 
-<section class="wrap" id="setup">
+<section class="wrap mx-section" id="setup">
   <div class="section-head">
-    <h2 data-i18n="setup_title">Как подключить</h2>
+    <h2 class="mx-title" data-i18n="setup_title">Как подключить</h2>
     <p data-i18n="setup_subtitle">Три простых шага для подключения к вашим любимым AI-клиентам.</p>
   </div>
   <ol class="steps">
@@ -324,9 +305,9 @@
   </ol>
 </section>
 
-<section class="wrap" id="faq">
+<section class="wrap mx-section" id="faq">
   <div class="section-head">
-    <h2 data-i18n="faq_title">Частые вопросы</h2>
+    <h2 class="mx-title" data-i18n="faq_title">Частые вопросы</h2>
   </div>
   <div class="faq-list">
     <details class="faq-item">
@@ -356,13 +337,13 @@
   </div>
 </section>
 
-<section class="wrap" id="ecosystem" aria-labelledby="ecosystem-title">
+<section class="wrap mx-section" id="ecosystem" aria-labelledby="ecosystem-title">
   <div class="section-head">
     <h2 id="ecosystem-title" data-i18n="ecosystem_title">Больше возможностей с MCTL</h2>
     <p data-i18n="ecosystem_subtitle">Подключите другие инструменты к AI-ассистенту.</p>
   </div>
   <div class="card-grid">
-    <div class="card">
+    <div class="card mx-card">
       <h3><a href="https://tg.mctl.ai/" data-i18n="ecosystem_telegram_title">Telegram для AI-ассистентов</a></h3>
       <p data-i18n="ecosystem_telegram_desc">Подключите Telegram к Claude и ChatGPT через MCP, чтобы работать с чатами и сообщениями.</p>
     </div>

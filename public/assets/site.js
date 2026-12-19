@@ -59,9 +59,9 @@
     copy.addEventListener("click", function () {
       navigator.clipboard.writeText(mcpUrl).then(function () {
         if (copyTimer) clearTimeout(copyTimer);
-        copy.textContent = copy.dataset.done || "Copied!";
+        copy.textContent = "Copied!";
         copyTimer = setTimeout(function () {
-          copy.textContent = copy.dataset.idle || "Copy MCP URL";
+          copy.textContent = "Copy";
           copyTimer = null;
         }, 1600);
       });
@@ -79,20 +79,12 @@
       nav_login_short: "Sign in",
       nav_cookie: "Quasar Cookie",
       nav_github: "GitHub",
-      hero_eyebrow: "Model Context Protocol",
+      hero_eyebrow: "Model Context Protocol · Beta",
       hero_title: "Control your Yandex Station",
       hero_lead: "Ask Claude or ChatGPT to adjust the volume, pause music or run a smart home routine.",
       meta_og_image_alt: "mctl-alice: AI assistants for Alice speakers and Yandex Smart Home",
       jsonld_description: "Alice MCP: a Model Context Protocol server for Yandex Station speakers and smart home",
-      hero_copy_idle: "Copy MCP URL",
-      hero_copy_done: "Copied!",
       hero_login_btn: "Log in with Yandex",
-      stats_calls: "Tool calls",
-      stats_accounts: "Connected an assistant",
-      stats_by: "Connected via",
-      stats_other: "Others",
-      stats_active: "Active last 30 days",
-      stats_online: "Sessions online now",
       features_title: "Capabilities",
       features_subtitle: "All key interaction scenarios with the Alice voice assistant available as standard MCP tools.",
       card_cmd_title: "Voice Command Simulation",
@@ -362,44 +354,6 @@
 
   updateUrls();
 
-  // ── Live usage numbers (home page only) ─────────────────────────────────
-  // The strip stays hidden until the first successful answer, so a failed or
-  // not-yet-ready /api/stats never shows zeros.
-  var statsBox = document.getElementById("usage-stats");
-  if (statsBox) {
-    var fmt = function (n) {
-      try { return new Intl.NumberFormat("en-US").format(n); } catch (e) { return String(n); }
-    };
-    // Tool calls grow without bound: from 1000 on, show full thousands only.
-    var fmtThousands = function (n) {
-      return n < 1000 ? String(n) : Math.floor(n / 1000) + "k";
-    };
-    var setStat = function (id, n, format) {
-      var el = document.getElementById(id);
-      if (el && typeof n === "number" && isFinite(n)) el.textContent = (format || fmt)(n);
-    };
-    var loadStats = function () {
-      if (document.hidden) return;
-      fetch("/api/stats", { headers: { Accept: "application/json" }, cache: "no-cache" })
-        .then(function (res) { return res.ok ? res.json() : null; })
-        .then(function (d) {
-          if (!d) return;
-          setStat("stat-calls", d.toolCalls, fmtThousands);
-          setStat("stat-accounts", d.connectedAccounts);
-          setStat("stat-active", d.activeUsers30d);
-          setStat("stat-online", d.sessionsOnline);
-          if (d.assistants) {
-            setStat("stat-chatgpt", d.assistants.chatgpt);
-            setStat("stat-claude", d.assistants.claude);
-            setStat("stat-other", d.assistants.other);
-          }
-          statsBox.hidden = false;
-        })
-        .catch(function () {});
-    };
-    loadStats();
-    setInterval(loadStats, 60000);
-  }
 
   // ── Confirm before destructive forms ────────────────────────────────────
   // Forms carry data-confirm instead of inline onsubmit handlers, which the

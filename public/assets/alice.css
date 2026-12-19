@@ -7,19 +7,11 @@ html.mx-site {
 }
 .mx-site .wrap { width: var(--mx-width); max-width: none; padding-inline: 0; }
 .mx-site main.wrap .form-card { max-width: 780px; margin-inline: 0; }
-.mx-site .hero { padding-block: clamp(2rem,5vw,4rem); }
-.mx-site .hero h1 { font: 300 clamp(2rem,5.6vw,4rem)/1.08 var(--mx-display); max-width: 17ch; min-height: 2lh; }
-.mx-site .hero .lead { max-width: 34rem; font: 440 1.125rem/1.55 var(--mx-type); min-height: 3lh; }
-.hero .cta-row { display: grid; grid-template-columns: repeat(3,minmax(0, 15rem)); }
-.hero .cta-row > * { justify-content: center; text-align: center; min-height: 48px; }
-@media(max-width:800px) {
-  .hero .cta-row { grid-template-columns: minmax(0,22rem); }
+
+.hero-endpoint {
+  width: min(30rem, 100%);
+  margin-top: 1.5rem;
 }
-@media(max-width:540px) {
-  .hero .cta-row { grid-template-columns: minmax(0,1fr); }
-  .mx-site .hero .lead { font-size: 1rem; min-height: 4lh; }
-}
-@media(max-width:380px) {
-  .mx-site .hero h1 { font-size: 1.8rem; }
-  .mx-site .hero .lead { min-height: 5lh; }
+.setup-endpoint {
+  margin-top: 1.5rem;
 }

@@ -208,10 +208,10 @@
 
 <section class="wrap mx-section" id="tools">
   <div class="section-head">
-    <h2 class="mx-title" data-i18n="tools_title">Инструменты MCP</h2>
+    <h2 class="mx-title" id="tools-title" data-i18n="tools_title">Инструменты MCP</h2>
     <p data-i18n="tools_subtitle">Набор инструментов, регистрируемых сервером mctl-alice. AI-ассистент вызывает их автоматически в диалоге.</p>
   </div>
-  <div class="table-scroll">
+  <div class="mx-table" role="region" aria-labelledby="tools-title" tabindex="0">
     <table>
       <thead>
         <tr>
@@ -283,9 +283,9 @@
     <h2 class="mx-title" data-i18n="setup_title">Как подключить</h2>
     <p data-i18n="setup_subtitle">Три простых шага для подключения к вашим любимым AI-клиентам.</p>
   </div>
-  <ol class="steps">
+  <ol class="mx-steps">
     <li>
-      <strong data-i18n="setup_step1_title">Шаг 1. Добавьте коннектор в вашего AI-ассистента:</strong>
+      <strong data-i18n="setup_step1_title">Добавьте коннектор в вашего AI-ассистента:</strong>
       <br><span data-i18n="setup_step1_endpoint_label">Используйте публичный эндпоинт:</span> <code class="mcp-url-slot">https://alice.mctl.ai/mcp</code>
       <br><br>
       <div data-i18n-html="setup_step1_claude">• <strong>Claude.ai</strong>: перейдите в <em>Customize → Connectors → “+” → Add custom connector</em>, вставьте URL <code class="mcp-url-slot">https://alice.mctl.ai/mcp</code> (или SSE: <code class="sse-url-slot">https://alice.mctl.ai/sse</code>) и нажмите <em>Add</em>.</div>
@@ -295,11 +295,11 @@
       <a href="/setup" data-i18n="setup_more_link">Как подключить Алису к ChatGPT или Claude: пошаговая инструкция →</a>
     </li>
     <li>
-      <strong data-i18n="setup_step2_title">Шаг 2. Авторизуйтесь в Яндексе (OAuth):</strong>
+      <strong data-i18n="setup_step2_title">Авторизуйтесь в Яндексе (OAuth):</strong>
       <br><span data-i18n-html="setup_step2_desc">При подключении через ChatGPT или Claude.ai окно авторизации Яндекса откроется автоматически. Вы также можете выполнить вход заранее на странице <a href="/auth/login">/auth/login</a>. Это свяжет ваш токен управления умным домом с сессией MCP.</span>
     </li>
     <li>
-      <strong data-i18n="setup_step3_title">Шаг 3 (Опционально). Настройте Quasar Cookie для динамического TTS:</strong>
+      <strong data-i18n="setup_step3_title">Опционально. Настройте Quasar Cookie для динамического TTS:</strong>
       <br><span data-i18n-html="setup_step3_desc">Официальный API Умного дома Яндекса управляет устройствами и запускает сценарии. Для синтеза речи (TTS) и произвольных текстовых команд подключите неофициальный Quasar API на странице <a href="/auth/cookie">/auth/cookie</a>: он использует вашу веб-сессию Яндекса.</span>
     </li>
   </ol>
@@ -309,28 +309,28 @@
   <div class="section-head">
     <h2 class="mx-title" data-i18n="faq_title">Частые вопросы</h2>
   </div>
-  <div class="faq-list">
-    <details class="faq-item">
+  <div class="mx-faq">
+    <details>
       <summary data-i18n="faq_q1">Безопасно ли подключать умный дом через mctl-alice?</summary>
       <p data-i18n-html="faq_a1">Вход идёт через OAuth 2.1 с PKCE. Токены Яндекса хранятся зашифрованными (AES-256-GCM), а токены ИИ-клиентов — только в виде хешей. Устройствами умного дома сервис управляет через официальный API Умного дома Яндекса. Синтез речи и текстовые команды на колонках работают через Quasar — неофициальный API веб-интерфейса Яндекса. Он подключается только по вашему желанию и может перестать работать без предупреждения.</p>
     </details>
-    <details class="faq-item">
+    <details>
       <summary data-i18n="faq_q2">Какие модели колонок Яндекс Станция поддерживаются?</summary>
       <p data-i18n="faq_a2">Поддерживаются все актуальные модели: Яндекс Станция Макс, Станция Миди, Станция 2, Станция Лайт, Станция Мини, Станция Дуо Макс, а также сторонние устройства с поддержкой голосового помощника Алиса.</p>
     </details>
-    <details class="faq-item">
+    <details>
       <summary data-i18n="faq_q3">В чем разница между IoT API и Quasar API?</summary>
       <p data-i18n-html="faq_a3">API Умного дома Яндекса — официальный и документированный: он показывает устройства, их состояние и сценарии и управляет ими. Quasar — неофициальный внутренний API, которым пользуется веб-интерфейс Яндекса. Для него нужна ваша веб-сессия Яндекса, и через него работают синтез речи (TTS) и текстовые команды. Яндекс не поддерживает Quasar для сторонних сервисов, а сессия даёт доступ шире, чем OAuth, поэтому подключайте его только если вам нужны эти функции.</p>
     </details>
-    <details class="faq-item">
+    <details>
       <summary data-i18n="faq_q4">Можно ли управлять устройствами умного дома других брендов?</summary>
       <p data-i18n="faq_a4">Да! Любое устройство (лампочки, розетки, реле, роботы-пылесосы, кондиционеры), привязанное к вашему умному дому в приложении «Дом с Алисой», доступно для симуляции команд и запуска через сценарии.</p>
     </details>
-    <details class="faq-item">
+    <details>
       <summary data-i18n="faq_q5">Как подключить Алису к ChatGPT?</summary>
       <p data-i18n-html="faq_a5">В ChatGPT откройте пользовательские подключения (Plugins / Custom MCP) и укажите адрес сервера: <code>https://alice.mctl.ai/mcp</code>. Авторизуйтесь через Яндекс ID и подтвердите доступ к устройствам. После этого ChatGPT сможет отвечать на вопросы о состоянии умного дома и управлять им. Пошаговые действия описаны в <a href="/setup">инструкции по подключению</a>.</p>
     </details>
-    <details class="faq-item">
+    <details>
       <summary data-i18n="faq_q6">Как подключить Яндекс Станцию к ChatGPT и воспроизводить речь?</summary>
       <p data-i18n-html="faq_a6">Для управления колонками и синтеза речи подключите режим Quasar в <a href="/account">личном кабинете</a>. Это позволит ChatGPT передавать фразы для озвучивания на колонку через инструмент <code>alice_say_phrase</code> (TTS) или запускать команды через <code>alice_send_command</code>.</p>
     </details>

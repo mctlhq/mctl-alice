@@ -10,163 +10,135 @@ function escapeHtml(str: string): string {
 
 export function renderAboutPage(baseUrl: string): string {
   return `
-    <h1 class="page-title" data-i18n="about_title">О сервисе mctl-alice</h1>
-    <p class="s-d8f4e6" data-i18n="about_subtitle">
+    <h1 data-i18n="about_title">О сервисе mctl-alice</h1>
+    <p class="mx-hero-lead" data-i18n="about_subtitle">
       MCP-сервер и мост для подключения ИИ-ассистентов к Умному дому и колонкам Яндекса.
     </p>
 
-    <div class="s-89dbb6">
-      <div class="s-8f4f37">
-        <h2 class="section-title s-96cfba" data-i18n="about_arch_title">Архитектура и изоляция</h2>
-        <p class="s-3b8e6c" data-i18n="about_arch_desc">
-          Сервис работает в многопользовательском (multi-tenant) режиме. Учетные данные и токены пользователей хранятся в зашифрованном виде (AES-256-GCM) с привязкой к идентификатору пользователя в качестве AAD (Additional Authenticated Data). Эта привязка не даёт использовать зашифрованное значение одного аккаунта в другом. Ключ шифрования у всех аккаунтов общий, поэтому доступ между ними разграничивает код сервиса.
-        </p>
-      </div>
+    <section>
+      <h2 data-i18n="about_arch_title">Архитектура и изоляция</h2>
+      <p data-i18n="about_arch_desc">
+        Сервис работает в многопользовательском (multi-tenant) режиме. Учетные данные и токены пользователей хранятся в зашифрованном виде (AES-256-GCM) с привязкой к идентификатору пользователя в качестве AAD (Additional Authenticated Data). Эта привязка не даёт использовать зашифрованное значение одного аккаунта в другом. Ключ шифрования у всех аккаунтов общий, поэтому доступ между ними разграничивает код сервиса.
+      </p>
+    </section>
 
-      <div class="s-8f4f37">
-        <h2 class="section-title s-96cfba" data-i18n="about_operator_title">Контакты</h2>
-        <p class="s-3b8e6c" data-i18n-html="about_operator_desc">
-          <strong>Поддержка:</strong> <a href="mailto:support@mctl.ai">support@mctl.ai</a><br>
-          <strong>Безопасность:</strong> <a href="mailto:security@mctl.ai">security@mctl.ai</a>
-        </p>
-      </div>
+    <section>
+      <h2 data-i18n="about_operator_title">Контакты</h2>
+      <p data-i18n-html="about_operator_desc">
+        <strong>Поддержка:</strong> <a href="mailto:support@mctl.ai">support@mctl.ai</a><br>
+        <strong>Безопасность:</strong> <a href="mailto:security@mctl.ai">security@mctl.ai</a>
+      </p>
+    </section>
 
-      <div class="s-8f4f37">
-        <h2 class="section-title s-96cfba" data-i18n="about_license_title">Открытый исходный код</h2>
-        <p class="s-3b8e6c" data-i18n-html="about_license_desc">
-          mctl-alice разрабатывается как открытое ПО под лицензией Apache 2.0. Вы можете развернуть собственный экземпляр сервиса на своем сервере или в локальной сети. Исходный код доступен в <a href="https://github.com/mctlhq/mctl-alice" target="_blank" rel="noopener">репозитории GitHub</a>.
-        </p>
-      </div>
-    </div>
-
-    <div class="s-4ef6bf">
-      <a href="/" class="mx-button" data-i18n="nav_home">На главную</a>
-      <a href="/privacy" class="mx-button mx-button--quiet" data-i18n="nav_privacy">Конфиденциальность</a>
-    </div>
+    <section>
+      <h2 data-i18n="about_license_title">Открытый исходный код</h2>
+      <p data-i18n-html="about_license_desc">
+        mctl-alice разрабатывается как открытое ПО под лицензией Apache 2.0. Вы можете развернуть собственный экземпляр сервиса на своем сервере или в локальной сети. Исходный код доступен в <a href="https://github.com/mctlhq/mctl-alice" target="_blank" rel="noopener">репозитории GitHub</a>.
+      </p>
+    </section>
   `;
 }
 
 export function renderPrivacyPage(baseUrl: string): string {
   return `
-    <h1 class="page-title" data-i18n="privacy_title">Политика конфиденциальности</h1>
-    <p class="s-d8f4e6" data-i18n="privacy_version">Обновлено 6 ноября 2026</p>
+    <h1 data-i18n="privacy_title">Политика конфиденциальности</h1>
+    <p class="mx-updated" data-i18n="privacy_version">Обновлено 6 ноября 2026</p>
 
-    <div class="s-71e873">
-      <div class="s-8f4f37">
-        <h2 class="section-title s-96cfba" data-i18n="privacy_sec1_title">1. Собираемые данные</h2>
-        <div data-i18n-html="privacy_sec1_desc">
-          <p class="s-2a0ca8">Что мы храним, зачем и как долго:</p><ul class="s-a0190f"><li><strong>Аккаунт:</strong> Яндекс UID, логин и отображаемое имя. Хранятся, пока вы не удалите аккаунт.</li><li><strong>Доступ к Яндексу:</strong> OAuth access и refresh токены Яндекса и, если вы подключили Quasar, cookie веб-сессии Яндекса. Зашифрованы AES-256-GCM, хранятся до удаления аккаунта (cookie — до отключения Quasar).</li><li><strong>Доступ ИИ-клиентов:</strong> регистрации клиентов (название и адреса возврата), коды авторизации (действуют 5 минут) и токены MCP (действуют 30 дней). Коды и токены хранятся только в виде SHA-256 хешей.</li><li><strong>Вход и сессии:</strong> сессия личного кабинета (действует 30 дней, хранится как хеш) и временные записи входа, согласия и QR (действуют 5–10 минут). Истёкшие коды, токены, сессии и временные записи удаляются в течение 6 часов.</li><li><strong>Счётчик вызовов:</strong> число вызовов инструментов за день по каждому аккаунту, для статистики сервиса. Удаляется вместе с аккаунтом.</li><li><strong>Сценарии колонок:</strong> идентификаторы сценариев <code>mctl-*</code>, которые сервис создал в вашем Умном доме, чтобы удалить их при отключении.</li><li><strong>Телеметрия устройств:</strong> в облачном режиме не собирается. Показания, записанные до 21 октября 2026 года, удаляются автоматически через 30 дней после записи.</li><li><strong>Аналитика посещаемости:</strong> для подсчёта просмотров страниц сервис использует собственную инсталляцию Umami на <code>stats.mctl.ai</code>. Umami не использует cookie и не хранит IP-адрес в открытом виде: идентификатор сессии вычисляется из IP-адреса и данных браузера с солью, которая меняется раз в месяц. Сохраняются адрес страницы, источник перехода, браузер, ОС, устройство, размер экрана, язык, а также страна, регион и город, определённые по IP-адресу. Записи удаляются через 2 года. Третьим лицам эти данные не передаются.</li></ul><p class="s-2a0ca8">Данные хранятся в PostgreSQL на серверах Hetzner в Германии. Ежедневные резервные копии хранятся 14 дней в Cloudflare R2. Трафик к сайту проходит через Cloudflare. Мы не продаём данные и не передаём их никому, кроме этих провайдеров инфраструктуры и самого Яндекса, к API которого идут ваши запросы.</p>
-        </div>
+    <section>
+      <h2 data-i18n="privacy_sec1_title">Собираемые данные</h2>
+      <div data-i18n-html="privacy_sec1_desc">
+        <p>Что мы храним, зачем и как долго:</p><ul><li><strong>Аккаунт:</strong> Яндекс UID, логин и отображаемое имя. Хранятся, пока вы не удалите аккаунт.</li><li><strong>Доступ к Яндексу:</strong> OAuth access и refresh токены Яндекса и, если вы подключили Quasar, cookie веб-сессии Яндекса. Зашифрованы AES-256-GCM, хранятся до удаления аккаунта (cookie — до отключения Quasar).</li><li><strong>Доступ ИИ-клиентов:</strong> регистрации клиентов (название и адреса возврата), коды авторизации (действуют 5 минут) и токены MCP (действуют 30 дней). Коды и токены хранятся только в виде SHA-256 хешей.</li><li><strong>Вход и сессии:</strong> сессия личного кабинета (действует 30 дней, хранится как хеш) и временные записи входа, согласия и QR (действуют 5–10 минут). Истёкшие коды, токены, сессии и временные записи удаляются в течение 6 часов.</li><li><strong>Счётчик вызовов:</strong> число вызовов инструментов за день по каждому аккаунту, для статистики сервиса. Удаляется вместе с аккаунтом.</li><li><strong>Сценарии колонок:</strong> идентификаторы сценариев <code>mctl-*</code>, которые сервис создал в вашем Умном доме, чтобы удалить их при отключении.</li><li><strong>Телеметрия устройств:</strong> в облачном режиме не собирается. Показания, записанные до 21 октября 2026 года, удаляются автоматически через 30 дней после записи.</li><li><strong>Аналитика посещаемости:</strong> для подсчёта просмотров страниц сервис использует собственную инсталляцию Umami на <code>stats.mctl.ai</code>. Umami не использует cookie и не хранит IP-адрес в открытом виде: идентификатор сессии вычисляется из IP-адреса и данных браузера с солью, которая меняется раз в месяц. Сохраняются адрес страницы, источник перехода, браузер, ОС, устройство, размер экрана, язык, а также страна, регион и город, определённые по IP-адресу. Записи удаляются через 2 года. Третьим лицам эти данные не передаются.</li></ul><p>Данные хранятся в PostgreSQL на серверах Hetzner в Германии. Ежедневные резервные копии хранятся 14 дней в Cloudflare R2. Трафик к сайту проходит через Cloudflare. Мы не продаём данные и не передаём их никому, кроме этих провайдеров инфраструктуры и самого Яндекса, к API которого идут ваши запросы.</p>
       </div>
+    </section>
 
-      <div class="s-8f4f37">
-        <h2 class="section-title s-96cfba" data-i18n="privacy_sec2_title">2. Модель угроз и защита данных (Threat Model)</h2>
-        <p class="s-2a0ca8" data-i18n-html="privacy_sec2_desc">
-          <strong>Шифрование at-rest:</strong> Все upstream токены и cookies хранятся в зашифрованном виде с алгоритмом AES-256-GCM. В качестве дополнительных аутентифицированных данных (AAD) используется User ID, что исключает перекрестную подмену токенов между аккаунтами.<br><br>
-          <strong>Честное раскрытие архитектурных границ:</strong> В силу архитектуры протокола MCP наш сервер выступает доверенным прокси-исполнителем между ИИ-клиентом и API Яндекса. В момент вызова инструмента токен расшифровывается в оперативной памяти процесса для выполнения запроса к Yandex API. Мы не заявляем о так называемом «Zero-Knowledge», так как любой серверный прокси неизбежно обрабатывает запрос в памяти.
-        </p>
-      </div>
+    <section>
+      <h2 data-i18n="privacy_sec2_title">Модель угроз и защита данных (Threat Model)</h2>
+      <p data-i18n-html="privacy_sec2_desc">
+        <strong>Шифрование at-rest:</strong> Все upstream токены и cookies хранятся в зашифрованном виде с алгоритмом AES-256-GCM. В качестве дополнительных аутентифицированных данных (AAD) используется User ID, что исключает перекрестную подмену токенов между аккаунтами.<br><br>
+        <strong>Честное раскрытие архитектурных границ:</strong> В силу архитектуры протокола MCP наш сервер выступает доверенным прокси-исполнителем между ИИ-клиентом и API Яндекса. В момент вызова инструмента токен расшифровывается в оперативной памяти процесса для выполнения запроса к Yandex API. Мы не заявляем о так называемом «Zero-Knowledge», так как любой серверный прокси неизбежно обрабатывает запрос в памяти.
+      </p>
+    </section>
 
-      <div class="s-8f4f37">
-        <h2 class="section-title s-96cfba" data-i18n="privacy_sec3_title">3. Особенности работы с колонками (Yandex Quasar)</h2>
-        <p class="s-2a0ca8" data-i18n-html="privacy_sec3_desc">
-          Чтобы колонка произнесла фразу или выполнила команду, сервис создаёт в вашем Умном доме сценарий <code>mctl-*</code> для этой колонки и переиспользует его. Сервис удаляет сценарии, когда вы отключаете Quasar или удаляете аккаунт. Если Яндекс не выполнит удаление, сценарий останется в вашем Умном доме, и его можно удалить там вручную. Текст фраз и команд передаётся Яндексу и обрабатывается по политике конфиденциальности ООО «Яндекс».
-        </p>
-      </div>
+    <section>
+      <h2 data-i18n="privacy_sec3_title">Особенности работы с колонками (Yandex Quasar)</h2>
+      <p data-i18n-html="privacy_sec3_desc">
+        Чтобы колонка произнесла фразу или выполнила команду, сервис создаёт в вашем Умном доме сценарий <code>mctl-*</code> для этой колонки и переиспользует его. Сервис удаляет сценарии, когда вы отключаете Quasar или удаляете аккаунт. Если Яндекс не выполнит удаление, сценарий останется в вашем Умном доме, и его можно удалить там вручную. Текст фраз и команд передаётся Яндексу и обрабатывается по политике конфиденциальности ООО «Яндекс».
+      </p>
+    </section>
 
-      <div class="s-8f4f37">
-        <h2 class="section-title s-96cfba" data-i18n="privacy_sec4_title">4. Полное удаление данных (Right to Erasure)</h2>
-        <p class="s-2a0ca8" data-i18n-html="privacy_sec4_desc">
-          Вы можете в любой момент отозвать доступ ИИ-клиентов и удалить аккаунт в <a href="/account">Личном кабинете</a>. При удалении мы сразу стираем из рабочей базы аккаунт, токены, сессии и cookie и удаляем созданные сервисом сценарии в вашем Умном доме. В резервных копиях данные остаются до истечения срока их хранения, около 14 дней. Отозвать доступ сервиса со стороны Яндекса можно в настройках Яндекс ID, в разделе доступов приложений.
-        </p>
-      </div>
+    <section>
+      <h2 data-i18n="privacy_sec4_title">Полное удаление данных (Right to Erasure)</h2>
+      <p data-i18n-html="privacy_sec4_desc">
+        Вы можете в любой момент отозвать доступ ИИ-клиентов и удалить аккаунт в <a href="/account">Личном кабинете</a>. При удалении мы сразу стираем из рабочей базы аккаунт, токены, сессии и cookie и удаляем созданные сервисом сценарии в вашем Умном доме. В резервных копиях данные остаются до истечения срока их хранения, около 14 дней. Отозвать доступ сервиса со стороны Яндекса можно в настройках Яндекс ID, в разделе доступов приложений.
+      </p>
+    </section>
 
-      <div class="s-8f4f37">
-        <h2 class="section-title s-96cfba" data-i18n="privacy_sec5_title">5. Кто управляет сервисом</h2>
-        <p class="s-2a0ca8" data-i18n-html="privacy_sec5_desc">
-          Сервисом управляет Dmitrii Mashkov. Вопросы о ваших данных и запросы на их удаление или копию присылайте на <a href="mailto:support@mctl.ai">support@mctl.ai</a>.
-        </p>
-      </div>
-    </div>
-
-    <div class="s-4ef6bf">
-      <a href="/" class="mx-button" data-i18n="nav_home">На главную</a>
-      <a href="/terms" class="mx-button mx-button--quiet" data-i18n="nav_terms">Условия использования</a>
-    </div>
+    <section>
+      <h2 data-i18n="privacy_sec5_title">Кто управляет сервисом</h2>
+      <p data-i18n-html="privacy_sec5_desc">
+        Сервисом управляет Dmitrii Mashkov. Вопросы о ваших данных и запросы на их удаление или копию присылайте на <a href="mailto:support@mctl.ai">support@mctl.ai</a>.
+      </p>
+    </section>
   `;
 }
 
 export function renderTermsPage(baseUrl: string): string {
   return `
-    <h1 class="page-title" data-i18n="terms_title">Условия использования</h1>
-    <p class="s-d8f4e6" data-i18n="terms_version">Обновлено 6 ноября 2026</p>
+    <h1 data-i18n="terms_title">Условия использования</h1>
+    <p class="mx-updated" data-i18n="terms_version">Обновлено 6 ноября 2026</p>
 
-    <div class="s-71e873">
-      <div class="s-8f4f37">
-        <h2 class="section-title s-96cfba" data-i18n="terms_sec1_title">1. Статус сервиса (Бета)</h2>
-        <p class="s-2a0ca8" data-i18n="terms_sec1_desc">
-          Сервис mctl-alice предоставляется на условиях «как есть» (as is). Мы прилагаем все усилия для обеспечения высокой доступности и стабильности, однако не гарантируем бесперебойную работу сторонних API Яндекса или AI-провайдеров.
-        </p>
-      </div>
+    <section>
+      <h2 data-i18n="terms_sec1_title">Статус сервиса (Бета)</h2>
+      <p data-i18n="terms_sec1_desc">
+        Сервис mctl-alice предоставляется на условиях «как есть» (as is). Мы прилагаем все усилия для обеспечения высокой доступности и стабильности, однако не гарантируем бесперебойную работу сторонних API Яндекса или AI-провайдеров.
+      </p>
+    </section>
 
-      <div class="s-8f4f37">
-        <h2 class="section-title s-96cfba" data-i18n="terms_sec2_title">2. Ответственность за физические устройства</h2>
-        <p class="s-2a0ca8" data-i18n="terms_sec2_desc">
-          Вы несете полную ответственность за любые действия, которые ИИ-ассистент производит в вашем умном доме (включение/выключение обогревателей, электроприборов, розеток, замков). Мы категорически не рекомендуем подключать к управлению ИИ критически опасные приборы без физических термопредохранителей и автоматических выключателей.
-        </p>
-      </div>
+    <section>
+      <h2 data-i18n="terms_sec2_title">Ответственность за физические устройства</h2>
+      <p data-i18n="terms_sec2_desc">
+        Вы несете полную ответственность за любые действия, которые ИИ-ассистент производит в вашем умном доме (включение/выключение обогревателей, электроприборов, розеток, замков). Мы категорически не рекомендуем подключать к управлению ИИ критически опасные приборы без физических термопредохранителей и автоматических выключателей.
+      </p>
+    </section>
 
-      <div class="s-8f4f37">
-        <h2 class="section-title s-96cfba" data-i18n="terms_sec3_title">3. Ограничения и лимиты (Fair Use)</h2>
-        <p class="s-2a0ca8" data-i18n="terms_sec3_desc">
-          Запрещается использование сервиса для спама, DDoS-атак, сканирования уязвимостей или попыток несанкционированного доступа к чужим тенантам. Исключение: исследования безопасности по правилам нашей Политики безопасности. Действуют автоматические ограничения по количеству запросов в минуту (rate limiting).
-        </p>
-      </div>
-    </div>
-
-    <div class="s-4ef6bf">
-      <a href="/" class="mx-button" data-i18n="nav_home">На главную</a>
-      <a href="/security" class="mx-button mx-button--quiet" data-i18n="nav_security">Безопасность</a>
-    </div>
+    <section>
+      <h2 data-i18n="terms_sec3_title">Ограничения и лимиты (Fair Use)</h2>
+      <p data-i18n="terms_sec3_desc">
+        Запрещается использование сервиса для спама, DDoS-атак, сканирования уязвимостей или попыток несанкционированного доступа к чужим тенантам. Исключение: исследования безопасности по правилам нашей Политики безопасности. Действуют автоматические ограничения по количеству запросов в минуту (rate limiting).
+      </p>
+    </section>
   `;
 }
 
 export function renderSecurityPage(baseUrl: string): string {
   return `
-    <h1 class="page-title" data-i18n="security_title">Политика безопасности и раскрытия уязвимостей</h1>
-    <p class="s-d8f4e6" data-i18n="security_lead">Vulnerability Disclosure Policy &amp; Safe Harbor</p>
+    <h1 data-i18n="security_title">Политика безопасности и раскрытия уязвимостей</h1>
+    <p class="mx-hero-lead" data-i18n="security_lead">Vulnerability Disclosure Policy &amp; Safe Harbor</p>
 
-    <div class="s-71e873">
-      <div class="s-8f4f37">
-        <h2 class="section-title s-96cfba" data-i18n="security_sec1_title">Safe Harbor для исследователей</h2>
-        <p class="s-2a0ca8" data-i18n="security_sec1_desc">
-          Мы приветствуем добросовестные исследования безопасности mctl-alice и не будем предпринимать юридических действий против исследователей, которые соблюдают эти правила. Тестируйте только на собственных аккаунтах и устройствах. Не получайте доступ к чужим данным и не изменяйте их; если такие данные оказались у вас случайно, прекратите просмотр, сообщите нам и удалите их. Не проводите DoS-атаки, рассылку спама и социальную инженерию. Сообщите об уязвимости нам и дайте разумное время на исправление до публичного раскрытия. Это обещание касается только нашего сервиса: на системы Яндекса, Cloudflare и других компаний оно не распространяется, и разрешить их тестирование мы не можем.
-        </p>
-      </div>
+    <section>
+      <h2 data-i18n="security_sec1_title">Safe Harbor для исследователей</h2>
+      <p data-i18n="security_sec1_desc">
+        Мы приветствуем добросовестные исследования безопасности mctl-alice и не будем предпринимать юридических действий против исследователей, которые соблюдают эти правила. Тестируйте только на собственных аккаунтах и устройствах. Не получайте доступ к чужим данным и не изменяйте их; если такие данные оказались у вас случайно, прекратите просмотр, сообщите нам и удалите их. Не проводите DoS-атаки, рассылку спама и социальную инженерию. Сообщите об уязвимости нам и дайте разумное время на исправление до публичного раскрытия. Это обещание касается только нашего сервиса: на системы Яндекса, Cloudflare и других компаний оно не распространяется, и разрешить их тестирование мы не можем.
+      </p>
+    </section>
 
-      <div class="s-8f4f37">
-        <h2 class="section-title s-96cfba" data-i18n="security_sec2_title">Канал связи</h2>
-        <p class="s-2a0ca8" data-i18n-html="security_sec2_desc">
-          Для сообщений об уязвимостях используйте выделенный адрес: <a href="mailto:security@mctl.ai"><strong>security@mctl.ai</strong></a>.<br>
-          Мы стараемся отвечать на первичные обращения в течение 24 часов.
-        </p>
-      </div>
+    <section>
+      <h2 data-i18n="security_sec2_title">Канал связи</h2>
+      <p data-i18n-html="security_sec2_desc">
+        Для сообщений об уязвимостях используйте выделенный адрес: <a href="mailto:security@mctl.ai"><strong>security@mctl.ai</strong></a>.<br>
+        Мы стараемся отвечать на первичные обращения в течение 24 часов.
+      </p>
+    </section>
 
-      <div class="s-8f4f37">
-        <h2 class="section-title s-96cfba" data-i18n="security_sec3_title">Применяемые меры защиты</h2>
-        <ul class="s-a0190f" data-i18n-html="security_sec3_desc">
-          <li>Строгое шифрование токенов (AES-256-GCM) с аутентификацией каждого шифротекста.</li>
-          <li>Защита от SSRF при загрузке метаданных OAuth-клиента: внутренние и служебные адреса не запрашиваются.</li>
-          <li>Заголовки безопасности: Content-Security-Policy, X-Frame-Options: DENY, HSTS.</li>
-          <li>Регулярное автоматизированное сканирование зависимостей и тесты изоляции тенантов.</li>
-        </ul>
-      </div>
-    </div>
-
-    <div class="s-4ef6bf">
-      <a href="/" class="mx-button" data-i18n="nav_home">На главную</a>
-      <a href="/about" class="mx-button mx-button--quiet" data-i18n="nav_about">О сервисе</a>
-    </div>
+    <section>
+      <h2 data-i18n="security_sec3_title">Применяемые меры защиты</h2>
+      <ul data-i18n-html="security_sec3_desc">
+        <li>Строгое шифрование токенов (AES-256-GCM) с аутентификацией каждого шифротекста.</li>
+        <li>Защита от SSRF при загрузке метаданных OAuth-клиента: внутренние и служебные адреса не запрашиваются.</li>
+        <li>Заголовки безопасности: Content-Security-Policy, X-Frame-Options: DENY, HSTS.</li>
+        <li>Регулярное автоматизированное сканирование зависимостей и тесты изоляции тенантов.</li>
+      </ul>
+    </section>
   `;
 }
 
@@ -200,9 +172,9 @@ ${urls}
 
 export function renderNotFoundPage(): string {
   return `
-    <h1 class="page-title" data-i18n="notfound_title">Страница не найдена</h1>
-    <p class="s-d8f4e6" data-i18n="notfound_desc">Такой страницы нет. Возможно, ссылка устарела или в адресе опечатка.</p>
-    <div class="s-4ef6bf">
+    <h1 data-i18n="notfound_title">Страница не найдена</h1>
+    <p class="mx-hero-lead" data-i18n="notfound_desc">Такой страницы нет. Возможно, ссылка устарела или в адресе опечатка.</p>
+    <div class="mx-hero-actions">
       <a href="/" class="mx-button" data-i18n="nav_home">На главную</a>
       <a href="/setup" class="mx-button mx-button--quiet" data-i18n="nav_setup">Подключение</a>
     </div>
@@ -217,87 +189,85 @@ export function renderNotFoundPage(): string {
 export function renderSetupPage(siteUrl: string): string {
   const mcpUrl = escapeHtml(`${siteUrl}/mcp`);
   return `
-    <h1 class="page-title" data-i18n="setup_page_h1">Как подключить Алису и Яндекс Станцию к ChatGPT или Claude</h1>
-    <p class="s-d8f4e6" data-i18n="setup_page_lead">mctl-alice — независимый MCP-сервер: он подключает Яндекс Станцию и устройства из «Дома с Алисой» к ChatGPT или Claude. Добавьте адрес сервера, войдите через Яндекс ID и выберите разрешения. После подключения ассистент сможет показывать устройства и выполнять разрешённые действия.</p>
+    <h1 data-i18n="setup_page_h1">Как подключить Алису и Яндекс Станцию к ChatGPT или Claude</h1>
+    <p class="mx-hero-lead" data-i18n="setup_page_lead">mctl-alice — независимый MCP-сервер: он подключает Яндекс Станцию и устройства из «Дома с Алисой» к ChatGPT или Claude. Добавьте адрес сервера, войдите через Яндекс ID и выберите разрешения. После подключения ассистент сможет показывать устройства и выполнять разрешённые действия.</p>
 
     <div class="mx-endpoint setup-endpoint">
       <code id="mcp-url">${mcpUrl}</code>
       <button class="mx-button" id="copy-url" type="button" aria-label="Copy MCP URL">Copy</button>
     </div>
 
-    <div class="s-71e873 setup-sections">
-      <section class="s-8f4f37" aria-labelledby="setup-prerequisites">
-        <h2 class="section-title s-96cfba" id="setup-prerequisites" data-i18n="setup_prerequisites_title">Что понадобится</h2>
-        <p class="s-2a0ca8" data-i18n="setup_prerequisites_desc">Нужны Яндекс Станция или устройства, уже добавленные в «Дом с Алисой», и доступ к тому же аккаунту Яндекса. Используйте ChatGPT, Claude или Codex с возможностью добавления удалённого MCP-сервера. Для просмотра устройств достаточно разрешения iot:view. Quasar не нужен для этой первой проверки.</p>
-      </section>
+    <section aria-labelledby="setup-prerequisites">
+      <h2 id="setup-prerequisites" data-i18n="setup_prerequisites_title">Что понадобится</h2>
+      <p data-i18n="setup_prerequisites_desc">Нужны Яндекс Станция или устройства, уже добавленные в «Дом с Алисой», и доступ к тому же аккаунту Яндекса. Используйте ChatGPT, Claude или Codex с возможностью добавления удалённого MCP-сервера. Для просмотра устройств достаточно разрешения iot:view. Quasar не нужен для этой первой проверки.</p>
+    </section>
 
-      <section class="s-8f4f37" aria-labelledby="setup-tested">
-        <h2 class="section-title s-96cfba" id="setup-tested" data-i18n="setup_tested_title">Проверенные клиенты</h2>
-        <ul class="s-a0190f" data-i18n-html="setup_tested_list"><li><strong>ChatGPT</strong>: откройте <em>Plugins</em> (chatgpt.com/plugins), нажмите <em>«+»</em>, выберите добавление custom MCP-сервера и вставьте MCP URL. ChatGPT сам откроет вход через Яндекс ID.</li><li><strong>Claude</strong> (claude.ai и Claude Desktop): <em>Customize → Connectors → «+» → Add custom connector</em>, вставьте MCP URL и нажмите <em>Add</em>, затем <em>Connect</em>.</li><li><strong>Codex</strong>: выполните в терминале первую команду ниже, и Codex сам откроет вход через Яндекс ID. Если окно входа не открылось, выполните вторую. Расширение Codex для IDE и приложение ChatGPT для компьютера берут ту же настройку.</li></ul>
-        <p class="s-2a0ca8"><strong>Codex CLI:</strong></p>
-        <pre><code>codex mcp add alice --url <span class="mcp-url-slot">${mcpUrl}</span></code></pre>
-        <pre><code>codex mcp login alice</code></pre>
-      </section>
+    <section aria-labelledby="setup-tested">
+      <h2 id="setup-tested" data-i18n="setup_tested_title">Проверенные клиенты</h2>
+      <ul data-i18n-html="setup_tested_list"><li><strong>ChatGPT</strong>: откройте <em>Plugins</em> (chatgpt.com/plugins), нажмите <em>«+»</em>, выберите добавление custom MCP-сервера и вставьте MCP URL. ChatGPT сам откроет вход через Яндекс ID.</li><li><strong>Claude</strong> (claude.ai и Claude Desktop): <em>Customize → Connectors → «+» → Add custom connector</em>, вставьте MCP URL и нажмите <em>Add</em>, затем <em>Connect</em>.</li><li><strong>Codex</strong>: выполните в терминале первую команду ниже, и Codex сам откроет вход через Яндекс ID. Если окно входа не открылось, выполните вторую. Расширение Codex для IDE и приложение ChatGPT для компьютера берут ту же настройку.</li></ul>
+      <p><strong>Codex CLI:</strong></p>
+      <pre><code>codex mcp add alice --url <span class="mcp-url-slot">${mcpUrl}</span></code></pre>
+      <pre><code>codex mcp login alice</code></pre>
+    </section>
 
-      <section class="s-8f4f37" aria-labelledby="setup-voice-faq">
-        <h2 class="section-title s-96cfba" id="setup-voice-faq" data-i18n="setup_voice_faq_title">Частый вопрос: заменяет ли это Алису на ChatGPT?</h2>
-        <p class="s-2a0ca8" data-i18n="setup_voice_faq_desc">Нет, сервис не меняет прошивку колонки. Яндекс Станция продолжает штатно работать с Алисой. При этом ваш внешний ИИ-ассистент (ChatGPT, Claude) получает возможность видеть устройства умного дома и управлять ими, а при подключённом Quasar — передавать на колонку фразы для озвучивания (TTS) и текстовые команды.</p>
-      </section>
+    <section aria-labelledby="setup-voice-faq">
+      <h2 id="setup-voice-faq" data-i18n="setup_voice_faq_title">Частый вопрос: заменяет ли это Алису на ChatGPT?</h2>
+      <p data-i18n="setup_voice_faq_desc">Нет, сервис не меняет прошивку колонки. Яндекс Станция продолжает штатно работать с Алисой. При этом ваш внешний ИИ-ассистент (ChatGPT, Claude) получает возможность видеть устройства умного дома и управлять ими, а при подключённом Quasar — передавать на колонку фразы для озвучивания (TTS) и текстовые команды.</p>
+    </section>
 
-      <section class="s-8f4f37" aria-labelledby="setup-chatgpt-faq">
-        <h2 class="section-title s-96cfba" id="setup-chatgpt-faq" data-i18n="setup_chatgpt_faq_title">Подключение ChatGPT к Яндекс Станции и колонкам с Алисой</h2>
-        <p class="s-2a0ca8" data-i18n-html="setup_chatgpt_faq_desc">Чтобы ChatGPT мог управлять устройствами и воспроизводить речь на колонках Яндекс Станция, добавьте сервер <code class="mcp-url-slot">${mcpUrl}</code> в ChatGPT. Для просмотра и управления умным домом достаточно войти через Яндекс ID. Если требуется озвучивать ответы через колонку (TTS) или отдавать ей голосовые команды, подключите Quasar в <a href="/account">личном кабинете</a>.</p>
-      </section>
+    <section aria-labelledby="setup-chatgpt-faq">
+      <h2 id="setup-chatgpt-faq" data-i18n="setup_chatgpt_faq_title">Подключение ChatGPT к Яндекс Станции и колонкам с Алисой</h2>
+      <p data-i18n-html="setup_chatgpt_faq_desc">Чтобы ChatGPT мог управлять устройствами и воспроизводить речь на колонках Яндекс Станция, добавьте сервер <code class="mcp-url-slot">${mcpUrl}</code> в ChatGPT. Для просмотра и управления умным домом достаточно войти через Яндекс ID. Если требуется озвучивать ответы через колонку (TTS) или отдавать ей голосовые команды, подключите Quasar в <a href="/account">личном кабинете</a>.</p>
+    </section>
 
-      <section class="s-8f4f37" aria-labelledby="setup-other">
-        <h2 class="section-title s-96cfba" id="setup-other" data-i18n="setup_other_title">Конфигурации для других MCP-клиентов</h2>
-        <p class="s-2a0ca8" data-i18n="setup_other_desc">Другие клиенты, которые подключают удалённые MCP-серверы с авторизацией OAuth 2.1 (Claude Code, Cursor, Windsurf, Zed), должны подойти, но мы их не проверяли. Скопируйте нужный формат:</p>
-        <p class="s-2a0ca8"><strong>Claude Code CLI:</strong></p>
-        <pre><code>claude mcp add --transport http alice <span class="mcp-url-slot">${mcpUrl}</span></code></pre>
-        <p class="s-2a0ca8"><strong>Cursor IDE (<code>.cursor/mcp.json</code>) & Windsurf (<code>mcp_config.json</code>):</strong></p>
-        <pre><code>{
+    <section aria-labelledby="setup-other">
+      <h2 id="setup-other" data-i18n="setup_other_title">Конфигурации для других MCP-клиентов</h2>
+      <p data-i18n="setup_other_desc">Другие клиенты, которые подключают удалённые MCP-серверы с авторизацией OAuth 2.1 (Claude Code, Cursor, Windsurf, Zed), должны подойти, но мы их не проверяли. Скопируйте нужный формат:</p>
+      <p><strong>Claude Code CLI:</strong></p>
+      <pre><code>claude mcp add --transport http alice <span class="mcp-url-slot">${mcpUrl}</span></code></pre>
+      <p><strong>Cursor IDE (<code>.cursor/mcp.json</code>) & Windsurf (<code>mcp_config.json</code>):</strong></p>
+      <pre><code>{
   "mcpServers": {
     "alice": { "url": "<span class="mcp-url-slot">${mcpUrl}</span>" }
   }
 }</code></pre>
-        <p class="s-2a0ca8"><strong>Zed Editor (<code>settings.json</code>):</strong></p>
-        <pre><code>{
+      <p><strong>Zed Editor (<code>settings.json</code>):</strong></p>
+      <pre><code>{
   "context_servers": {
     "alice": { "url": "<span class="mcp-url-slot">${mcpUrl}</span>" }
   }
 }</code></pre>
-      </section>
+    </section>
 
-      <section class="s-8f4f37" aria-labelledby="setup-walkthrough">
-        <h2 class="section-title s-96cfba" id="setup-walkthrough" data-i18n="setup_walk_title">Как это проходит</h2>
-        <ol class="s-a0190f" data-i18n-html="setup_walk_list">
-          <li>Вы добавляете MCP URL, и ассистент открывает окно входа.</li>
-          <li>Вы входите через Яндекс ID и разрешаете mctl-alice доступ к Умному дому.</li>
-          <li>На странице согласия вы видите, какой ассистент просит доступ, и можете снять лишние разрешения: <code>iot:view</code> (смотреть устройства), <code>iot:control</code> (управлять ими), <code>quasar</code> (речь и текстовые команды на колонках).</li>
-          <li>Вы возвращаетесь в ассистента и пишете, например: «Какие у меня колонки?» или «Выключи весь свет на кухне».</li>
-          <li>По желанию подключаете Quasar в <a href="/account">личном кабинете</a>, чтобы колонки могли произносить фразы и выполнять текстовые команды. Без него остальные функции работают.</li>
-        </ol>
-      </section>
+    <section aria-labelledby="setup-walkthrough">
+      <h2 id="setup-walkthrough" data-i18n="setup_walk_title">Как это проходит</h2>
+      <ol class="mx-steps" data-i18n-html="setup_walk_list">
+        <li>Вы добавляете MCP URL, и ассистент открывает окно входа.</li>
+        <li>Вы входите через Яндекс ID и разрешаете mctl-alice доступ к Умному дому.</li>
+        <li>На странице согласия вы видите, какой ассистент просит доступ, и можете снять лишние разрешения: <code>iot:view</code> (смотреть устройства), <code>iot:control</code> (управлять ими), <code>quasar</code> (речь и текстовые команды на колонках).</li>
+        <li>Вы возвращаетесь в ассистента и пишете, например: «Какие у меня колонки?» или «Выключи весь свет на кухне».</li>
+        <li>По желанию подключаете Quasar в <a href="/account">личном кабинете</a>, чтобы колонки могли произносить фразы и выполнять текстовые команды. Без него остальные функции работают.</li>
+      </ol>
+    </section>
 
-      <section class="s-8f4f37" aria-labelledby="setup-check">
-        <h2 class="section-title s-96cfba" id="setup-check" data-i18n="setup_check_title">Первая проверка без управления устройствами</h2>
-        <p class="s-2a0ca8" data-i18n="setup_check_desc">После авторизации попросите ассистента: «Покажи мои устройства умного дома». Он должен вызвать alice_list_devices и показать устройства из вашего аккаунта Яндекса. Если список пуст, проверьте, что вошли в тот же аккаунт, где настроен «Дом с Алисой», и выдали iot:view. Для управления устройствами отдельно разрешите iot:control; речь и текстовые команды на колонках требуют необязательного подключения Quasar.</p>
-      </section>
+    <section aria-labelledby="setup-check">
+      <h2 id="setup-check" data-i18n="setup_check_title">Первая проверка без управления устройствами</h2>
+      <p data-i18n="setup_check_desc">После авторизации попросите ассистента: «Покажи мои устройства умного дома». Он должен вызвать alice_list_devices и показать устройства из вашего аккаунта Яндекса. Если список пуст, проверьте, что вошли в тот же аккаунт, где настроен «Дом с Алисой», и выдали iot:view. Для управления устройствами отдельно разрешите iot:control; речь и текстовые команды на колонках требуют необязательного подключения Quasar.</p>
+    </section>
 
-      <section class="s-8f4f37" aria-labelledby="setup-data">
-        <h2 class="section-title s-96cfba" id="setup-data" data-i18n="setup_data_title">Ваши данные и как отозвать доступ</h2>
-        <ul class="s-a0190f" data-i18n-html="setup_data_list">
-          <li><strong>История устройств.</strong> Облачный сервис не собирает и не хранит историю состояний устройств, включать её не нужно. Инструмент <code>alice_get_device_history</code> здесь новых данных не возвращает.</li>
-          <li><strong>Ваши данные.</strong> Что хранится и сколько, перечислено в <a href="/privacy">политике конфиденциальности</a>. Кнопки выгрузки нет. Чтобы получить копию сведений о вашем аккаунте, напишите на <a href="mailto:support@mctl.ai">support@mctl.ai</a>.</li>
-          <li><strong>Отключить ассистента.</strong> В <a href="/account">личном кабинете</a> нажмите «Отозвать» рядом с ассистентом: его токены перестанут работать сразу.</li>
-          <li><strong>Отключить Quasar.</strong> Кнопка в личном кабинете удаляет сохранённую веб-сессию и сценарии <code>mctl-*</code>, созданные сервисом.</li>
-          <li><strong>Удалить всё.</strong> «Удалить все мои данные» в личном кабинете стирает аккаунт, токены, сессии и сценарии <code>mctl-*</code>.</li>
-          <li><strong>На стороне Яндекса.</strong> Удаление в mctl-alice стирает наши копии ключей, но не отзывает их у Яндекса. Доступ приложения и веб-сессию, созданную входом по QR, можно отозвать в <a href="https://id.yandex.ru/security" target="_blank" rel="noopener">Яндекс ID</a>.</li>
-        </ul>
-      </section>
-    </div>
+    <section aria-labelledby="setup-data">
+      <h2 id="setup-data" data-i18n="setup_data_title">Ваши данные и как отозвать доступ</h2>
+      <ul data-i18n-html="setup_data_list">
+        <li><strong>История устройств.</strong> Облачный сервис не собирает и не хранит историю состояний устройств, включать её не нужно. Инструмент <code>alice_get_device_history</code> здесь новых данных не возвращает.</li>
+        <li><strong>Ваши данные.</strong> Что хранится и сколько, перечислено в <a href="/privacy">политике конфиденциальности</a>. Кнопки выгрузки нет. Чтобы получить копию сведений о вашем аккаунте, напишите на <a href="mailto:support@mctl.ai">support@mctl.ai</a>.</li>
+        <li><strong>Отключить ассистента.</strong> В <a href="/account">личном кабинете</a> нажмите «Отозвать» рядом с ассистентом: его токены перестанут работать сразу.</li>
+        <li><strong>Отключить Quasar.</strong> Кнопка в личном кабинете удаляет сохранённую веб-сессию и сценарии <code>mctl-*</code>, созданные сервисом.</li>
+        <li><strong>Удалить всё.</strong> «Удалить все мои данные» в личном кабинете стирает аккаунт, токены, сессии и сценарии <code>mctl-*</code>.</li>
+        <li><strong>На стороне Яндекса.</strong> Удаление в mctl-alice стирает наши копии ключей, но не отзывает их у Яндекса. Доступ приложения и веб-сессию, созданную входом по QR, можно отозвать в <a href="https://id.yandex.ru/security" target="_blank" rel="noopener">Яндекс ID</a>.</li>
+      </ul>
+    </section>
 
-    <div class="s-4ef6bf">
+    <div class="mx-hero-actions">
       <a href="/account" class="mx-button" data-i18n="setup_btn_account">Личный кабинет</a>
       <a href="/" class="mx-button mx-button--quiet" data-i18n="nav_home">На главную</a>
     </div>

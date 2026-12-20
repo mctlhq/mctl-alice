@@ -403,43 +403,6 @@
   cursor: pointer;
 }
 
-.s-d8f4e6.s-d8f4e6 {
-  color: var(--surface-fg-muted);
-  margin-bottom: 20px;
-}
-
-.s-89dbb6.s-89dbb6 {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.s-8f4f37.s-8f4f37 {
-  background: var(--surface-elevated);
-  padding: 18px;
-  border: 1px solid var(--surface-line);
-  border-radius: var(--mctl-radius-md);
-}
-
-.s-96cfba.s-96cfba {
-  margin-top: 0;
-  margin-bottom: 8px;
-}
-
-.s-3b8e6c.s-3b8e6c {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.6;
-}
-
-.s-71e873.s-71e873 {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  font-size: 14px;
-  line-height: 1.6;
-}
-
 .s-a0190f.s-a0190f {
   margin: 8px 0 0 20px;
   padding: 0;

@@ -399,7 +399,26 @@ td.muted {
   color: var(--accent);
 }
 
-/* ── steps and FAQ ───────────────────────────────────────────────────── */
+/* ── plain lists and the manual cookie steps ─────────────────────────── */
+
+.steps {
+  margin: 0;
+  padding-left: 22px;
+  color: var(--surface-fg-muted);
+}
+.steps li {
+  margin-bottom: 16px;
+}
+.steps li strong {
+  color: var(--surface-fg);
+  font-weight: 600;
+}
+.faq-item {
+  background: var(--surface-card);
+}
+.faq-item summary::marker {
+  color: var(--accent);
+}
 
 pre {
   margin: 12px 0 0;

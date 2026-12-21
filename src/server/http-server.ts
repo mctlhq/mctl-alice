@@ -195,6 +195,7 @@ function renderAuthPage({
   indexable = false,
   robotsDirective,
   withAnalytics = false,
+  documentPage = false,
 }: {
   title: string;
   titleKey?: string;
@@ -210,6 +211,8 @@ function renderAuthPage({
   robotsDirective?: string;
   /** Public content pages: load privacy-friendly analytics script. Omitted on auth/sensitive pages. */
   withAnalytics?: boolean;
+  /** A page of text (setup, privacy, terms): the shared document look instead of a card. */
+  documentPage?: boolean;
 }): string {
   const canonicalUrl = canonical ? canonical.siteUrl + canonical.path : "";
   const breadcrumbs = canonical && canonical.path && canonical.path !== "/"
@@ -329,10 +332,10 @@ ${breadcrumbs}
     <a class="mx-button" href="/auth/login"><span class="mx-long" data-i18n="nav_login">Войти через Яндекс</span><span class="mx-short" data-i18n="nav_login_short">Войти</span></a>
   </nav>
 </div>
-<main class="wrap" id="main" tabindex="-1">
-  <div class="form-card">
+<main class="wrap${documentPage ? " mx-doc" : ""}" id="main" tabindex="-1">
+${documentPage ? contentHtml : `  <div class="form-card">
     ${contentHtml}
-  </div>
+  </div>`}
 </main>
 <footer class="mx-foot">
   <nav aria-label="Alice footer">
@@ -1984,6 +1987,7 @@ export function createHttpServer(
           description: "Пошагово: добавьте MCP-адрес в ChatGPT или Claude, войдите через Яндекс ID, выберите разрешения и проверьте список устройств «Дома с Алисой».",
           descriptionKey: "setup_page_description",
           contentHtml: renderSetupPage(siteUrl),
+          documentPage: true,
           canonical: canonicalFor("/setup"),
           indexable: true,
           withAnalytics: true,
@@ -2001,6 +2005,7 @@ export function createHttpServer(
           description: "mctl-alice — открытый облачный MCP-сервер для интеграции умного дома Яндекса и колонок с Алисой в современные LLM-ассистенты.",
           descriptionKey: "about_page_description",
           contentHtml: renderAboutPage(baseUrl),
+          documentPage: true,
           canonical: canonicalFor("/about"),
           indexable: true,
           withAnalytics: true,
@@ -2019,6 +2024,7 @@ export function createHttpServer(
           title: "mctl-alice — Политика конфиденциальности",
           titleKey: "privacy_title",
           contentHtml: renderPrivacyPage(baseUrl),
+          documentPage: true,
           canonical: canonicalFor("/privacy"),
           indexable: false,
           robotsDirective: "noindex, follow",
@@ -2038,6 +2044,7 @@ export function createHttpServer(
           title: "mctl-alice — Условия использования",
           titleKey: "terms_title",
           contentHtml: renderTermsPage(baseUrl),
+          documentPage: true,
           canonical: canonicalFor("/terms"),
           indexable: false,
           robotsDirective: "noindex, follow",
@@ -2056,6 +2063,7 @@ export function createHttpServer(
           description: "Архитектура безопасности mctl-alice: авторизация OAuth 2.1, шифрование токенов, отсутствие хранения истории устройств и прямой вызов API Яндекса.",
           descriptionKey: "security_page_description",
           contentHtml: renderSecurityPage(baseUrl),
+          documentPage: true,
           canonical: canonicalFor("/security"),
           indexable: true,
           withAnalytics: true,
@@ -2698,7 +2706,7 @@ export function createHttpServer(
     // API, MCP and OAuth clients.
     if (wantsHtmlNotFound(req, url.pathname)) {
       res.writeHead(404, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(renderAuthPage({ title: "mctl-alice — Страница не найдена", titleKey: "notfound_page_title", contentHtml: renderNotFoundPage(), withAnalytics: true }));
+      res.end(renderAuthPage({ title: "mctl-alice — Страница не найдена", titleKey: "notfound_page_title", contentHtml: renderNotFoundPage(), documentPage: true, withAnalytics: true }));
       return;
     }
     res.writeHead(404, { "Content-Type": "application/json" });

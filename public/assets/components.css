@@ -286,14 +286,6 @@ h2.section-title {
   line-height: 1.6;
   letter-spacing: -0.01em;
 }
-.setup-sections {
-  margin-top: 24px;
-}
-.setup-sections pre {
-  margin: 12px 0 0;
-  overflow-x: auto;
-}
-
 .lead {
   margin: 0;
   max-width: 65ch;
@@ -360,12 +352,6 @@ h2.section-title {
 
 /* ── tables ──────────────────────────────────────────────────────────── */
 
-.table-scroll {
-  overflow-x: auto;
-  border: 1px solid var(--surface-line);
-  border-radius: var(--mctl-radius-lg);
-}
-
 table {
   width: 100%;
   min-width: 560px;
@@ -413,7 +399,7 @@ td.muted {
   color: var(--accent);
 }
 
-/* ── steps and FAQ ───────────────────────────────────────────────────── */
+/* ── plain lists and the manual cookie steps ─────────────────────────── */
 
 .steps {
   margin: 0;
@@ -427,6 +413,12 @@ td.muted {
   color: var(--surface-fg);
   font-weight: 600;
 }
+.faq-item {
+  background: var(--surface-card);
+}
+.faq-item summary::marker {
+  color: var(--accent);
+}
 
 pre {
   margin: 12px 0 0;
@@ -437,31 +429,6 @@ pre {
   background: var(--surface-elevated);
   color: var(--surface-fg);
   line-height: 1.5;
-}
-
-.faq-list {
-  display: grid;
-  gap: 10px;
-}
-
-.faq-item {
-  border: 1px solid var(--surface-line);
-  border-radius: var(--mctl-radius-lg);
-  background: var(--surface-card);
-}
-.faq-item summary {
-  padding: 16px 20px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.faq-item summary::marker {
-  color: var(--accent);
-}
-.faq-item p {
-  margin: 0;
-  padding: 0 20px 18px;
-  color: var(--surface-fg-muted);
-  font-size: 15px;
 }
 
 footer {

@@ -1129,7 +1129,8 @@ export function createHttpServer(
         }
         // "__BASE_URL__" is the static file's own placeholder: filled in, or
         // stripped together with the canonical when no public origin is set.
-        return withAssetVersion(localizePage(raw, { path: "/", dict: translations(siteUrl).en }), publicSiteUrl);
+        // publicPageHtml() puts the English text in, as for every page.
+        return withAssetVersion(raw, publicSiteUrl);
       },
     },
     "/setup": {
@@ -1373,9 +1374,10 @@ export function createHttpServer(
     }
 
     // The index for AI agents; it lists the Markdown copies of the pages.
-    if (url.pathname === "/llms.txt" && (req.method === "GET" || req.method === "HEAD")) {
+    // Like the sitemap, only with a configured public origin: a guessed one is never advertised.
+    if (url.pathname === "/llms.txt" && (req.method === "GET" || req.method === "HEAD") && publicSiteUrl) {
       res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" });
-      res.end(req.method === "HEAD" ? "" : renderLlmsTxt(siteUrl));
+      res.end(req.method === "HEAD" ? "" : renderLlmsTxt(publicSiteUrl));
       return;
     }
 
@@ -2083,15 +2085,18 @@ export function createHttpServer(
 
     // Public pages, and their Markdown copies for AI agents (src/server/markdown.ts).
     if (req.method === "GET" || req.method === "HEAD") {
-      const copyOf = pageForMarkdownPath(url.pathname);
+      // Copies name absolute URLs, so they need the configured public origin too.
+      const copyOf = publicSiteUrl ? pageForMarkdownPath(url.pathname) : null;
       const accept = String(req.headers.accept || "");
-      const hasCopy = MARKDOWN_PAGE_PATHS.includes(url.pathname);
+      const hasCopy = Boolean(publicSiteUrl) && MARKDOWN_PAGE_PATHS.includes(url.pathname);
       const html = copyOf
         ? publicPageHtml(copyOf)
         : hasCopy && acceptsMarkdown(accept)
           ? publicPageHtml(url.pathname)
           : null;
       if (html !== null) {
+        // Converted before the headers go out: a broken render throws into the error path.
+        const copy = markdownPage(html, publicSiteUrl);
         res.writeHead(200, {
           "Content-Type": "text/markdown; charset=utf-8",
           "Cache-Control": "no-cache",
@@ -2099,7 +2104,7 @@ export function createHttpServer(
           Link: '</llms.txt>; rel="describedby"; type="text/plain"',
           ...(copyOf ? {} : { Vary: "Accept" }),
         });
-        res.end(markdownPage(html, siteUrl));
+        res.end(copy);
         return;
       }
       const page = Object.hasOwn(PUBLIC_PAGES, url.pathname) ? PUBLIC_PAGES[url.pathname] : undefined;
@@ -2111,7 +2116,9 @@ export function createHttpServer(
           res.writeHead(200, {
             "Content-Type": "text/html; charset=utf-8",
             ...page.headers,
-            ...(hasCopy ? { Vary: "Accept", Link: `<${markdownPathFor(url.pathname)}>; rel="alternate"; type="text/markdown"` } : {}),
+            // "/" also answers JSON by Accept, with or without a copy.
+            ...(hasCopy || url.pathname === "/" ? { Vary: "Accept" } : {}),
+            ...(hasCopy ? { Link: `<${markdownPathFor(url.pathname)}>; rel="alternate"; type="text/markdown"` } : {}),
           });
           res.end(body);
           return;
@@ -2705,7 +2712,8 @@ export function createHttpServer(
 
     // Default info (JSON) for root / or /api/info
     if (url.pathname === "/" || url.pathname === "/api/info") {
-      res.writeHead(200, { "Content-Type": "application/json" });
+      // "/" also serves HTML and Markdown, chosen by Accept.
+      res.writeHead(200, { "Content-Type": "application/json", ...(url.pathname === "/" ? { Vary: "Accept" } : {}) });
       res.end(
         JSON.stringify({
           service: "mctl-alice",

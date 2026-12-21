@@ -146,6 +146,7 @@ describe("Markdown copies for AI agents", () => {
     expect(privacy.headers.get("link")).toBeNull();
     // The JSON service info at / is still there.
     const info = await fetch(base + "/", { headers: { Accept: "application/json" } });
+    expect(info.headers.get("vary")).toBe("Accept");
     expect((await info.json()).service).toBe("mctl-alice");
   });
 
@@ -165,6 +166,12 @@ describe("Markdown copies for AI agents", () => {
     expect(acceptsMarkdown('text/html; foo="a\\",text/markdown"')).toBe(false);
     expect(acceptsMarkdown('text/markdown; p="a,b"; q=0')).toBe(false);
     expect(acceptsMarkdown('text/markdown; p="a;q=0"')).toBe(true);
+    // Copies are UTF-8; another charset or an unreadable parameter is not a request for them.
+    expect(acceptsMarkdown("text/markdown; charset=UTF-8")).toBe(true);
+    expect(acceptsMarkdown('text/markdown; charset="utf-8"; variant=GFM')).toBe(true);
+    expect(acceptsMarkdown("text/markdown;charset=iso-8859-1, text/html")).toBe(false);
+    expect(acceptsMarkdown("text/markdown;charsetiso-8859-1, text/html")).toBe(false);
+    expect(acceptsMarkdown("text/markdown;q=")).toBe(false);
   });
 
   it("a missing home page file is a 404 copy; an unreadable one is a server error", async () => {
@@ -180,6 +187,12 @@ describe("Markdown copies for AI agents", () => {
       failWith("EACCES");
       expect((await fetch(base + "/index.md")).status).toBe(503);
       expect((await fetch(base + "/", { headers: { Accept: "text/html" } })).status).toBe(503);
+      vi.restoreAllMocks();
+      // A page that renders without a title is a fault, not a copy of nothing.
+      vi.spyOn(fs, "readFileSync").mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) =>
+        String(file).endsWith(`public${"/"}index.html`) ? "<!doctype html>" : (real as (...a: unknown[]) => unknown)(file, ...rest)) as typeof fs.readFileSync);
+      expect((await fetch(base + "/index.md")).status).toBe(503);
+      expect((await fetch(base + "/", { headers: { Accept: "text/markdown" } })).status).toBe(503);
     } finally {
       vi.restoreAllMocks();
     }
@@ -221,6 +234,39 @@ describe("Markdown copies for AI agents", () => {
   });
 });
 
+describe("without a configured public origin", () => {
+  let server: http.Server;
+  let storage: OAuthStorage;
+  let history: TelemetryStorage;
+  let base: string;
+
+  beforeAll(async () => {
+    storage = new OAuthStorage(":memory:");
+    history = new TelemetryStorage(":memory:");
+    const saved = process.env.PUBLIC_BASE_URL;
+    delete process.env.PUBLIC_BASE_URL;
+    server = createHttpServer(0, { authRequired: false, oauthStorage: storage, storage: history, enableSampler: false });
+    if (saved !== undefined) process.env.PUBLIC_BASE_URL = saved;
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    base = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    storage.close();
+    history.close();
+  });
+
+  it("advertises no guessed origin: no llms.txt, no copies, no alternate link", async () => {
+    expect((await fetch(base + "/llms.txt")).status).toBe(404);
+    expect((await fetch(base + "/setup.md")).status).toBe(404);
+    const page = await fetch(base + "/setup", { headers: { Accept: "text/markdown" } });
+    expect(page.headers.get("content-type")).toContain("text/html");
+    expect(page.headers.get("link")).toBeNull();
+    expect((await fetch(base + "/", { headers: { Accept: "text/html" } })).headers.get("vary")).toBe("Accept");
+  });
+});
+
 describe("htmlToMarkdown", () => {
   const o = "https://alice.example.test";
   it("keeps only http(s), mailto and site-relative links", () => {
@@ -232,6 +278,11 @@ describe("htmlToMarkdown", () => {
   it("fences code one backtick longer than any run inside; escapes Markdown and < in prose", () => {
     const md = htmlToMarkdown("<main><h1>T</h1><p>a*b [c] &lt;script&gt; x_y _z_ <code>a`b</code></p><pre>```\nx\n```</pre></main>", o);
     expect(md).toBe("# T\n\na\\*b \\[c\\] \\<script> x_y \\_z\\_ ``a`b``\n\n````\n```\nx\n```\n````\n");
+  });
+
+  it("escapes what would start a heading, quote, list or rule at a line start", () => {
+    const md = htmlToMarkdown("<main><h1>T</h1><p># a<br>&gt; b<br>- c<br>+ d<br>12. e<br>---</p></main>", o);
+    expect(md).toBe("# T\n\n\\# a\n\\> b\n\\- c\n\\+ d\n12\\. e\n\\---\n");
   });
 
   it("drops hidden and interactive parts and moves the title first", () => {

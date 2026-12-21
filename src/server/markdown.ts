@@ -83,10 +83,18 @@ export function acceptsMarkdown(accept: string | undefined): boolean {
     const [type, ...params] = splitUnquoted(range, ";");
     if (type.trim().toLowerCase() !== "text/markdown") return false;
     for (const param of params) {
+      if (!param.trim()) continue;
       const eq = param.indexOf("=");
-      if (eq < 0 || param.slice(0, eq).trim().toLowerCase() !== "q") continue;
-      const q = Number(param.slice(eq + 1).trim().replace(/^"(.*)"$/, "$1"));
-      if (!Number.isFinite(q) || q <= 0) return false;
+      // A malformed parameter makes the range unreadable: do not guess.
+      if (eq < 0) return false;
+      const name = param.slice(0, eq).trim().toLowerCase();
+      const value = param.slice(eq + 1).trim().replace(/^"(.*)"$/, "$1");
+      if (name === "q") {
+        const q = Number(value);
+        if (!value || !Number.isFinite(q) || q <= 0) return false;
+      }
+      // Copies are UTF-8 only.
+      if (name === "charset" && value.toLowerCase() !== "utf-8") return false;
     }
     return true;
   });
@@ -195,6 +203,13 @@ function escapeText(text: string): string {
   return text
     .replace(/[\\`*[\]<]/g, "\\$&")
     .replace(/(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])/g, "\\_");
+}
+
+/** Escapes what would start a heading, quote, list or rule at the start of a line. */
+function escapeLineStarts(text: string): string {
+  return text
+    .replace(/^(\d+)([.)])(?=\s|$)/gm, "$1\\$2")
+    .replace(/^([#>+-])/gm, "\\$1");
 }
 
 function longestRun(text: string): number {
@@ -313,14 +328,14 @@ function blocks(node: Node, origin: string): string[] {
     return t ? [`**${t}**`] : [];
   }
   if (!node.children.some(isBlock)) {
-    const t = collapse(inline(node, origin));
+    const t = escapeLineStarts(collapse(inline(node, origin)));
     return t ? [t] : [];
   }
   // Mixed content: runs of inline children become paragraphs.
   const out: string[] = [];
   let run: Node[] = [];
   const flush = () => {
-    const t = collapse(joinInline(run, origin));
+    const t = escapeLineStarts(collapse(joinInline(run, origin)));
     if (t) out.push(t);
     run = [];
   };
@@ -345,8 +360,14 @@ export function htmlToMarkdown(html: string, origin: string): string {
   return `${out.join("\n\n")}\n`;
 }
 
+/**
+ * The copy served for a page. A page without a title (a truncated or broken
+ * render) is a server fault, never a successful copy of nothing.
+ */
 export function markdownPage(html: string, origin: string): string {
-  return `${agentBlock(origin)}\n${htmlToMarkdown(html, origin)}`;
+  const body = htmlToMarkdown(html, origin);
+  if (!body.startsWith("# ")) throw new Error("page render has no title");
+  return `${agentBlock(origin)}\n${body}`;
 }
 
 const PAGE_TITLES: Record<string, string> = {

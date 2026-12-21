@@ -72,32 +72,43 @@ function splitUnquoted(value: string, sep: string): string[] {
 }
 
 /**
- * Whether an Accept header asks for Markdown: the exact range text/markdown
- * with a q above zero. `q=0` refuses it wherever it stands among the
- * parameters (RFC 9110); text/markdown-extra and the like do not count, nor
- * does text/markdown quoted inside another range's parameter value.
+ * Whether an Accept header asks for Markdown. Only ranges naming exactly
+ * text/markdown count (not text/markdown-extra, nor one quoted inside another
+ * range's parameter). The copy is `text/markdown; charset=utf-8`, so a range
+ * applies to it only if each of its parameters besides q is charset=utf-8; a
+ * range with another charset, a `variant`, or a malformed parameter does not.
+ * Of the ranges that apply, the most specific one (most parameters) sets the
+ * quality (RFC 9110, 12.5.1), and q=0 refuses.
  */
 export function acceptsMarkdown(accept: string | undefined): boolean {
   if (!accept) return false;
-  return splitUnquoted(accept, ",").some((range) => {
-    const [type, ...params] = splitUnquoted(range, ";");
-    if (type.trim().toLowerCase() !== "text/markdown") return false;
-    for (const param of params) {
+  let best: { specificity: number; q: number } | null = null;
+  for (const range of splitUnquoted(accept, ",")) {
+    const [type, ...rawParams] = splitUnquoted(range, ";");
+    if (type.trim().toLowerCase() !== "text/markdown") continue;
+    let q = 1;
+    let specificity = 0;
+    let applies = true;
+    for (const param of rawParams) {
       if (!param.trim()) continue;
       const eq = param.indexOf("=");
-      // A malformed parameter makes the range unreadable: do not guess.
-      if (eq < 0) return false;
+      if (eq < 0) { applies = false; break; }
       const name = param.slice(0, eq).trim().toLowerCase();
       const value = param.slice(eq + 1).trim().replace(/^"(.*)"$/, "$1");
       if (name === "q") {
-        const q = Number(value);
-        if (!value || !Number.isFinite(q) || q <= 0) return false;
+        q = value ? Number(value) : NaN;
+        if (!Number.isFinite(q)) { applies = false; break; }
+      } else if (name === "charset" && value.toLowerCase() === "utf-8") {
+        specificity++;
+      } else {
+        applies = false;
+        break;
       }
-      // Copies are UTF-8 only.
-      if (name === "charset" && value.toLowerCase() !== "utf-8") return false;
     }
-    return true;
-  });
+    if (!applies) continue;
+    if (!best || specificity > best.specificity || (specificity === best.specificity && q > best.q)) best = { specificity, q };
+  }
+  return best !== null && best.q > 0;
 }
 
 // --- A small HTML reader. The input is this server's own markup. ---
@@ -209,7 +220,7 @@ function escapeText(text: string): string {
 function escapeLineStarts(text: string): string {
   return text
     .replace(/^(\d+)([.)])(?=\s|$)/gm, "$1\\$2")
-    .replace(/^([#>+-])/gm, "\\$1");
+    .replace(/^([#>+=-])/gm, "\\$1");
 }
 
 function longestRun(text: string): number {
@@ -365,6 +376,8 @@ export function htmlToMarkdown(html: string, origin: string): string {
  * render) is a server fault, never a successful copy of nothing.
  */
 export function markdownPage(html: string, origin: string): string {
+  // A cut-off render (a truncated file) is not a page: it must close <main> and the document.
+  if (!/<\/main>[\s\S]*<\/html>\s*$/i.test(html)) throw new Error("page render is incomplete");
   const body = htmlToMarkdown(html, origin);
   if (!body.startsWith("# ")) throw new Error("page render has no title");
   return `${agentBlock(origin)}\n${body}`;

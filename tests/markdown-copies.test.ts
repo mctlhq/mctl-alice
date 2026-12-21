@@ -165,10 +165,16 @@ describe("Markdown copies for AI agents", () => {
     expect(acceptsMarkdown('text/html; foo="x,y", text/markdown')).toBe(true);
     expect(acceptsMarkdown('text/html; foo="a\\",text/markdown"')).toBe(false);
     expect(acceptsMarkdown('text/markdown; p="a,b"; q=0')).toBe(false);
-    expect(acceptsMarkdown('text/markdown; p="a;q=0"')).toBe(true);
+    expect(acceptsMarkdown('text/markdown; charset="utf-8;q=0", text/markdown;q=0.5')).toBe(true);
     // Copies are UTF-8; another charset or an unreadable parameter is not a request for them.
     expect(acceptsMarkdown("text/markdown; charset=UTF-8")).toBe(true);
-    expect(acceptsMarkdown('text/markdown; charset="utf-8"; variant=GFM')).toBe(true);
+    expect(acceptsMarkdown('text/markdown; charset="utf-8"')).toBe(true);
+    // A variant the copy does not declare is a constraint it does not meet.
+    expect(acceptsMarkdown("text/markdown;variant=GFM, text/html")).toBe(false);
+    // The most specific applicable range sets the quality.
+    expect(acceptsMarkdown("text/markdown;charset=utf-8;q=0, text/markdown;q=1, text/html")).toBe(false);
+    expect(acceptsMarkdown("text/markdown;q=0, text/markdown;charset=utf-8;q=0.5")).toBe(true);
+    expect(acceptsMarkdown("text/markdown;variant=GFM;q=0, text/markdown")).toBe(true);
     expect(acceptsMarkdown("text/markdown;charset=iso-8859-1, text/html")).toBe(false);
     expect(acceptsMarkdown("text/markdown;charsetiso-8859-1, text/html")).toBe(false);
     expect(acceptsMarkdown("text/markdown;q=")).toBe(false);
@@ -193,6 +199,11 @@ describe("Markdown copies for AI agents", () => {
         String(file).endsWith(`public${"/"}index.html`) ? "<!doctype html>" : (real as (...a: unknown[]) => unknown)(file, ...rest)) as typeof fs.readFileSync);
       expect((await fetch(base + "/index.md")).status).toBe(503);
       expect((await fetch(base + "/", { headers: { Accept: "text/markdown" } })).status).toBe(503);
+      vi.restoreAllMocks();
+      // Cut off after the title: still not a page.
+      vi.spyOn(fs, "readFileSync").mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) =>
+        String(file).endsWith(`public${"/"}index.html`) ? "<!doctype html><main><h1>Home</h1><p>Par" : (real as (...a: unknown[]) => unknown)(file, ...rest)) as typeof fs.readFileSync);
+      expect((await fetch(base + "/index.md")).status).toBe(503);
     } finally {
       vi.restoreAllMocks();
     }
@@ -281,8 +292,8 @@ describe("htmlToMarkdown", () => {
   });
 
   it("escapes what would start a heading, quote, list or rule at a line start", () => {
-    const md = htmlToMarkdown("<main><h1>T</h1><p># a<br>&gt; b<br>- c<br>+ d<br>12. e<br>---</p></main>", o);
-    expect(md).toBe("# T\n\n\\# a\n\\> b\n\\- c\n\\+ d\n12\\. e\n\\---\n");
+    const md = htmlToMarkdown("<main><h1>T</h1><p># a<br>&gt; b<br>- c<br>+ d<br>12. e<br>---<br>===</p></main>", o);
+    expect(md).toBe("# T\n\n\\# a\n\\> b\n\\- c\n\\+ d\n12\\. e\n\\---\n\\===\n");
   });
 
   it("drops hidden and interactive parts and moves the title first", () => {

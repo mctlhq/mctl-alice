@@ -3,6 +3,19 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.31.0](https://github.com/mctlhq/mctl-alice/compare/2.30.0...2.31.0) (2026-12-21)
+
+
+### Features
+
+* **web:** use the shared document template on the public pages ([5904235](https://github.com/mctlhq/mctl-alice/commit/5904235d16045cc1c012e8c1b2acca7e4fec9f3d))
+* **web:** use the shared document template on the public pages ([ac91c75](https://github.com/mctlhq/mctl-alice/commit/ac91c75e1e9f6d2b119a5ca117ca3593e2091134))
+
+
+### Bug Fixes
+
+* **web:** keep the prompt list and manual cookie steps styled ([e90a8f0](https://github.com/mctlhq/mctl-alice/commit/e90a8f0614f01777a895787ad4bec3b4f0560fd5))
+
 ## [2.30.0](https://github.com/mctlhq/mctl-alice/compare/2.29.0...2.30.0) (2026-12-19)
 
 

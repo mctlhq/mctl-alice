@@ -46,19 +46,46 @@ export function pageForMarkdownPath(pathname: string): string | null {
 }
 
 /**
+ * Splits a header value on `sep` outside quoted strings: a comma or semicolon
+ * inside `"…"` (with backslash escapes) belongs to a parameter value.
+ */
+function splitUnquoted(value: string, sep: string): string[] {
+  const parts: string[] = [];
+  let current = "";
+  let quoted = false;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (quoted && ch === "\\" && i + 1 < value.length) {
+      current += ch + value[++i];
+      continue;
+    }
+    if (ch === '"') quoted = !quoted;
+    if (ch === sep && !quoted) {
+      parts.push(current);
+      current = "";
+      continue;
+    }
+    current += ch;
+  }
+  parts.push(current);
+  return parts;
+}
+
+/**
  * Whether an Accept header asks for Markdown: the exact range text/markdown
  * with a q above zero. `q=0` refuses it wherever it stands among the
- * parameters (RFC 9110); text/markdown-extra and the like do not count.
+ * parameters (RFC 9110); text/markdown-extra and the like do not count, nor
+ * does text/markdown quoted inside another range's parameter value.
  */
 export function acceptsMarkdown(accept: string | undefined): boolean {
   if (!accept) return false;
-  return accept.split(",").some((range) => {
-    const [type, ...params] = range.split(";");
+  return splitUnquoted(accept, ",").some((range) => {
+    const [type, ...params] = splitUnquoted(range, ";");
     if (type.trim().toLowerCase() !== "text/markdown") return false;
     for (const param of params) {
       const eq = param.indexOf("=");
       if (eq < 0 || param.slice(0, eq).trim().toLowerCase() !== "q") continue;
-      const q = Number(param.slice(eq + 1).trim());
+      const q = Number(param.slice(eq + 1).trim().replace(/^"(.*)"$/, "$1"));
       if (!Number.isFinite(q) || q <= 0) return false;
     }
     return true;

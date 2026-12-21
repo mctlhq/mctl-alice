@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import http from "node:http";
+import fs from "node:fs";
 import { createHttpServer } from "../src/server/http-server.js";
 import { OAuthStorage } from "../src/storage/oauth-storage.js";
 import { TelemetryStorage } from "../src/storage/telemetry-storage.js";
@@ -158,6 +159,31 @@ describe("Markdown copies for AI agents", () => {
     expect(acceptsMarkdown("text/markdown-extra")).toBe(false);
     expect(acceptsMarkdown("text/html,application/xhtml+xml,*/*;q=0.8")).toBe(false);
     expect(acceptsMarkdown(undefined)).toBe(false);
+    // Commas and semicolons inside quoted parameter values do not split ranges.
+    expect(acceptsMarkdown('text/html; foo="x,text/markdown,y"')).toBe(false);
+    expect(acceptsMarkdown('text/html; foo="x,y", text/markdown')).toBe(true);
+    expect(acceptsMarkdown('text/html; foo="a\\",text/markdown"')).toBe(false);
+    expect(acceptsMarkdown('text/markdown; p="a,b"; q=0')).toBe(false);
+    expect(acceptsMarkdown('text/markdown; p="a;q=0"')).toBe(true);
+  });
+
+  it("a missing home page file is a 404 copy; an unreadable one is a server error", async () => {
+    const real = fs.readFileSync;
+    const failWith = (code: string) => vi.spyOn(fs, "readFileSync").mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+      if (String(file).endsWith(`public${"/"}index.html`)) throw Object.assign(new Error(code), { code });
+      return (real as (...a: unknown[]) => unknown)(file, ...rest);
+    }) as typeof fs.readFileSync);
+    try {
+      failWith("ENOENT");
+      expect((await fetch(base + "/index.md")).status).toBe(404);
+      vi.restoreAllMocks();
+      failWith("EACCES");
+      expect((await fetch(base + "/index.md")).status).toBe(503);
+      expect((await fetch(base + "/", { headers: { Accept: "text/html" } })).status).toBe(503);
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect((await fetch(base + "/index.md")).status).toBe(200);
   });
 
   it("unknown .md URLs are the site's ordinary 404", async () => {

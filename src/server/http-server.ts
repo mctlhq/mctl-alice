@@ -1116,11 +1116,20 @@ export function createHttpServer(
     "/": {
       headers: { "Cache-Control": "public, max-age=60, stale-while-revalidate=300" },
       render: () => {
-        const file = path.join(publicDir, "index.html");
-        if (!fs.existsSync(file)) return null;
+        let raw: string;
+        try {
+          raw = fs.readFileSync(path.join(publicDir, "index.html"), "utf8");
+        } catch (err) {
+          // Only a missing file means "no page" (GET / then answers JSON, /index.md 404s).
+          // Anything else, such as a permission error, is a server fault: it goes
+          // to the request's error path, which logs it and answers 503.
+          const code = (err as NodeJS.ErrnoException).code;
+          if (code === "ENOENT" || code === "ENOTDIR") return null;
+          throw err;
+        }
         // "__BASE_URL__" is the static file's own placeholder: filled in, or
         // stripped together with the canonical when no public origin is set.
-        return withAssetVersion(localizePage(fs.readFileSync(file, "utf8"), { path: "/", dict: translations(siteUrl).en }), publicSiteUrl);
+        return withAssetVersion(localizePage(raw, { path: "/", dict: translations(siteUrl).en }), publicSiteUrl);
       },
     },
     "/setup": {

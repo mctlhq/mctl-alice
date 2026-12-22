@@ -14,6 +14,9 @@
  * exactly that shape before hashing (mctlhq/mctl-academy#975).
  */
 import Negotiator from "negotiator";
+import { parse, serialize } from "parse5";
+import TurndownService from "turndown";
+import { tables } from "turndown-plugin-gfm";
 import { SITEMAP_PAGE_PATHS } from "./pages.js";
 
 /** The agent front matter, byte-identical on every copy of one site. */
@@ -76,281 +79,163 @@ export function negotiatePage(accept: string | undefined, { markdown = false, js
   return pick === OFFERS[1] ? "markdown" : pick === JSON_OFFER ? "json" : "html";
 }
 
-// --- A small HTML reader. The input is this server's own markup. ---
+// --- HTML to Markdown ---
+//
+// parse5 reads the page as a browser does (an unclosed <script>, <style>,
+// <textarea> or <title> swallows what follows, exactly as on screen). The
+// tree is cleaned first: what a reader cannot see or use is dropped and links
+// are resolved. turndown then writes the Markdown and does the escaping, list
+// nesting, code fencing and (with the GFM plugin) tables.
 
-type Element = { tag: string; attrs: Record<string, string>; children: Node[] };
-type Node = Element | string;
+type HtmlNode = {
+  nodeName: string;
+  tagName?: string;
+  value?: string;
+  attrs?: { name: string; value: string }[];
+  childNodes?: HtmlNode[];
+  parentNode?: HtmlNode | null;
+  namespaceURI?: string;
+};
 
-const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
-const RAW = new Set(["script", "style", "textarea", "title"]);
+/** Never meaningful outside the browser. */
+const SKIP = new Set(["script", "style", "template", "noscript", "svg", "canvas", "button", "input",
+  "textarea", "select", "form", "dialog", "nav", "footer", "img", "video", "iframe", "object", "embed", "title"]);
+/** Call-to-action buttons (sign-in flows, links listed in llms.txt) and the skip link. */
+const SKIP_CLASS = ["mx-hero-actions", "skip-link"];
+const INLINE = new Set(["a", "abbr", "b", "bdi", "cite", "code", "em", "i", "kbd", "mark", "q", "s",
+  "small", "span", "strong", "sub", "sup", "time", "u", "var"]);
+const PREFORMATTED = new Set(["pre", "code", "kbd", "samp"]);
 
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+const attrsOf = (node: HtmlNode): Record<string, string> =>
+  Object.fromEntries((node.attrs ?? []).map((a) => [a.name, a.value]));
+const textNode = (value: string, parentNode: HtmlNode): HtmlNode => ({ nodeName: "#text", value, parentNode });
 
-function decode(text: string): string {
-  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
-    if (name[0] === "#") {
-      const code = name[1] === "x" || name[1] === "X" ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
-    }
-    return ENTITIES[name.toLowerCase()] ?? whole;
-  });
+function hidden(node: HtmlNode): boolean {
+  const a = attrsOf(node);
+  const classes = (a.class || "").split(/\s+/);
+  return "hidden" in a || "inert" in a || a["aria-hidden"] === "true" ||
+    (a.type || "").trim().toLowerCase() === "hidden" ||
+    SKIP_CLASS.some((name) => classes.includes(name));
 }
 
-function parseAttrs(source: string): Record<string, string> {
-  const attrs: Record<string, string> = {};
-  const re = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
-  for (let m = re.exec(source); m; m = re.exec(source)) {
-    attrs[m[1].toLowerCase()] = decode(m[2] ?? m[3] ?? m[4] ?? "");
-  }
-  return attrs;
-}
-
-export function parseHtml(html: string): Element {
-  const root: Element = { tag: "#root", attrs: {}, children: [] };
-  const stack: Element[] = [root];
-  // Attribute values are quoted strings, so a ">" inside one does not end the tag.
-  const re = /<!--[\s\S]*?-->|<![^>]*>|<(\/?)([a-zA-Z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
-  let last = 0;
-  for (let m = re.exec(html); m; m = re.exec(html)) {
-    if (m.index > last) stack[stack.length - 1].children.push(decode(html.slice(last, m.index)));
-    last = re.lastIndex;
-    if (!m[2]) continue; // comment or doctype
-    const tag = m[2].toLowerCase();
-    if (m[1]) {
-      const at = stack.map((e) => e.tag).lastIndexOf(tag);
-      if (at > 0) stack.length = at;
-      continue;
-    }
-    const el: Element = { tag, attrs: parseAttrs(m[3]), children: [] };
-    stack[stack.length - 1].children.push(el);
-    if (RAW.has(tag)) {
-      const close = html.toLowerCase().indexOf(`</${tag}`, last);
-      const end = close < 0 ? html.length : close;
-      el.children.push(html.slice(last, end));
-      const gt = close < 0 ? html.length : html.indexOf(">", close);
-      last = gt < 0 ? html.length : gt + 1;
-      re.lastIndex = last;
-      continue;
-    }
-    if (!VOID.has(tag) && !/\/\s*$/.test(m[3])) stack.push(el);
-  }
-  if (last < html.length) stack[stack.length - 1].children.push(decode(html.slice(last)));
-  return root;
-}
-
-function find(node: Element, tag: string): Element | null {
-  if (node.tag === tag) return node;
-  for (const child of node.children) {
-    if (typeof child === "string") continue;
+function find(node: HtmlNode, tag: string): HtmlNode | null {
+  if (node.tagName === tag) return node;
+  for (const child of node.childNodes ?? []) {
     const hit = find(child, tag);
     if (hit) return hit;
   }
   return null;
 }
 
-// --- HTML to Markdown ---
-
-/** Never meaningful outside the browser. */
-const SKIP = new Set(["script", "style", "template", "noscript", "svg", "canvas", "button", "input",
-  "textarea", "select", "form", "dialog", "nav", "img", "video", "iframe", "title"]);
-/** Call-to-action buttons: their targets are listed in llms.txt or are sign-in flows. */
-const SKIP_CLASS = ["mx-hero-actions", "skip-link"];
-const BLOCK = new Set(["p", "div", "section", "article", "main", "details", "summary", "ul", "ol", "li",
-  "h1", "h2", "h3", "h4", "h5", "h6", "pre", "blockquote", "table", "dl", "dt", "dd", "figure",
-  "figcaption", "aside", "header", "footer"]);
-const BR = "\u0000";
-
-function hidden(el: Element): boolean {
-  const classes = (el.attrs.class || "").split(/\s+/);
-  return "hidden" in el.attrs || "inert" in el.attrs || el.attrs["aria-hidden"] === "true" ||
-    SKIP_CLASS.some((name) => classes.includes(name));
+/**
+ * Resolves a link against the site. Only http(s) and mailto links survive;
+ * any other scheme loses its link and keeps its text. Characters that could
+ * end or break a Markdown destination are percent-encoded.
+ */
+export function linkTarget(href: string | undefined, origin: string): string | null {
+  if (!href || href.trim().startsWith("#")) return null;
+  let url: URL;
+  try { url = new URL(href.trim(), `${origin}/`); } catch { return null; }
+  if (!["http:", "https:", "mailto:"].includes(url.protocol)) return null;
+  return url.href.replace(/[()<>\\\s]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
 }
 
-const skipped = (el: Element) => SKIP.has(el.tag) || hidden(el);
-const isBlock = (node: Node) => typeof node !== "string" && (BLOCK.has(node.tag) && !skipped(node));
-
-function textOf(node: Node): string {
-  if (typeof node === "string") return node;
-  if (SKIP.has(node.tag) && node.tag !== "title") return "";
-  return node.children.map(textOf).join("");
-}
-
-/** Escapes Markdown syntax and raw-HTML openers in page text. */
-function escapeText(text: string): string {
-  return text
-    .replace(/[\\`*[\]<]/g, "\\$&")
-    .replace(/(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])/g, "\\_");
-}
-
-/** Escapes what would start a heading, quote, list or rule at the start of a line. */
-function escapeLineStarts(text: string): string {
-  return text
-    .replace(/^(\d+)([.)])(?=\s|$)/gm, "$1\\$2")
-    .replace(/^([#>+=-])/gm, "\\$1");
-}
-
-function longestRun(text: string): number {
-  return Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
-}
-
-function codeSpan(text: string): string {
-  const t = text.replace(/\s+/g, " ").trim();
-  if (!t) return "";
-  const fence = "`".repeat(longestRun(t) + 1);
-  const pad = t.startsWith("`") || t.endsWith("`") ? " " : "";
-  return fence + pad + t + pad + fence;
-}
-
-function codeBlock(text: string): string {
-  const body = text.replace(/^\n/, "").replace(/\s+$/, "");
-  const fence = "`".repeat(Math.max(3, longestRun(body) + 1));
-  return `${fence}\n${body}\n${fence}`;
-}
-
-/** Keeps http(s), mailto and site-relative links; anything else is dropped. */
-function linkTarget(href: string | undefined, origin: string): string | null {
-  if (!href) return null;
-  if (/^https?:\/\//i.test(href) || /^mailto:/i.test(href)) return href;
-  if (href.startsWith("/") && !href.startsWith("//")) return origin + href;
-  return null;
-}
-
-function collapse(text: string): string {
-  return text
-    .replace(/[ \t\r\n\f]+/g, " ")
-    .replace(/ ?\u0000 ?/g, BR)
-    .replace(/^\u0000+|\u0000+$/g, "")
-    .replace(/\u0000+/g, "\n")
-    .trim();
-}
-
-function inline(node: Node, origin: string): string {
-  if (typeof node === "string") return escapeText(node);
-  if (skipped(node)) return "";
-  const inner = () => joinInline(node.children, origin);
-  switch (node.tag) {
-    case "br": return BR;
-    case "code": case "kbd": return codeSpan(textOf(node));
-    case "strong": case "b": { const t = collapse(inner()).replace(/\n/g, " "); return t ? `**${t}**` : ""; }
-    case "em": case "i": { const t = collapse(inner()).replace(/\n/g, " "); return t ? `*${t}*` : ""; }
-    case "a": {
-      const t = collapse(inner()).replace(/\n/g, " ");
-      const href = linkTarget(node.attrs.href, origin);
-      return t && href && href !== t ? `[${t}](${href})` : t;
+/** Cleans the tree in place. Inside code the markup is kept as it is, spacing included. */
+function clean(node: HtmlNode, origin: string, preformatted = false): void {
+  const out: HtmlNode[] = [];
+  for (const child of node.childNodes ?? []) {
+    if (!child.tagName) {
+      if (child.nodeName === "#text") out.push(child);
+      continue;
     }
-    default: return inner();
-  }
-}
-
-/** Neighbouring elements are separate words on screen; keep a space between them. */
-function joinInline(children: Node[], origin: string): string {
-  let out = "";
-  let previousElement = false;
-  for (const child of children) {
-    const part = inline(child, origin);
-    if (!part) continue;
-    const element = typeof child !== "string";
-    if (element && previousElement && out && !/\s$/.test(out) && !/^[\s.,;:!?)]/.test(part)) out += " ";
-    out += part;
-    previousElement = element;
-  }
-  return out;
-}
-
-function tableBlock(table: Element, origin: string): string[] {
-  const rows: string[][] = [];
-  const walk = (el: Element) => {
-    for (const child of el.children) {
-      if (typeof child === "string" || skipped(child)) continue;
-      if (child.tag === "tr") {
-        rows.push(child.children
-          .filter((c): c is Element => typeof c !== "string" && (c.tag === "td" || c.tag === "th"))
-          .map((cell) => collapse(joinInline(cell.children, origin)).replace(/\n/g, " ").replace(/\|/g, "\\|")));
-      } else walk(child);
+    if (hidden(child) || SKIP.has(child.tagName)) continue;
+    clean(child, origin, preformatted || PREFORMATTED.has(child.tagName));
+    if (child.tagName === "a") {
+      const target = linkTarget(attrsOf(child).href, origin);
+      if (!target) {
+        out.push(...(child.childNodes ?? []).map((c) => Object.assign(c, { parentNode: node })));
+        continue;
+      }
+      child.attrs = [{ name: "href", value: target }];
     }
-  };
-  walk(table);
-  if (!rows.length) return [];
-  const width = Math.max(...rows.map((r) => r.length));
-  const line = (r: string[]) => `| ${Array.from({ length: width }, (_, i) => r[i] ?? "").join(" | ")} |`;
-  return [[line(rows[0]), `|${" --- |".repeat(width)}`, ...rows.slice(1).map(line)].join("\n")];
+    out.push(child);
+  }
+  // Two inline elements side by side read as separate words on screen
+  // (through CSS); keep a space between them, except inside code.
+  node.childNodes = preformatted ? out : out.flatMap((child, i) => {
+    const next = out[i + 1];
+    return child.tagName && INLINE.has(child.tagName) && next?.tagName && INLINE.has(next.tagName)
+      ? [child, textNode(" ", node)]
+      : [child];
+  });
 }
 
-function blocks(node: Node, origin: string): string[] {
-  if (typeof node === "string" || skipped(node)) return [];
-  const tag = node.tag;
-  const heading = /^h([1-6])$/.exec(tag);
-  if (heading) {
-    const t = collapse(inline(node, origin)).replace(/\n/g, " ");
-    return t ? [`${"#".repeat(Number(heading[1]))} ${t}`] : [];
-  }
-  if (tag === "summary") {
-    const t = collapse(joinInline(node.children, origin)).replace(/\n/g, " ");
-    return t ? [`### ${t}`] : [];
-  }
-  if (tag === "pre") return [codeBlock(textOf(node))];
-  if (tag === "table") return tableBlock(node, origin);
-  if (tag === "ul" || tag === "ol") {
-    const items = node.children.filter((c): c is Element => typeof c !== "string" && c.tag === "li" && !hidden(c));
-    const lines = items.map((li, i) => {
-      const marker = tag === "ol" ? `${i + 1}.` : "-";
-      const indent = " ".repeat(marker.length + 1);
-      const body = blocks({ ...li, tag: "div" }, origin).join("\n\n");
-      return body ? `${marker} ${body.split("\n").map((l, n) => (n && l ? indent + l : l)).join("\n")}` : "";
-    }).filter(Boolean);
-    return lines.length ? [lines.join("\n")] : [];
-  }
-  if (tag === "dt") {
-    const t = collapse(inline(node, origin));
-    return t ? [`**${t}**`] : [];
-  }
-  if (!node.children.some(isBlock)) {
-    const t = escapeLineStarts(collapse(inline(node, origin)));
-    return t ? [t] : [];
-  }
-  // Mixed content: runs of inline children become paragraphs.
-  const out: string[] = [];
-  let run: Node[] = [];
-  const flush = () => {
-    const t = escapeLineStarts(collapse(joinInline(run, origin)));
-    if (t) out.push(t);
-    run = [];
-  };
-  for (const child of node.children) {
-    if (isBlock(child)) {
-      flush();
-      out.push(...blocks(child, origin));
-    } else run.push(child);
-  }
-  flush();
-  return out;
-}
-
-/** The page's <main> as Markdown, starting with its H1. */
-export function htmlToMarkdown(html: string, origin: string): string {
-  const doc = parseHtml(html);
-  const main = find(doc, "main") ?? find(doc, "body") ?? doc;
-  const out = blocks({ ...main, tag: "div" }, origin);
-  // An eyebrow line above the title moves below it: a copy opens with "# ".
-  const h1 = out.findIndex((b) => b.startsWith("# "));
-  if (h1 > 0) out.unshift(...out.splice(h1, 1));
-  return `${out.join("\n\n")}\n`;
+function service(): TurndownService {
+  const td = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced", bulletListMarker: "-", emDelimiter: "*", hr: "---" });
+  td.use(tables);
+  // A "|" or a line break in a cell would break the GFM table row.
+  td.addRule("tableCell", {
+    filter: ["th", "td"],
+    replacement: (content, node) => {
+      const index = Array.prototype.indexOf.call(node.parentNode?.childNodes ?? [], node);
+      const text = content.replace(/\s*\n\s*/g, " ").replace(/\|/g, "\\|").trim();
+      return `${index === 0 ? "| " : " "}${text} |`;
+    },
+  });
+  // turndown leaves "<" alone; escape it so page text never reads as an HTML tag.
+  const escape = td.escape.bind(td);
+  td.escape = (text: string) => escape(text).split("<").join("\\<");
+  // An FAQ question as a heading under its section.
+  td.addRule("summary", {
+    filter: "summary",
+    replacement: (content) => {
+      const text = content.replace(/\s+/g, " ").trim();
+      return text ? `\n\n### ${text}\n\n` : "";
+    },
+  });
+  td.addRule("term", {
+    filter: "dt",
+    replacement: (content) => (content.trim() ? `\n\n**${content.trim()}**\n\n` : ""),
+  });
+  // A line break inside a heading would end the ATX heading early.
+  td.addRule("headingBreak", {
+    filter: (node) => node.nodeName === "BR" && /^H[1-6]$/.test(node.parentNode?.nodeName ?? ""),
+    replacement: () => " ",
+  });
+  return td;
 }
 
 /**
- * The copy served for a page. A page without a title (a truncated or broken
- * render) is a server fault, never a successful copy of nothing.
+ * The page's <main> as Markdown, starting with its H1, or null when the page
+ * has no visible <main>.
+ */
+export function htmlToMarkdown(html: string, origin: string): string | null {
+  const doc = parse(html) as unknown as HtmlNode;
+  const main = find(doc, "main");
+  if (!main) return null;
+  // The container, or anything around it, may be hidden, not only what it holds.
+  for (let node: HtmlNode | null | undefined = main; node?.tagName; node = node.parentNode) if (hidden(node)) return null;
+  clean(main, origin);
+  // An eyebrow line above the title moves below it: a copy opens with "# ".
+  const h1 = find(main, "h1");
+  if (h1 && h1.parentNode) {
+    const parent = h1.parentNode;
+    parent.childNodes = (parent.childNodes ?? []).filter((c) => c !== h1);
+    h1.parentNode = main;
+    main.childNodes = [h1, ...(main.childNodes ?? [])];
+  }
+  const markdown = service().turndown(serialize(main as never)).trim();
+  return `${markdown}\n`;
+}
+
+/**
+ * The copy served for a page. A render with no <main>, no title or nothing
+ * but a title is a server fault, never a successful copy of nothing.
  */
 export function markdownPage(html: string, origin: string): string {
-  // A script left open swallows the markup after it: not a page.
-  if ((html.match(/<script\b/gi) ?? []).length !== (html.match(/<\/script\s*>/gi) ?? []).length) {
-    throw new Error("page render has an unclosed script");
-  }
-  // A cut-off render (a truncated file) is not a page: it must close <main> and the document.
-  if (!/<\/main>[\s\S]*<\/html>\s*$/i.test(html)) throw new Error("page render is incomplete");
   const body = htmlToMarkdown(html, origin);
+  if (body === null) throw new Error("page render has no main element");
   if (!body.startsWith("# ")) throw new Error("page render has no title");
-  // A title alone is not a page either (markup that swallowed the content).
   if (!/\n\n\S/.test(body.trimEnd())) throw new Error("page render has no content");
   return `${agentBlock(origin)}\n${body}`;
 }

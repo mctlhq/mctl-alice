@@ -3,6 +3,25 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.32.0](https://github.com/mctlhq/mctl-alice/compare/2.31.0...2.32.0) (2026-12-22)
+
+
+### Features
+
+* **web:** serve /llms.txt and Markdown copies of the pages for AI agents ([eb72b39](https://github.com/mctlhq/mctl-alice/commit/eb72b39c7f5250d2f162ed3bc7857a330d90b783))
+* **web:** serve /llms.txt and Markdown copies of the pages for AI agents ([1491f65](https://github.com/mctlhq/mctl-alice/commit/1491f65cc392c01edf3345cdcdc4800cc8b82827))
+
+
+### Bug Fixes
+
+* **web:** a parse error is a broken page; CSS hiding; headerless tables ([5accf87](https://github.com/mctlhq/mctl-alice/commit/5accf87f46b934339e107ae52b3392053dde8fc2))
+* **web:** negotiate JSON on / with HTML and Markdown; harden the copy checks ([7f2d0a1](https://github.com/mctlhq/mctl-alice/commit/7f2d0a174e68791277005395bb1ff5279a669190))
+* **web:** negotiate Markdown with negotiator (RFC 9110), not hand rules ([5541613](https://github.com/mctlhq/mctl-alice/commit/5541613547fb0b51eab663aa0ac1c452240d0fff))
+* **web:** no guessed origins, strict charset, Vary on every / answer ([add38f2](https://github.com/mctlhq/mctl-alice/commit/add38f2f98dfd4746497c313814c7c48d46f7522))
+* **web:** offer the exact served types; refuse renders with an open script ([398d29c](https://github.com/mctlhq/mctl-alice/commit/398d29c5e167eb800b41d7116962927c48f9c272))
+* **web:** pick the most specific Markdown range; refuse cut-off renders ([86f8deb](https://github.com/mctlhq/mctl-alice/commit/86f8debe98b45ca949503ab7756bca99a5609ed1))
+* **web:** tell an unreadable home page from a missing one; read quoted Accept params ([94463f8](https://github.com/mctlhq/mctl-alice/commit/94463f8c6392be3f05f02e4bfb5040a4b9be45b1))
+
 ## [2.31.0](https://github.com/mctlhq/mctl-alice/compare/2.30.0...2.31.0) (2026-12-21)
 
 

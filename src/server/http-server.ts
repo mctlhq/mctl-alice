@@ -55,6 +55,7 @@ import { fetchYandexProfile } from "../auth/oauth-helper.js";
 import { loadTranslations, localizePage, legacyEnPath, type Translations } from "./localize.js";
 import { renderAboutPage, renderPrivacyPage, renderTermsPage, renderSecurityPage, renderSetupPage, renderNotFoundPage, renderRobotsTxt, renderSitemapXml } from "./pages.js";
 import { renderAccountPage } from "./account-page.js";
+import { BrokenPageError, MARKDOWN_PAGE_PATHS, negotiatePage, markdownPage, markdownPathFor, pageForMarkdownPath, renderLlmsTxt } from "./markdown.js";
 import { PublicStatsCache, publicStatsRefreshMs } from "./public-stats.js";
 import { UserRecord, guardedStorage, StorageUnavailableError } from "../storage/storage-interface.js";
 
@@ -1107,6 +1108,104 @@ export function createHttpServer(
     };
   }
 
+  /**
+   * The public pages as served: one renderer per path, used for the HTML and
+   * for its Markdown copy alike. Null when the page cannot be rendered.
+   */
+  const PUBLIC_PAGES: Record<string, { headers?: Record<string, string>; render: () => string | null }> = {
+    "/": {
+      headers: { "Cache-Control": "public, max-age=60, stale-while-revalidate=300" },
+      render: () => {
+        let raw: string;
+        try {
+          raw = fs.readFileSync(path.join(publicDir, "index.html"), "utf8");
+        } catch (err) {
+          // Only a missing file means "no page" (GET / then answers JSON, /index.md 404s).
+          // Anything else, such as a permission error, is a server fault: it goes
+          // to the request's error path, which logs it and answers 503.
+          const code = (err as NodeJS.ErrnoException).code;
+          if (code === "ENOENT" || code === "ENOTDIR") return null;
+          throw err;
+        }
+        // "__BASE_URL__" is the static file's own placeholder: filled in, or
+        // stripped together with the canonical when no public origin is set.
+        // publicPageHtml() puts the English text in, as for every page.
+        return withAssetVersion(raw, publicSiteUrl);
+      },
+    },
+    "/setup": {
+      render: () => renderAuthPage({
+        title: "Как подключить Алису к ChatGPT и Claude через MCP | mctl-alice",
+        titleKey: "setup_page_title",
+        description: "Пошагово: добавьте MCP-адрес в ChatGPT или Claude, войдите через Яндекс ID, выберите разрешения и проверьте список устройств «Дома с Алисой».",
+        descriptionKey: "setup_page_description",
+        contentHtml: renderSetupPage(siteUrl),
+        documentPage: true,
+        canonical: canonicalFor("/setup"),
+        indexable: true,
+        withAnalytics: true,
+      }),
+    },
+    "/about": {
+      render: () => renderAuthPage({
+        title: "mctl-alice — О сервисе",
+        titleKey: "about_title",
+        description: "mctl-alice — открытый облачный MCP-сервер для интеграции умного дома Яндекса и колонок с Алисой в современные LLM-ассистенты.",
+        descriptionKey: "about_page_description",
+        contentHtml: renderAboutPage(baseUrl),
+        documentPage: true,
+        canonical: canonicalFor("/about"),
+        indexable: true,
+        withAnalytics: true,
+      }),
+    },
+    "/privacy": {
+      headers: { "X-Robots-Tag": "noindex, follow" },
+      render: () => renderAuthPage({
+        title: "mctl-alice — Политика конфиденциальности",
+        titleKey: "privacy_title",
+        contentHtml: renderPrivacyPage(baseUrl),
+        documentPage: true,
+        canonical: canonicalFor("/privacy"),
+        indexable: false,
+        robotsDirective: "noindex, follow",
+        withAnalytics: true,
+      }),
+    },
+    "/terms": {
+      headers: { "X-Robots-Tag": "noindex, follow" },
+      render: () => renderAuthPage({
+        title: "mctl-alice — Условия использования",
+        titleKey: "terms_title",
+        contentHtml: renderTermsPage(baseUrl),
+        documentPage: true,
+        canonical: canonicalFor("/terms"),
+        indexable: false,
+        robotsDirective: "noindex, follow",
+        withAnalytics: true,
+      }),
+    },
+    "/security": {
+      render: () => renderAuthPage({
+        title: "mctl-alice — Безопасность",
+        titleKey: "security_title",
+        description: "Архитектура безопасности mctl-alice: авторизация OAuth 2.1, шифрование токенов, отсутствие хранения истории устройств и прямой вызов API Яндекса.",
+        descriptionKey: "security_page_description",
+        contentHtml: renderSecurityPage(baseUrl),
+        documentPage: true,
+        canonical: canonicalFor("/security"),
+        indexable: true,
+        withAnalytics: true,
+      }),
+    },
+  };
+  const publicPageHtml = (pagePath: string): string | null => {
+    const page = Object.hasOwn(PUBLIC_PAGES, pagePath) ? PUBLIC_PAGES[pagePath] : undefined;
+    if (!page) return null;
+    const html = page.render();
+    return html === null ? null : localizePage(html, { path: pagePath, dict: translations(siteUrl).en });
+  };
+
   const server = http.createServer(async (req, res) => {
     const startedAt = performance.now();
     const rid = requestId(req.headers["cf-ray"]);
@@ -1265,13 +1364,20 @@ export function createHttpServer(
         return;
       }
     }
-    const finishPage = (html: string, pagePath: string) => localizePage(html, { path: pagePath, dict: translations(siteUrl).en });
 
     // robots.txt and the sitemap name absolute URLs, so they are built from
     // the configured public origin rather than shipped as static files.
     if (url.pathname === "/robots.txt" && (req.method === "GET" || req.method === "HEAD")) {
       res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" });
       res.end(req.method === "HEAD" ? "" : renderRobotsTxt(publicSiteUrl));
+      return;
+    }
+
+    // The index for AI agents; it lists the Markdown copies of the pages.
+    // Like the sitemap, only with a configured public origin: a guessed one is never advertised.
+    if (url.pathname === "/llms.txt" && (req.method === "GET" || req.method === "HEAD") && publicSiteUrl) {
+      res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" });
+      res.end(req.method === "HEAD" ? "" : renderLlmsTxt(publicSiteUrl));
       return;
     }
 
@@ -1977,99 +2083,55 @@ export function createHttpServer(
       return;
     }
 
-    // Public Informational & Legal Pages
-    if (url.pathname === "/setup" && (req.method === "GET" || req.method === "HEAD")) {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(
-        finishPage(renderAuthPage({
-          title: "Как подключить Алису к ChatGPT и Claude через MCP | mctl-alice",
-          titleKey: "setup_page_title",
-          description: "Пошагово: добавьте MCP-адрес в ChatGPT или Claude, войдите через Яндекс ID, выберите разрешения и проверьте список устройств «Дома с Алисой».",
-          descriptionKey: "setup_page_description",
-          contentHtml: renderSetupPage(siteUrl),
-          documentPage: true,
-          canonical: canonicalFor("/setup"),
-          indexable: true,
-          withAnalytics: true,
-        }), "/setup")
-      );
-      return;
-    }
-
-    if (url.pathname === "/about" && (req.method === "GET" || req.method === "HEAD")) {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(
-        finishPage(renderAuthPage({
-          title: "mctl-alice — О сервисе",
-          titleKey: "about_title",
-          description: "mctl-alice — открытый облачный MCP-сервер для интеграции умного дома Яндекса и колонок с Алисой в современные LLM-ассистенты.",
-          descriptionKey: "about_page_description",
-          contentHtml: renderAboutPage(baseUrl),
-          documentPage: true,
-          canonical: canonicalFor("/about"),
-          indexable: true,
-          withAnalytics: true,
-        }), "/about")
-      );
-      return;
-    }
-
-    if (url.pathname === "/privacy" && (req.method === "GET" || req.method === "HEAD")) {
-      res.writeHead(200, {
-        "Content-Type": "text/html; charset=utf-8",
-        "X-Robots-Tag": "noindex, follow",
-      });
-      res.end(
-        finishPage(renderAuthPage({
-          title: "mctl-alice — Политика конфиденциальности",
-          titleKey: "privacy_title",
-          contentHtml: renderPrivacyPage(baseUrl),
-          documentPage: true,
-          canonical: canonicalFor("/privacy"),
-          indexable: false,
-          robotsDirective: "noindex, follow",
-          withAnalytics: true,
-        }), "/privacy")
-      );
-      return;
-    }
-
-    if (url.pathname === "/terms" && (req.method === "GET" || req.method === "HEAD")) {
-      res.writeHead(200, {
-        "Content-Type": "text/html; charset=utf-8",
-        "X-Robots-Tag": "noindex, follow",
-      });
-      res.end(
-        finishPage(renderAuthPage({
-          title: "mctl-alice — Условия использования",
-          titleKey: "terms_title",
-          contentHtml: renderTermsPage(baseUrl),
-          documentPage: true,
-          canonical: canonicalFor("/terms"),
-          indexable: false,
-          robotsDirective: "noindex, follow",
-          withAnalytics: true,
-        }), "/terms")
-      );
-      return;
-    }
-
-    if (url.pathname === "/security" && (req.method === "GET" || req.method === "HEAD")) {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(
-        finishPage(renderAuthPage({
-          title: "mctl-alice — Безопасность",
-          titleKey: "security_title",
-          description: "Архитектура безопасности mctl-alice: авторизация OAuth 2.1, шифрование токенов, отсутствие хранения истории устройств и прямой вызов API Яндекса.",
-          descriptionKey: "security_page_description",
-          contentHtml: renderSecurityPage(baseUrl),
-          documentPage: true,
-          canonical: canonicalFor("/security"),
-          indexable: true,
-          withAnalytics: true,
-        }), "/security")
-      );
-      return;
+    // Public pages, and their Markdown copies for AI agents (src/server/markdown.ts).
+    if (req.method === "GET" || req.method === "HEAD") {
+      // Copies name absolute URLs, so they need the configured public origin too.
+      const copyOf = publicSiteUrl ? pageForMarkdownPath(url.pathname) : null;
+      const accept = String(req.headers.accept || "");
+      const hasCopy = Boolean(publicSiteUrl) && MARKDOWN_PAGE_PATHS.includes(url.pathname);
+      // "/" also offers the JSON service info, negotiated together with the rest.
+      const wanted = negotiatePage(accept, { markdown: hasCopy, json: url.pathname === "/" });
+      const html = copyOf
+        ? publicPageHtml(copyOf)
+        : wanted === "markdown"
+          ? publicPageHtml(url.pathname)
+          : null;
+      if (html !== null) {
+        // Converted before the headers go out: a broken render throws into the error path.
+        let copy: string;
+        try {
+          copy = markdownPage(html, publicSiteUrl);
+        } catch (err) {
+          // Which page is broken, and where: the request log only names the error class.
+          if (err instanceof BrokenPageError) logEvent("error", "markdown_copy_broken_page", { request_id: rid, page: copyOf ?? url.pathname, error: err.message });
+          throw err;
+        }
+        res.writeHead(200, {
+          "Content-Type": "text/markdown; charset=utf-8",
+          "Cache-Control": "no-cache",
+          "X-Robots-Tag": "noindex",
+          Link: '</llms.txt>; rel="describedby"; type="text/plain"',
+          ...(copyOf ? {} : { Vary: "Accept" }),
+        });
+        res.end(copy);
+        return;
+      }
+      const page = Object.hasOwn(PUBLIC_PAGES, url.pathname) ? PUBLIC_PAGES[url.pathname] : undefined;
+      // On "/", a JSON win is the service info below.
+      if (page && wanted !== "json") {
+        const body = publicPageHtml(url.pathname);
+        if (body !== null) {
+          res.writeHead(200, {
+            "Content-Type": "text/html; charset=utf-8",
+            ...page.headers,
+            // "/" also answers JSON by Accept, with or without a copy.
+            ...(hasCopy || url.pathname === "/" ? { Vary: "Accept" } : {}),
+            ...(hasCopy ? { Link: `<${markdownPathFor(url.pathname)}>; rel="alternate"; type="text/markdown"` } : {}),
+          });
+          res.end(body);
+          return;
+        }
+      }
     }
 
     // Account Management Dashboard
@@ -2656,23 +2718,10 @@ export function createHttpServer(
       return;
     }
 
-    // Web Landing Page
-    if (url.pathname === "/" && (req.method === "GET" || req.method === "HEAD")) {
-      const accept = req.headers.accept || "";
-      const prefersJson = accept.includes("application/json") && !accept.includes("text/html");
-      if (!prefersJson) {
-        // "__BASE_URL__" is the static file's own placeholder: filled in, or
-        // stripped together with the canonical when no public origin is set.
-        const served = serveStaticFile("index.html", res, undefined, publicSiteUrl, (html) =>
-          finishPage(html, "/")
-        );
-        if (served) return;
-      }
-    }
-
     // Default info (JSON) for root / or /api/info
     if (url.pathname === "/" || url.pathname === "/api/info") {
-      res.writeHead(200, { "Content-Type": "application/json" });
+      // "/" also serves HTML and Markdown, chosen by Accept.
+      res.writeHead(200, { "Content-Type": "application/json", ...(url.pathname === "/" ? { Vary: "Accept" } : {}) });
       res.end(
         JSON.stringify({
           service: "mctl-alice",

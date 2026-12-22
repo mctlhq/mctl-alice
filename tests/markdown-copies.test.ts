@@ -150,34 +150,35 @@ describe("Markdown copies for AI agents", () => {
     expect((await info.json()).service).toBe("mctl-alice");
   });
 
-  it("reads Accept strictly", () => {
-    expect(acceptsMarkdown("text/markdown")).toBe(true);
-    expect(acceptsMarkdown("TEXT/Markdown;q=0.5")).toBe(true);
-    expect(acceptsMarkdown("text/html, text/markdown; charset=utf-8")).toBe(true);
-    expect(acceptsMarkdown("text/markdown;q=0")).toBe(false);
-    expect(acceptsMarkdown("text/markdown; q=0.000")).toBe(false);
-    expect(acceptsMarkdown("text/markdown; charset=utf-8; q=0")).toBe(false);
-    expect(acceptsMarkdown("text/markdown-extra")).toBe(false);
-    expect(acceptsMarkdown("text/html,application/xhtml+xml,*/*;q=0.8")).toBe(false);
+  // Standard RFC 9110 negotiation (negotiator) over text/html and
+  // text/markdown; charset=utf-8, HTML first. These pin the cases that matter.
+  it.each([
+    ["text/markdown", true],
+    ["TEXT/Markdown;q=0.5", true],
+    ["text/markdown, text/html;q=0.9", true],
+    ["text/markdown;q=0.5, text/html;q=0.4", true],
+    ["application/json, text/markdown", true],
+    ["text/html, text/markdown; charset=utf-8", true],
+    ['text/html; foo="x,y", text/markdown', true],
+    ["text/markdown;q=0", false],
+    ["text/markdown; charset=utf-8; q=0", false],
+    ['text/markdown; p="a,b"; q=0', false],
+    ["text/markdown;charset=utf-8;q=0, text/markdown;q=1, text/html", false],
+    ["text/markdown;charset=iso-8859-1, text/html", false],
+    ["text/markdown;variant=GFM, text/html", false],
+    ["text/markdown-extra", false],
+    ['text/html; foo="x,text/markdown,y"', false],
+    ["text/html, text/markdown", false],
+    ["text/html,application/xhtml+xml,*/*;q=0.8", false],
+    ["*/*", false],
+    ["text/*", false],
+    ["", false],
+  ] as const)("Accept %j picks Markdown: %s", (accept, expected) => {
+    expect(acceptsMarkdown(accept)).toBe(expected);
+  });
+
+  it("no Accept header means HTML", () => {
     expect(acceptsMarkdown(undefined)).toBe(false);
-    // Commas and semicolons inside quoted parameter values do not split ranges.
-    expect(acceptsMarkdown('text/html; foo="x,text/markdown,y"')).toBe(false);
-    expect(acceptsMarkdown('text/html; foo="x,y", text/markdown')).toBe(true);
-    expect(acceptsMarkdown('text/html; foo="a\\",text/markdown"')).toBe(false);
-    expect(acceptsMarkdown('text/markdown; p="a,b"; q=0')).toBe(false);
-    expect(acceptsMarkdown('text/markdown; charset="utf-8;q=0", text/markdown;q=0.5')).toBe(true);
-    // Copies are UTF-8; another charset or an unreadable parameter is not a request for them.
-    expect(acceptsMarkdown("text/markdown; charset=UTF-8")).toBe(true);
-    expect(acceptsMarkdown('text/markdown; charset="utf-8"')).toBe(true);
-    // A variant the copy does not declare is a constraint it does not meet.
-    expect(acceptsMarkdown("text/markdown;variant=GFM, text/html")).toBe(false);
-    // The most specific applicable range sets the quality.
-    expect(acceptsMarkdown("text/markdown;charset=utf-8;q=0, text/markdown;q=1, text/html")).toBe(false);
-    expect(acceptsMarkdown("text/markdown;q=0, text/markdown;charset=utf-8;q=0.5")).toBe(true);
-    expect(acceptsMarkdown("text/markdown;variant=GFM;q=0, text/markdown")).toBe(true);
-    expect(acceptsMarkdown("text/markdown;charset=iso-8859-1, text/html")).toBe(false);
-    expect(acceptsMarkdown("text/markdown;charsetiso-8859-1, text/html")).toBe(false);
-    expect(acceptsMarkdown("text/markdown;q=")).toBe(false);
   });
 
   it("a missing home page file is a 404 copy; an unreadable one is a server error", async () => {

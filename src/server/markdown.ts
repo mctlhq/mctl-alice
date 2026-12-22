@@ -48,6 +48,7 @@ export function pageForMarkdownPath(pathname: string): string | null {
 
 /** What a page URL can serve, HTML first: ties and *\/* go to HTML. */
 const OFFERS = ["text/html", "text/markdown; charset=utf-8"];
+const JSON_OFFER = "application/json";
 
 /**
  * Whether an Accept header picks the Markdown copy, by standard RFC 9110
@@ -55,8 +56,21 @@ const OFFERS = ["text/html", "text/markdown; charset=utf-8"];
  * two offers. No Accept header means HTML.
  */
 export function acceptsMarkdown(accept: string | undefined): boolean {
-  if (!accept) return false;
-  return new Negotiator({ headers: { accept } }).mediaType(OFFERS) === OFFERS[1];
+  return negotiatePage(accept, { markdown: true }) === "markdown";
+}
+
+export type PageRepresentation = "html" | "markdown" | "json";
+
+/**
+ * The representation a page URL serves, by the same negotiation over the
+ * offers the URL has: HTML first, then the Markdown copy, then (on /) the
+ * JSON service info. No Accept header means HTML.
+ */
+export function negotiatePage(accept: string | undefined, { markdown = false, json = false }: { markdown?: boolean; json?: boolean }): PageRepresentation {
+  if (!accept) return "html";
+  const offers = [OFFERS[0], ...(markdown ? [OFFERS[1]] : []), ...(json ? [JSON_OFFER] : [])];
+  const pick = new Negotiator({ headers: { accept } }).mediaType(offers);
+  return pick === OFFERS[1] ? "markdown" : pick === JSON_OFFER ? "json" : "html";
 }
 
 // --- A small HTML reader. The input is this server's own markup. ---
@@ -91,7 +105,8 @@ function parseAttrs(source: string): Record<string, string> {
 export function parseHtml(html: string): Element {
   const root: Element = { tag: "#root", attrs: {}, children: [] };
   const stack: Element[] = [root];
-  const re = /<!--[\s\S]*?-->|<![^>]*>|<(\/?)([a-zA-Z][\w-]*)([^>]*)>/g;
+  // Attribute values are quoted strings, so a ">" inside one does not end the tag.
+  const re = /<!--[\s\S]*?-->|<![^>]*>|<(\/?)([a-zA-Z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
   let last = 0;
   for (let m = re.exec(html); m; m = re.exec(html)) {
     if (m.index > last) stack[stack.length - 1].children.push(decode(html.slice(last, m.index)));
@@ -328,6 +343,8 @@ export function markdownPage(html: string, origin: string): string {
   if (!/<\/main>[\s\S]*<\/html>\s*$/i.test(html)) throw new Error("page render is incomplete");
   const body = htmlToMarkdown(html, origin);
   if (!body.startsWith("# ")) throw new Error("page render has no title");
+  // A title alone is not a page either (markup that swallowed the content).
+  if (!/\n\n\S/.test(body.trimEnd())) throw new Error("page render has no content");
   return `${agentBlock(origin)}\n${body}`;
 }
 

@@ -148,6 +148,14 @@ describe("Markdown copies for AI agents", () => {
     const info = await fetch(base + "/", { headers: { Accept: "application/json" } });
     expect(info.headers.get("vary")).toBe("Accept");
     expect((await info.json()).service).toBe("mctl-alice");
+    // On "/", JSON, HTML and Markdown are negotiated together.
+    const rootType = async (accept?: string) =>
+      (await fetch(base + "/", { headers: accept === undefined ? {} : { Accept: accept } })).headers.get("content-type");
+    expect(await rootType("application/json;q=1, text/markdown;q=0.1")).toBe("application/json");
+    expect(await rootType("application/json;q=0.1, text/markdown")).toBe("text/markdown; charset=utf-8");
+    expect(await rootType("text/html, application/json;q=0.5")).toContain("text/html");
+    expect(await rootType("*/*")).toContain("text/html");
+    expect(await rootType()).toContain("text/html");
   });
 
   // Standard RFC 9110 negotiation (negotiator) over text/html and
@@ -200,6 +208,14 @@ describe("Markdown copies for AI agents", () => {
         String(file).endsWith(`public${"/"}index.html`) ? "<!doctype html>" : (real as (...a: unknown[]) => unknown)(file, ...rest)) as typeof fs.readFileSync);
       expect((await fetch(base + "/index.md")).status).toBe(503);
       expect((await fetch(base + "/", { headers: { Accept: "text/markdown" } })).status).toBe(503);
+      vi.restoreAllMocks();
+      // Markup that swallows everything after the title: not a page.
+      vi.restoreAllMocks();
+      vi.spyOn(fs, "readFileSync").mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) =>
+        String(file).endsWith(`public${"/"}index.html`)
+          ? "<!doctype html><html><body><main><h1>Home</h1><script>x<p>Text</p></main></body></html>"
+          : (real as (...a: unknown[]) => unknown)(file, ...rest)) as typeof fs.readFileSync);
+      expect((await fetch(base + "/index.md")).status).toBe(503);
       vi.restoreAllMocks();
       // Cut off after the title: still not a page.
       vi.spyOn(fs, "readFileSync").mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) =>
@@ -290,6 +306,11 @@ describe("htmlToMarkdown", () => {
   it("fences code one backtick longer than any run inside; escapes Markdown and < in prose", () => {
     const md = htmlToMarkdown("<main><h1>T</h1><p>a*b [c] &lt;script&gt; x_y _z_ <code>a`b</code></p><pre>```\nx\n```</pre></main>", o);
     expect(md).toBe("# T\n\na\\*b \\[c\\] \\<script> x_y \\_z\\_ ``a`b``\n\n````\n```\nx\n```\n````\n");
+  });
+
+  it("a > inside a quoted attribute value does not end the tag", () => {
+    const md = htmlToMarkdown(`<main><h1 title="a > b">T</h1><p><a href="/x" data-x='1>2'>link</a> after</p></main>`, o);
+    expect(md).toBe(`# T\n\n[link](${o}/x) after\n`);
   });
 
   it("escapes what would start a heading, quote, list or rule at a line start", () => {

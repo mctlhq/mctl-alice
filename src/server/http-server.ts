@@ -55,7 +55,7 @@ import { fetchYandexProfile } from "../auth/oauth-helper.js";
 import { loadTranslations, localizePage, legacyEnPath, type Translations } from "./localize.js";
 import { renderAboutPage, renderPrivacyPage, renderTermsPage, renderSecurityPage, renderSetupPage, renderNotFoundPage, renderRobotsTxt, renderSitemapXml } from "./pages.js";
 import { renderAccountPage } from "./account-page.js";
-import { MARKDOWN_PAGE_PATHS, acceptsMarkdown, markdownPage, markdownPathFor, pageForMarkdownPath, renderLlmsTxt } from "./markdown.js";
+import { MARKDOWN_PAGE_PATHS, negotiatePage, markdownPage, markdownPathFor, pageForMarkdownPath, renderLlmsTxt } from "./markdown.js";
 import { PublicStatsCache, publicStatsRefreshMs } from "./public-stats.js";
 import { UserRecord, guardedStorage, StorageUnavailableError } from "../storage/storage-interface.js";
 
@@ -2089,9 +2089,11 @@ export function createHttpServer(
       const copyOf = publicSiteUrl ? pageForMarkdownPath(url.pathname) : null;
       const accept = String(req.headers.accept || "");
       const hasCopy = Boolean(publicSiteUrl) && MARKDOWN_PAGE_PATHS.includes(url.pathname);
+      // "/" also offers the JSON service info, negotiated together with the rest.
+      const wanted = negotiatePage(accept, { markdown: hasCopy, json: url.pathname === "/" });
       const html = copyOf
         ? publicPageHtml(copyOf)
-        : hasCopy && acceptsMarkdown(accept)
+        : wanted === "markdown"
           ? publicPageHtml(url.pathname)
           : null;
       if (html !== null) {
@@ -2108,9 +2110,8 @@ export function createHttpServer(
         return;
       }
       const page = Object.hasOwn(PUBLIC_PAGES, url.pathname) ? PUBLIC_PAGES[url.pathname] : undefined;
-      // GET / for a client that asks for JSON only is the service info below.
-      const prefersJson = accept.includes("application/json") && !accept.includes("text/html");
-      if (page && !(url.pathname === "/" && prefersJson)) {
+      // On "/", a JSON win is the service info below.
+      if (page && wanted !== "json") {
         const body = publicPageHtml(url.pathname);
         if (body !== null) {
           res.writeHead(200, {

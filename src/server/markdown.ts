@@ -113,8 +113,10 @@ const textNode = (value: string, parentNode: HtmlNode): HtmlNode => ({ nodeName:
 function hidden(node: HtmlNode): boolean {
   const a = attrsOf(node);
   const classes = (a.class || "").split(/\s+/);
+  const style = (a.style || "").toLowerCase().replace(/\s+/g, "");
   return "hidden" in a || "inert" in a || a["aria-hidden"] === "true" ||
     (a.type || "").trim().toLowerCase() === "hidden" ||
+    /(^|;)(display:none|visibility:hidden|visibility:collapse|content-visibility:hidden)(!important)?(;|$)/.test(style) ||
     SKIP_CLASS.some((name) => classes.includes(name));
 }
 
@@ -170,6 +172,19 @@ function clean(node: HtmlNode, origin: string, preformatted = false): void {
   });
 }
 
+/** The few DOM members turndown's nodes are used for here (no DOM lib in this build). */
+type DomNode = { nodeName: string; parentNode?: DomNode | null; childNodes: ArrayLike<DomNode>; querySelector(selector: string): DomNode | null };
+const isCell = (c: DomNode) => c.nodeName === "TH" || c.nodeName === "TD";
+
+/** The GFM plugin's test for a heading row: in <thead>, or a first row of <th> cells only. */
+function hasHeadingRow(table: TurndownService.Node): boolean {
+  const row = (table as unknown as DomNode).querySelector("tr");
+  if (!row) return false;
+  if (row.parentNode?.nodeName === "THEAD") return true;
+  const cells = Array.from(row.childNodes).filter(isCell);
+  return cells.length > 0 && cells.every((c) => c.nodeName === "TH");
+}
+
 function service(): TurndownService {
   const td = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced", bulletListMarker: "-", emDelimiter: "*", hr: "---" });
   td.use(tables);
@@ -193,6 +208,18 @@ function service(): TurndownService {
       return text ? `\n\n### ${text}\n\n` : "";
     },
   });
+  // A table without a heading row: the GFM plugin would keep it as raw HTML.
+  // This rule wins over the plugin's keep rule and makes the first row the header.
+  td.addRule("headerlessTable", {
+    filter: (node) => node.nodeName === "TABLE" && !hasHeadingRow(node),
+    replacement: (content, node) => {
+      const rows = content.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("|"));
+      if (!rows.length) return "";
+      const first = (node as unknown as DomNode).querySelector("tr");
+      const width = first ? Array.from(first.childNodes).filter(isCell).length : 1;
+      return `\n\n${[rows[0], `|${" --- |".repeat(Math.max(width, 1))}`, ...rows.slice(1)].join("\n")}\n\n`;
+    },
+  });
   td.addRule("term", {
     filter: "dt",
     replacement: (content) => (content.trim() ? `\n\n**${content.trim()}**\n\n` : ""),
@@ -209,8 +236,15 @@ function service(): TurndownService {
  * The page's <main> as Markdown, starting with its H1, or null when the page
  * has no visible <main>.
  */
+export class BrokenPageError extends Error {
+  override name = "BrokenPageError";
+}
+
 export function htmlToMarkdown(html: string, origin: string): string | null {
-  const doc = parse(html) as unknown as HtmlNode;
+  // The source is this server's own markup, so any parse error is a broken page.
+  const errors: string[] = [];
+  const doc = parse(html, { onParseError: (e) => errors.push(`${e.code} at ${e.startLine}:${e.startCol}`) }) as unknown as HtmlNode;
+  if (errors.length) throw new BrokenPageError(`invalid HTML: ${errors.slice(0, 5).join(", ")}`);
   const main = find(doc, "main");
   if (!main) return null;
   // The container, or anything around it, may be hidden, not only what it holds.
@@ -234,9 +268,9 @@ export function htmlToMarkdown(html: string, origin: string): string | null {
  */
 export function markdownPage(html: string, origin: string): string {
   const body = htmlToMarkdown(html, origin);
-  if (body === null) throw new Error("page render has no main element");
-  if (!body.startsWith("# ")) throw new Error("page render has no title");
-  if (!/\n\n\S/.test(body.trimEnd())) throw new Error("page render has no content");
+  if (body === null) throw new BrokenPageError("no visible main element");
+  if (!body.startsWith("# ")) throw new BrokenPageError("no title");
+  if (!/\n\n\S/.test(body.trimEnd())) throw new BrokenPageError("nothing but a title");
   return `${agentBlock(origin)}\n${body}`;
 }
 

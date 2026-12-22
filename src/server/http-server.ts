@@ -55,7 +55,7 @@ import { fetchYandexProfile } from "../auth/oauth-helper.js";
 import { loadTranslations, localizePage, legacyEnPath, type Translations } from "./localize.js";
 import { renderAboutPage, renderPrivacyPage, renderTermsPage, renderSecurityPage, renderSetupPage, renderNotFoundPage, renderRobotsTxt, renderSitemapXml } from "./pages.js";
 import { renderAccountPage } from "./account-page.js";
-import { MARKDOWN_PAGE_PATHS, negotiatePage, markdownPage, markdownPathFor, pageForMarkdownPath, renderLlmsTxt } from "./markdown.js";
+import { BrokenPageError, MARKDOWN_PAGE_PATHS, negotiatePage, markdownPage, markdownPathFor, pageForMarkdownPath, renderLlmsTxt } from "./markdown.js";
 import { PublicStatsCache, publicStatsRefreshMs } from "./public-stats.js";
 import { UserRecord, guardedStorage, StorageUnavailableError } from "../storage/storage-interface.js";
 
@@ -2098,7 +2098,14 @@ export function createHttpServer(
           : null;
       if (html !== null) {
         // Converted before the headers go out: a broken render throws into the error path.
-        const copy = markdownPage(html, publicSiteUrl);
+        let copy: string;
+        try {
+          copy = markdownPage(html, publicSiteUrl);
+        } catch (err) {
+          // Which page is broken, and where: the request log only names the error class.
+          if (err instanceof BrokenPageError) logEvent("error", "markdown_copy_broken_page", { request_id: rid, page: copyOf ?? url.pathname, error: err.message });
+          throw err;
+        }
         res.writeHead(200, {
           "Content-Type": "text/markdown; charset=utf-8",
           "Cache-Control": "no-cache",

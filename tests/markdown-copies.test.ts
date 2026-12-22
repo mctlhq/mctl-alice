@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import http from "node:http";
 import fs from "node:fs";
-import { parseFragment } from "parse5";
+import { parse, parseFragment } from "parse5";
 import { createHttpServer } from "../src/server/http-server.js";
 import { OAuthStorage } from "../src/storage/oauth-storage.js";
 import { TelemetryStorage } from "../src/storage/telemetry-storage.js";
 import { SITEMAP_PAGE_PATHS } from "../src/server/pages.js";
 import {
-  MARKDOWN_PAGE_PATHS, acceptsMarkdown, agentBlock, htmlToMarkdown, markdownPathFor, pageForMarkdownPath,
+  MARKDOWN_PAGE_PATHS, acceptsMarkdown, agentBlock, htmlToMarkdown, markdownPathFor, pageForMarkdownPath, BrokenPageError,
 } from "../src/server/markdown.js";
 import { routeTemplate } from "../src/metrics.js";
 
@@ -118,6 +118,13 @@ describe("Markdown copies for AI agents", () => {
     expect(md).not.toMatch(/^Copy$/m);
   });
 
+  it.each(MARKDOWN_PAGE_PATHS)("%s renders with no HTML parse errors, so its copy never 503s for that", async (p) => {
+    const html = await (await fetch(base + p, { headers: { Accept: "text/html" } })).text();
+    const errors: string[] = [];
+    parse(html, { onParseError: (e) => errors.push(`${e.code} at ${e.startLine}:${e.startCol}`) });
+    expect(errors).toEqual([]);
+  });
+
   it("the block is byte-identical on every copy", async () => {
     const heads = await Promise.all(MARKDOWN_PAGE_PATHS.map(async (p) => {
       const md = await (await fetch(base + markdownPathFor(p))).text();
@@ -221,16 +228,13 @@ describe("Markdown copies for AI agents", () => {
           : (real as (...a: unknown[]) => unknown)(file, ...rest)) as typeof fs.readFileSync);
       expect((await fetch(base + "/index.md")).status).toBe(503);
       vi.restoreAllMocks();
-      // A script left open after real content swallows the rest, as in a
-      // browser: the copy shows what a person sees, nothing more.
+      // A script left open after real content is a parse error: a broken page.
       vi.restoreAllMocks();
       vi.spyOn(fs, "readFileSync").mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) =>
         String(file).endsWith(`public${"/"}index.html`)
           ? "<!doctype html><html><body><main><h1>Home</h1><p>First</p><script>x<h2>Lost</h2><p>Text</p></main></body></html>"
           : (real as (...a: unknown[]) => unknown)(file, ...rest)) as typeof fs.readFileSync);
-      const swallowed = await fetch(base + "/index.md");
-      expect(swallowed.status).toBe(200);
-      expect((await swallowed.text()).endsWith("---\n\n# Home\n\nFirst\n")).toBe(true);
+      expect((await fetch(base + "/index.md")).status).toBe(503);
       vi.restoreAllMocks();
       // No <main>: not a page.
       vi.spyOn(fs, "readFileSync").mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) =>
@@ -312,43 +316,58 @@ describe("without a configured public origin", () => {
 
 describe("htmlToMarkdown", () => {
   const o = "https://alice.example.test";
+  const conv = (html: string, origin: string) => htmlToMarkdown(`<!doctype html>${html}`, origin);
   it("keeps only http(s) and mailto links, resolved against the site", () => {
-    const md = htmlToMarkdown(`<main><h1>T</h1><p><a href="/x">a</a> <a href="//evil.test/x">b</a> <a href="javascript:alert(1)">c</a>
+    const md = conv(`<main><h1>T</h1><p><a href="/x">a</a> <a href="//evil.test/x">b</a> <a href="javascript:alert(1)">c</a>
       <a href="data:text/html,x">d</a> <a href="mailto:x@y.z">e</a> <a href="https://e.test/">f</a> <a href="#top">g</a></p></main>`, o);
     // Links resolve as in a browser (//host is https://host); other schemes keep only their text.
     expect(md).toBe(`# T\n\n[a](${o}/x) [b](https://evil.test/x) c d [e](mailto:x@y.z) [f](https://e.test/) g\n`);
-    expect(htmlToMarkdown(`<main><h1>T</h1><p><a href="/a b(c)<d>">h</a></p></main>`, o)).toBe(`# T\n\n[h](${o}/a%20b%28c%29%3Cd%3E)\n`);
+    expect(conv(`<main><h1>T</h1><p><a href="/a b(c)<d>">h</a></p></main>`, o)).toBe(`# T\n\n[h](${o}/a%20b%28c%29%3Cd%3E)\n`);
   });
 
   it("fences code one backtick longer than any run inside; escapes Markdown and < in prose", () => {
-    const md = htmlToMarkdown("<main><h1>T</h1><p>a*b [c] &lt;script&gt; x_y _z_ <code>a`b</code></p><pre><code>```\nx\n```</code></pre></main>", o);
+    const md = conv("<main><h1>T</h1><p>a*b [c] &lt;script&gt; x_y _z_ <code>a`b</code></p><pre><code>```\nx\n```</code></pre></main>", o);
     expect(md).toBe("# T\n\na\\*b \\[c\\] \\<script> x\\_y \\_z\\_ ``a`b``\n\n````\n```\nx\n```\n````\n");
   });
 
   it("a > inside a quoted attribute value does not end the tag", () => {
-    const md = htmlToMarkdown(`<main><h1 title="a > b">T</h1><p><a href="/x" data-x='1>2'>link</a> after</p></main>`, o);
+    const md = conv(`<main><h1 title="a > b">T</h1><p><a href="/x" data-x='1>2'>link</a> after</p></main>`, o);
     expect(md).toBe(`# T\n\n[link](${o}/x) after\n`);
   });
 
   it("escapes what would start a heading, quote, list or rule at a line start", () => {
-    const md = htmlToMarkdown("<main><h1>T</h1><p># a<br>&gt; b<br>- c<br>+ d<br>12. e<br>---<br>===</p></main>", o);
+    const md = conv("<main><h1>T</h1><p># a<br>&gt; b<br>- c<br>+ d<br>12. e<br>---<br>===</p></main>", o);
     expect(md).toBe("# T\n\n\\# a  \n\\> b  \n\\- c  \n\\+ d  \n12\\. e  \n\\---  \n\\===\n");
   });
 
-  it("reads markup as a browser does: an unclosed style swallows the rest", () => {
-    expect(htmlToMarkdown("<main><h1>T</h1><p>First</p><style>p{}<h2>Lost</h2></main>", o)).toBe("# T\n\nFirst\n");
+  it("any parse error is a broken page: an unclosed style, a missing doctype", () => {
+    expect(() => conv("<main><h1>T</h1><p>First</p><style>p{}<h2>Lost</h2></main>", o)).toThrow(BrokenPageError);
+    expect(() => conv("<main><h1>T</h1><p>First</p><style>p{}<h2>Lost</h2></main>", o)).toThrow(/eof-in-element-that-can-contain-only-text at 1:\d+/);
+    expect(() => htmlToMarkdown("<main><h1>T</h1><p>x</p></main>", o)).toThrow(/missing-doctype/);
+  });
+
+  it("inline CSS hiding counts as hidden", () => {
+    const md = conv(`<main><h1>T</h1><p style="display: none !important">a</p><p style="color:red; visibility:collapse">b</p>
+      <p style="visibility: hidden">c</p><p style="content-visibility:hidden">d</p><p style="display:block">ok</p></main>`, o);
+    expect(md).toBe("# T\n\nok\n");
+  });
+
+  it("a table without a heading row becomes a Markdown table, never raw HTML", () => {
+    expect(conv("<main><h1>T</h1><table><tr><td>a</td></tr></table></main>", o)).toBe("# T\n\n| a |\n| --- |\n");
+    expect(conv(`<main><h1>T</h1><table class="x"><tbody><tr><td data-i18n="k">a</td><td>b|c</td></tr><tr><td>1</td><td>2</td></tr></tbody></table></main>`, o))
+      .toBe("# T\n\n| a | b\\|c |\n| --- | --- |\n| 1 | 2 |\n");
   });
 
   it("drops hidden table cells, hidden code parts and hidden inputs; a hidden main is no page", () => {
-    const md = htmlToMarkdown(`<main><h1>T</h1><table><tr><th>A</th><th hidden>H</th></tr><tr><td>b</td><td aria-hidden="true">secret</td></tr></table>
+    const md = conv(`<main><h1>T</h1><table><tr><th>A</th><th hidden>H</th></tr><tr><td>b</td><td aria-hidden="true">secret</td></tr></table>
       <pre><code>keep <span hidden>gone</span>this</code></pre><p><input type="HIDDEN" value="v">ok</p></main>`, o);
     expect(md).toBe("# T\n\n| A |\n| --- |\n| b |\n\n```\nkeep this\n```\n\nok\n");
-    expect(htmlToMarkdown("<div hidden><main><h1>T</h1><p>x</p></main></div>", o)).toBeNull();
-    expect(htmlToMarkdown("<h1>T</h1><p>x</p>", o)).toBeNull();
+    expect(conv("<div hidden><main><h1>T</h1><p>x</p></main></div>", o)).toBeNull();
+    expect(conv("<h1>T</h1><p>x</p>", o)).toBeNull();
   });
 
   it("drops hidden and interactive parts and moves the title first", () => {
-    const md = htmlToMarkdown(`<header>nav</header><main><p>Eyebrow</p><h1>Title</h1><div hidden>x</div><span aria-hidden="true">y</span>
+    const md = conv(`<header>nav</header><main><p>Eyebrow</p><h1>Title</h1><div hidden>x</div><span aria-hidden="true">y</span>
       <button>Copy</button><form><input value="z"></form><svg><text>w</text></svg><script>alert(1)</script>
       <details><summary>Q?</summary><p>A.</p></details><table><tr><th>A</th><th>B|C</th></tr><tr><td><code>x</code></td><td>y</td></tr></table></main><footer>f</footer>`, o);
     expect(md).toBe("# Title\n\nEyebrow\n\n### Q?\n\nA.\n\n| A | B\\|C |\n| --- | --- |\n| `x` | y |\n");

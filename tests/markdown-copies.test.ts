@@ -177,6 +177,9 @@ describe("Markdown copies for AI agents", () => {
     ["text/markdown-extra", false],
     ['text/html; foo="x,text/markdown,y"', false],
     ["text/html, text/markdown", false],
+    // The HTML offer is the served type, text/html; charset=utf-8.
+    ["text/html;charset=utf-8;q=1, text/markdown;q=0.1", false],
+    ["text/html;charset=iso-8859-1, text/markdown;q=0.1", true],
     ["text/html,application/xhtml+xml,*/*;q=0.8", false],
     ["*/*", false],
     ["text/*", false],
@@ -214,6 +217,14 @@ describe("Markdown copies for AI agents", () => {
       vi.spyOn(fs, "readFileSync").mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) =>
         String(file).endsWith(`public${"/"}index.html`)
           ? "<!doctype html><html><body><main><h1>Home</h1><script>x<p>Text</p></main></body></html>"
+          : (real as (...a: unknown[]) => unknown)(file, ...rest)) as typeof fs.readFileSync);
+      expect((await fetch(base + "/index.md")).status).toBe(503);
+      vi.restoreAllMocks();
+      // A script left open after real content: the rest is swallowed, so 503.
+      vi.restoreAllMocks();
+      vi.spyOn(fs, "readFileSync").mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) =>
+        String(file).endsWith(`public${"/"}index.html`)
+          ? "<!doctype html><html><body><main><h1>Home</h1><p>First</p><script>x<h2>Lost</h2><p>Text</p></main></body></html>"
           : (real as (...a: unknown[]) => unknown)(file, ...rest)) as typeof fs.readFileSync);
       expect((await fetch(base + "/index.md")).status).toBe(503);
       vi.restoreAllMocks();

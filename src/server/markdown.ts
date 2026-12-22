@@ -46,8 +46,11 @@ export function pageForMarkdownPath(pathname: string): string | null {
   return MARKDOWN_PAGE_PATHS.find((p) => markdownPathFor(p) === pathname) ?? null;
 }
 
-/** What a page URL can serve, HTML first: ties and *\/* go to HTML. */
-const OFFERS = ["text/html", "text/markdown; charset=utf-8"];
+/**
+ * What a page URL can serve, each exactly the Content-Type it is served
+ * with, HTML first: ties and *\/* go to HTML.
+ */
+const OFFERS = ["text/html; charset=utf-8", "text/markdown; charset=utf-8"];
 const JSON_OFFER = "application/json";
 
 /**
@@ -339,6 +342,10 @@ export function htmlToMarkdown(html: string, origin: string): string {
  * render) is a server fault, never a successful copy of nothing.
  */
 export function markdownPage(html: string, origin: string): string {
+  // A script left open swallows the markup after it: not a page.
+  if ((html.match(/<script\b/gi) ?? []).length !== (html.match(/<\/script\s*>/gi) ?? []).length) {
+    throw new Error("page render has an unclosed script");
+  }
   // A cut-off render (a truncated file) is not a page: it must close <main> and the document.
   if (!/<\/main>[\s\S]*<\/html>\s*$/i.test(html)) throw new Error("page render is incomplete");
   const body = htmlToMarkdown(html, origin);

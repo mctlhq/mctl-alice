@@ -121,6 +121,8 @@ export class PostgresStorage implements IStorage {
           updated_at BIGINT NOT NULL
         );
 
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS guide_source TEXT;
+
         CREATE TABLE IF NOT EXISTS tool_call_daily (
           day INTEGER NOT NULL,
           user_id VARCHAR(255) NOT NULL,
@@ -295,8 +297,8 @@ export class PostgresStorage implements IStorage {
   async saveUser(user: UserRecord): Promise<void> {
     await this.ready();
     const query = `
-      INSERT INTO users (id, yandex_uid, login, display_name, created_at, updated_at)
-      VALUES ($1, $2, $3, $4, $5, $6)
+      INSERT INTO users (id, yandex_uid, login, display_name, created_at, updated_at, guide_source)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
       ON CONFLICT (id) DO UPDATE SET
         yandex_uid = EXCLUDED.yandex_uid,
         login = EXCLUDED.login,
@@ -310,6 +312,7 @@ export class PostgresStorage implements IStorage {
       user.displayName ?? null,
       user.createdAt,
       user.updatedAt,
+      user.guideSource ?? null,
     ]);
   }
 

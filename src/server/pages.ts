@@ -200,6 +200,13 @@ export function renderSetupPage(siteUrl: string, russian = false): string {
       <button class="mx-button" id="copy-url" type="button" aria-label="${russian ? "Скопировать адрес MCP" : "Copy MCP URL"}">${russian ? "Скопировать" : "Copy"}</button>
     </div>
 
+    <div id="guide-attribution" hidden>
+      <label><input type="checkbox" autocomplete="off"> ${russian
+        ? "Разрешаю сохранить в новом аккаунте язык инструкции и источник перехода (Google, другой или неизвестный), чтобы оценить регистрации и первое использование MCP. Для этого на 30 минут устанавливается cookie. Участие добровольное."
+        : "Allow my new account to store the guide language and referral category (Google, other or unknown) to measure registrations and first MCP use. This optional setting uses a 30-minute cookie."}</label>
+      <a href="/privacy">${russian ? "Конфиденциальность" : "Privacy"}</a>
+    </div>
+
     <section aria-labelledby="setup-prerequisites">
       <h2 id="setup-prerequisites" data-i18n="setup_prerequisites_title">Что понадобится</h2>
       <p data-i18n="setup_prerequisites_desc">Нужны Яндекс Станция или устройства, уже добавленные в «Дом с Алисой», и доступ к тому же аккаунту Яндекса. Используйте ChatGPT, Claude или Codex с возможностью добавления удалённого MCP-сервера. Для просмотра устройств достаточно разрешения iot:view. Quasar не нужен для этой первой проверки.</p>

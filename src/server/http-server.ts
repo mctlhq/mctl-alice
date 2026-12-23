@@ -57,7 +57,7 @@ import { renderAboutPage, renderPrivacyPage, renderTermsPage, renderSecurityPage
 import { renderAccountPage } from "./account-page.js";
 import { BrokenPageError, MARKDOWN_PAGE_PATHS, negotiatePage, markdownPage, markdownPathFor, pageForMarkdownPath, renderLlmsTxt } from "./markdown.js";
 import { PublicStatsCache, publicStatsRefreshMs } from "./public-stats.js";
-import { UserRecord, guardedStorage, StorageUnavailableError } from "../storage/storage-interface.js";
+import { type GuideSource, UserRecord, guardedStorage, StorageUnavailableError } from "../storage/storage-interface.js";
 
 /** Maximum JSON-RPC batch length accepted per request. */
 const MAX_RPC_BATCH = 20;
@@ -514,6 +514,13 @@ export function isCorsPath(pathname: string): boolean {
 
 const CORS_ALLOW_HEADERS = "Authorization, Content-Type, Accept, Last-Event-ID, Mcp-Session-Id, Mcp-Protocol-Version";
 const CORS_EXPOSE_HEADERS = "Mcp-Session-Id, WWW-Authenticate";
+
+// Read only a closed set of optional labels, including on the QR flow.
+// Malformed analytics input must never interfere with sign-in.
+export function guideSource(cookie = ""): GuideSource | undefined {
+  const value = /(?:^|;\s*)__Host-alice_guide=((?:ru|en)-(?:google|other|unknown))(?=;|$)/.exec(cookie)?.[1];
+  return value as GuideSource | undefined;
+}
 
 function parseCookies(req: http.IncomingMessage): Record<string, string> {
   const list: Record<string, string> = {};
@@ -2375,6 +2382,7 @@ export function createHttpServer(
             await oauthStorage.saveUser({
               id: userId,
               yandexUid: profile.yandexUid,
+              guideSource: authRequired ? guideSource(req.headers.cookie) : undefined,
               login: profile.login,
               displayName: profile.displayName,
               createdAt: Date.now(),
@@ -2404,7 +2412,10 @@ export function createHttpServer(
 
           const webSessionId = randomUUID();
           await oauthStorage.saveWebSession(webSessionId, userId, Date.now() + 30 * 86400 * 1000);
-          res.setHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
+          if (guideSource(req.headers.cookie)) {
+            res.appendHeader("Set-Cookie", "__Host-alice_guide=; Max-Age=0; Path=/; Secure; SameSite=Lax");
+          }
+          res.appendHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
 
           if (loginReturnTo) { res.writeHead(302, { Location: loginReturnTo }); res.end(); return; }
           const speakerHtml =
@@ -2503,6 +2514,7 @@ export function createHttpServer(
             await oauthStorage.saveUser({
               id: userId,
               yandexUid: profile.yandexUid,
+              guideSource: authRequired ? guideSource(req.headers.cookie) : undefined,
               login: profile.login,
               displayName: profile.displayName,
               createdAt: Date.now(),
@@ -2526,7 +2538,10 @@ export function createHttpServer(
 
           const webSessionId = randomUUID();
           await oauthStorage.saveWebSession(webSessionId, userId, Date.now() + 30 * 86400 * 1000);
-          res.setHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
+          if (guideSource(req.headers.cookie)) {
+            res.appendHeader("Set-Cookie", "__Host-alice_guide=; Max-Age=0; Path=/; Secure; SameSite=Lax");
+          }
+          res.appendHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
 
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ status: "ok", speakers: speakerNames }));

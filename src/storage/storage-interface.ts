@@ -1,4 +1,8 @@
+export type GuideSource = `${"en" | "ru"}-${"google" | "other" | "unknown"}`;
+
 export interface UserRecord {
+  /** Only written on initial registration, never used for authorization. */
+  guideSource?: GuideSource;
   id: string;
   yandexUid: string;
   login?: string;

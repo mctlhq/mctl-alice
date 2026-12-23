@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import http from "node:http";
-import { createHttpServer } from "../src/server/http-server.js";
+import { createHttpServer, guideSource } from "../src/server/http-server.js";
 import { OAuthStorage } from "../src/storage/oauth-storage.js";
 import { TelemetryStorage } from "../src/storage/telemetry-storage.js";
 import { LOCALIZED_PATHS } from "../src/server/localize.js";
@@ -82,5 +82,16 @@ describe("English site with a standalone Russian guide", () => {
     const { body } = await get("/");
     const ld = [...body.matchAll(/<script type="application\/ld\+json">\s*([\s\S]*?)\s*<\/script>/g)].map((m) => JSON.parse(m[1]));
     expect(JSON.stringify(ld)).toContain("Is it safe to connect smart home through mctl-alice?");
+  });
+});
+
+describe("optional guide attribution", () => {
+  it("accepts only coarse consent labels, never URLs or free text", () => {
+    expect(guideSource()).toBeUndefined();
+    expect(guideSource("a=b; __Host-alice_guide=ru-google; other=x")).toBe("ru-google");
+    expect(guideSource("__Host-alice_guide=en-unknown")).toBe("en-unknown");
+    for (const raw of ["ru-google%20query", "https://google.com", "%", "fr-other", "en-other=foo"]) {
+      expect(guideSource("__Host-alice_guide=" + raw)).toBeUndefined();
+    }
   });
 });

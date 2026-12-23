@@ -3,6 +3,20 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.34.0](https://github.com/mctlhq/mctl-alice/compare/2.33.0...2.34.0) (2026-12-23)
+
+
+### Features
+
+* **web:** move to the 0.28.0 styles with a neutral accent ([21292ba](https://github.com/mctlhq/mctl-alice/commit/21292ba3f8d5fc3971c56bdd5f956e70512e3e4b))
+* **web:** move to the 0.28.0 styles with a neutral accent ([f060509](https://github.com/mctlhq/mctl-alice/commit/f060509b64f1405601075cfcbf48dc0ee7bb019d))
+
+
+### Bug Fixes
+
+* **web:** check the token stylesheets against pinned checksums ([bf961c8](https://github.com/mctlhq/mctl-alice/commit/bf961c8f4eefc647b54642adbc5a004d301b0928))
+* **web:** refuse an empty or wrong token stylesheet ([623d12d](https://github.com/mctlhq/mctl-alice/commit/623d12d5b9e58ac5e767272e6b21e58913b825be))
+
 ## [2.33.0](https://github.com/mctlhq/mctl-alice/compare/2.32.0...2.33.0) (2026-12-23)
 
 

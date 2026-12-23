@@ -301,3 +301,18 @@ describe("OAuthStorage", () => {
     });
   });
 });
+
+it("retains only the initial opt-in label and leaves prior accounts unattributed", () => {
+  const store = new OAuthStorage(":memory:");
+  try {
+    for (const id of ["first", "old"]) {
+      const user = { id, yandexUid: id, createdAt: 1, updatedAt: 1 };
+      store.saveUser({ ...user, guideSource: id === "first" ? "ru-google" : undefined });
+      store.saveUser({ ...user, guideSource: "en-other" });
+    }
+    const rows = store["db"].prepare("SELECT guide_source FROM users ORDER BY id").all();
+    expect(rows).toEqual([{ guide_source: "ru-google" }, { guide_source: null }]);
+  } finally {
+    store.close();
+  }
+});

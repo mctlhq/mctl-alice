@@ -143,10 +143,10 @@ export function renderSecurityPage(baseUrl: string): string {
 }
 
 /** All public HTML pages. */
-export const PUBLIC_PAGE_PATHS = ["/", "/setup", "/about", "/privacy", "/terms", "/security"];
+export const PUBLIC_PAGE_PATHS = ["/", "/setup", "/ru/setup", "/about", "/privacy", "/terms", "/security"];
 
 /** Indexable pages listed in the sitemap; utility/legal pages (/privacy, /terms) carry noindex to prevent brand cannibalization. */
-export const SITEMAP_PAGE_PATHS = ["/", "/setup", "/about", "/security"];
+export const SITEMAP_PAGE_PATHS = ["/", "/setup", "/ru/setup", "/about", "/security"];
 
 /** `siteUrl` is empty when no public origin is configured: no Sitemap line then. */
 export function renderRobotsTxt(siteUrl: string): string {
@@ -186,15 +186,25 @@ export function renderNotFoundPage(): string {
  * listed as tested (OAuth redirect allowlist and client-metadata fast paths in
  * src/auth/oauth-controller.ts); every other client is described generically.
  */
-export function renderSetupPage(siteUrl: string): string {
+export function renderSetupPage(siteUrl: string, russian = false): string {
   const mcpUrl = escapeHtml(`${siteUrl}/mcp`);
   return `
     <h1 data-i18n="setup_page_h1">Как подключить Алису и Яндекс Станцию к ChatGPT или Claude</h1>
+    ${russian
+      ? '<p><a href="/setup" hreflang="en" lang="en">English guide</a></p>'
+      : '<p><a href="/ru/setup" hreflang="ru">Setup guide in Russian</a></p>'}
     <p class="mx-hero-lead" data-i18n="setup_page_lead">mctl-alice — независимый MCP-сервер: он подключает Яндекс Станцию и устройства из «Дома с Алисой» к ChatGPT или Claude. Добавьте адрес сервера, войдите через Яндекс ID и выберите разрешения. После подключения ассистент сможет показывать устройства и выполнять разрешённые действия.</p>
 
     <div class="mx-endpoint setup-endpoint">
       <code id="mcp-url">${mcpUrl}</code>
-      <button class="mx-button" id="copy-url" type="button" aria-label="Copy MCP URL">Copy</button>
+      <button class="mx-button" id="copy-url" type="button" aria-label="${russian ? "Скопировать адрес MCP" : "Copy MCP URL"}">${russian ? "Скопировать" : "Copy"}</button>
+    </div>
+
+    <div id="guide-attribution" hidden>
+      <label><input type="checkbox" autocomplete="off"> ${russian
+        ? "Разрешаю сохранить в новом аккаунте язык инструкции и источник перехода (Google, другой или неизвестный), чтобы оценить регистрации и первое использование MCP. Для этого на 30 минут устанавливается cookie. Участие добровольное."
+        : "Allow my new account to store the guide language and referral category (Google, other or unknown) to measure registrations and first MCP use. This optional setting uses a 30-minute cookie."}</label>
+      <a href="/privacy">${russian ? "Конфиденциальность" : "Privacy"}</a>
     </div>
 
     <section aria-labelledby="setup-prerequisites">

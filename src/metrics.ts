@@ -102,13 +102,13 @@ export const upstreamDuration = new Histogram(
 /** Every route the server answers, as written in http-server.ts; anything else is "other". */
 const ROUTES = new Set([
   "/", "/healthz", "/readyz", "/metrics", "/favicon.svg", "/favicon.ico", "/robots.txt", "/openapi.json", "/openapi.yaml",
-  "/sitemap.xml", "/llms.txt", "/index.md", "/setup.md", "/about.md", "/security.md",
+  "/sitemap.xml", "/llms.txt", "/index.md", "/setup.md", "/ru/setup.md", "/about.md", "/security.md",
   "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp", "/mcp/.well-known/oauth-protected-resource",
   "/.well-known/oauth-authorization-server", "/.well-known/oauth-authorization-server/mcp", "/.well-known/openid-configuration",
   "/oauth/register", "/oauth/authorize", "/oauth/token", "/oauth/revoke", "/oauth/yandex/callback",
   "/mcp", "/sse", "/mcp/sse", "/messages", "/mcp/messages",
   "/api/info", "/api/devices", "/api/say", "/api/command", "/api/volume", "/api/media", "/api/scenarios/trigger",
-  "/setup", "/about", "/privacy", "/terms", "/security",
+  "/setup", "/ru/setup", "/about", "/privacy", "/terms", "/security",
   "/account", "/account/delete", "/account/delete-all", "/account/logout", "/account/disconnect-quasar", "/account/revoke-grant",
   "/auth/login", "/auth/callback", "/auth/save-token", "/auth/cookie", "/auth/qr-code", "/auth/qr-status", "/auth/save-cookie",
 ]);

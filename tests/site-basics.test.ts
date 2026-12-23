@@ -132,7 +132,7 @@ describe("Public site basics: /setup, 404 page, sitemap, fonts, social preview",
     expect(sitemap.status).toBe(200);
     expect(sitemap.headers.get("content-type")).toContain("application/xml");
     const locs = Array.from((await sitemap.text()).matchAll(/<loc>([^<]+)<\/loc>/g), m => m[1]);
-    expect(locs).toEqual(["/", "/setup", "/about", "/security"].map(p => PUBLIC_ORIGIN + p));
+    expect(locs).toEqual(["/", "/setup", "/ru/setup", "/about", "/security"].map(p => PUBLIC_ORIGIN + p));
 
     for (const page of ["/privacy", "/terms"]) {
       const pageRes = await fetch(base + page, { headers: html });

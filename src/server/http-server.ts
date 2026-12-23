@@ -57,7 +57,7 @@ import { renderAboutPage, renderPrivacyPage, renderTermsPage, renderSecurityPage
 import { renderAccountPage } from "./account-page.js";
 import { BrokenPageError, MARKDOWN_PAGE_PATHS, negotiatePage, markdownPage, markdownPathFor, pageForMarkdownPath, renderLlmsTxt } from "./markdown.js";
 import { PublicStatsCache, publicStatsRefreshMs } from "./public-stats.js";
-import { UserRecord, guardedStorage, StorageUnavailableError } from "../storage/storage-interface.js";
+import { type GuideSource, UserRecord, guardedStorage, StorageUnavailableError } from "../storage/storage-interface.js";
 
 /** Maximum JSON-RPC batch length accepted per request. */
 const MAX_RPC_BATCH = 20;
@@ -197,6 +197,7 @@ function renderAuthPage({
   robotsDirective,
   withAnalytics = false,
   documentPage = false,
+  russianGuide = false,
 }: {
   title: string;
   titleKey?: string;
@@ -214,8 +215,14 @@ function renderAuthPage({
   withAnalytics?: boolean;
   /** A page of text (setup, privacy, terms): the shared document look instead of a card. */
   documentPage?: boolean;
+  russianGuide?: boolean;
 }): string {
   const canonicalUrl = canonical ? canonical.siteUrl + canonical.path : "";
+  const alternates = canonical && ["/setup", "/ru/setup"].includes(canonical.path)
+    ? `<link rel="alternate" hreflang="en" href="${escapeHtml(canonical.siteUrl)}/setup">
+<link rel="alternate" hreflang="ru" href="${escapeHtml(canonical.siteUrl)}/ru/setup">
+<link rel="alternate" hreflang="x-default" href="${escapeHtml(canonical.siteUrl)}/setup">`
+    : "";
   const breadcrumbs = canonical && canonical.path && canonical.path !== "/"
     ? `<script type="application/ld+json">
 {
@@ -248,6 +255,7 @@ function renderAuthPage({
   const indexing = canonical
     ? indexable
       ? `<link rel="canonical" href="${escapeHtml(canonicalUrl)}">
+${alternates}
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="mctl-alice">
 <meta property="og:title" content="${escapeHtml(title)}">
@@ -355,6 +363,7 @@ ${withAnalytics ? '<script defer src="https://stats.mctl.ai/insights.js" data-we
 ${scriptHtml}
 </body>
 </html>`;
+  if (russianGuide) return page;
   return localizePage(page, {
     path: canonical?.path ?? "",
     dict: translations(canonical?.siteUrl || "https://alice.mctl.ai").en,
@@ -505,6 +514,13 @@ export function isCorsPath(pathname: string): boolean {
 
 const CORS_ALLOW_HEADERS = "Authorization, Content-Type, Accept, Last-Event-ID, Mcp-Session-Id, Mcp-Protocol-Version";
 const CORS_EXPOSE_HEADERS = "Mcp-Session-Id, WWW-Authenticate";
+
+// Read only a closed set of optional labels, including on the QR flow.
+// Malformed analytics input must never interfere with sign-in.
+export function guideSource(cookie = ""): GuideSource | undefined {
+  const value = /(?:^|;\s*)__Host-alice_guide=((?:ru|en)-(?:google|other|unknown))(?=;|$)/.exec(cookie)?.[1];
+  return value as GuideSource | undefined;
+}
 
 function parseCookies(req: http.IncomingMessage): Record<string, string> {
   const list: Record<string, string> = {};
@@ -1133,6 +1149,18 @@ export function createHttpServer(
         return withAssetVersion(raw, publicSiteUrl);
       },
     },
+    "/ru/setup": {
+      render: () => renderAuthPage({
+        title: "Как подключить ChatGPT и Claude к Яндекс Станции через Алису и MCP",
+        description: "Подключите Яндекс Станцию к ChatGPT, Claude или Codex. Скопируйте адрес MCP, войдите через Яндекс ID и проверьте список устройств без разрешения на управление.",
+        contentHtml: renderSetupPage(siteUrl, true),
+        documentPage: true,
+        russianGuide: true,
+        canonical: canonicalFor("/ru/setup"),
+        indexable: true,
+        withAnalytics: true,
+      }),
+    },
     "/setup": {
       render: () => renderAuthPage({
         title: "Как подключить Алису к ChatGPT и Claude через MCP | mctl-alice",
@@ -1203,7 +1231,8 @@ export function createHttpServer(
     const page = Object.hasOwn(PUBLIC_PAGES, pagePath) ? PUBLIC_PAGES[pagePath] : undefined;
     if (!page) return null;
     const html = page.render();
-    return html === null ? null : localizePage(html, { path: pagePath, dict: translations(siteUrl).en });
+    if (html === null || pagePath === "/ru/setup") return html;
+    return localizePage(html, { path: pagePath, dict: translations(siteUrl).en });
   };
 
   const server = http.createServer(async (req, res) => {
@@ -2353,6 +2382,7 @@ export function createHttpServer(
             await oauthStorage.saveUser({
               id: userId,
               yandexUid: profile.yandexUid,
+              guideSource: authRequired ? guideSource(req.headers.cookie) : undefined,
               login: profile.login,
               displayName: profile.displayName,
               createdAt: Date.now(),
@@ -2382,7 +2412,10 @@ export function createHttpServer(
 
           const webSessionId = randomUUID();
           await oauthStorage.saveWebSession(webSessionId, userId, Date.now() + 30 * 86400 * 1000);
-          res.setHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
+          if (guideSource(req.headers.cookie)) {
+            res.appendHeader("Set-Cookie", "__Host-alice_guide=; Max-Age=0; Path=/; Secure; SameSite=Lax");
+          }
+          res.appendHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
 
           if (loginReturnTo) { res.writeHead(302, { Location: loginReturnTo }); res.end(); return; }
           const speakerHtml =
@@ -2481,6 +2514,7 @@ export function createHttpServer(
             await oauthStorage.saveUser({
               id: userId,
               yandexUid: profile.yandexUid,
+              guideSource: authRequired ? guideSource(req.headers.cookie) : undefined,
               login: profile.login,
               displayName: profile.displayName,
               createdAt: Date.now(),
@@ -2504,7 +2538,10 @@ export function createHttpServer(
 
           const webSessionId = randomUUID();
           await oauthStorage.saveWebSession(webSessionId, userId, Date.now() + 30 * 86400 * 1000);
-          res.setHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
+          if (guideSource(req.headers.cookie)) {
+            res.appendHeader("Set-Cookie", "__Host-alice_guide=; Max-Age=0; Path=/; Secure; SameSite=Lax");
+          }
+          res.appendHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
 
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ status: "ok", speakers: speakerNames }));

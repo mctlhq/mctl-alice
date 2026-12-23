@@ -235,6 +235,10 @@ export class OAuthStorage implements IStorage {
       CREATE INDEX IF NOT EXISTS idx_web_sessions_expires ON web_sessions(expires_at);
     `);
 
+    if (!this.db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'guide_source'").get()) {
+      this.db.exec("ALTER TABLE users ADD COLUMN guide_source TEXT");
+    }
+
     // Migrations for existing databases
     try {
       this.db.exec(`ALTER TABLE oauth_pending ADD COLUMN yandex_callback_uri TEXT;`);
@@ -357,8 +361,8 @@ export class OAuthStorage implements IStorage {
 
     // Users & credentials
     this.insertUserStmt = this.db.prepare(`
-      INSERT INTO users (id, yandex_uid, login, display_name, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO users (id, yandex_uid, login, display_name, created_at, updated_at, guide_source)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         login = excluded.login,
         display_name = excluded.display_name,
@@ -459,7 +463,8 @@ export class OAuthStorage implements IStorage {
       user.login || null,
       user.displayName || null,
       user.createdAt,
-      user.updatedAt
+      user.updatedAt,
+      user.guideSource ?? null,
     );
   }
 

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 
 /**
- * The site is English only. Page sources still carry the former Russian text
+ * Except for the standalone Russian guide, the site is in English. Page sources still carry the former Russian text
  * between their data-i18n markers; this module replaces it, on the server, with
  * the English strings of the `translations` table in public/assets/site.js, so
  * crawlers and visitors without JavaScript get English too.

@@ -74,7 +74,7 @@ describe("Markdown copies for AI agents", () => {
 
   it("copies cover exactly the sitemap's pages", () => {
     expect([...MARKDOWN_PAGE_PATHS]).toEqual(SITEMAP_PAGE_PATHS);
-    expect(MARKDOWN_PAGE_PATHS.map(markdownPathFor)).toEqual(["/index.md", "/setup.md", "/about.md", "/security.md"]);
+    expect(MARKDOWN_PAGE_PATHS.map(markdownPathFor)).toEqual(["/index.md", "/setup.md", "/ru/setup.md", "/about.md", "/security.md"]);
     for (const p of MARKDOWN_PAGE_PATHS) expect(pageForMarkdownPath(markdownPathFor(p))).toBe(p);
     expect(pageForMarkdownPath("/privacy.md")).toBeNull();
   });
@@ -92,7 +92,8 @@ describe("Markdown copies for AI agents", () => {
     expect(md.startsWith(EXPECTED_BLOCK + "\n# ")).toBe(true);
     expect(md).toMatch(AGENT_BLOCK_RE);
     expect(md.replace(AGENT_BLOCK_RE, "").startsWith("\n# ")).toBe(true);
-    expect(md).not.toMatch(CYRILLIC);
+    if (p === "/ru/setup") expect(md).toContain("Яндекс Станцию");
+    else expect(md).not.toMatch(CYRILLIC);
     const prose = md.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
     expect(prose).not.toMatch(/(?<!\\)<[a-z/][^>]*>/i);
 

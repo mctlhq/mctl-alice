@@ -277,6 +277,7 @@ export function markdownPage(html: string, origin: string): string {
 const PAGE_TITLES: Record<string, string> = {
   "/": "Home",
   "/setup": "Setup guide",
+  "/ru/setup": "Setup guide in Russian",
   "/about": "About",
   "/security": "Security",
 };

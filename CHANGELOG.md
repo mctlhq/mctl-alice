@@ -3,6 +3,20 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.33.0](https://github.com/mctlhq/mctl-alice/compare/2.32.0...2.33.0) (2026-12-23)
+
+
+### Features
+
+* **stats:** measure first MCP use by opt-in setup source ([9d99aed](https://github.com/mctlhq/mctl-alice/commit/9d99aed1fda4c07a4c44c106107d53b3901efe2d))
+* **web:** add Russian setup guide and opt-in attribution ([936ad1d](https://github.com/mctlhq/mctl-alice/commit/936ad1da253fe30a263b4f48206b7070d9ce542c))
+* **web:** publish a separate Russian setup guide ([067766f](https://github.com/mctlhq/mctl-alice/commit/067766fc391831b1496388ea2b4eb52ce8adae72))
+
+
+### Bug Fixes
+
+* **web:** verify guide consent after cookie changes ([9bd6ee9](https://github.com/mctlhq/mctl-alice/commit/9bd6ee91d48396149fbf1afa3cce77584cd0d179))
+
 ## [2.32.0](https://github.com/mctlhq/mctl-alice/compare/2.31.0...2.32.0) (2026-12-22)
 
 

@@ -64,14 +64,28 @@
       }
     } catch (_) { /* no usable referrer */ }
     var cookieName = "__Host-alice_guide=";
-    try {
-      consent.checked = document.cookie.split("; ").some(function (entry) { return entry.startsWith(cookieName); });
-      guide.hidden = false;
-    } catch (_) { /* leave the option hidden if storage is blocked */ }
+    function syncConsent() {
+      try {
+        consent.checked = document.cookie.split(/;\s*/).some(function (entry) {
+          return /^__Host-alice_guide=(en|ru)-(google|other|unknown)$/.test(entry);
+        });
+        guide.hidden = false;
+      } catch (_) {
+        consent.checked = false;
+        guide.hidden = true;
+      }
+    }
+    syncConsent();
+    window.addEventListener("pageshow", syncConsent);
     consent.addEventListener("change", function () {
+      var requested = consent.checked;
       var label = document.documentElement.lang + "-" + source;
-      document.cookie = cookieName + (consent.checked ? label + "; Max-Age=1800" : "; Max-Age=0") +
-        "; Path=/; Secure; SameSite=Lax";
+      try {
+        document.cookie = cookieName + (requested ? label + "; Max-Age=1800" : "; Max-Age=0") +
+          "; Path=/; Secure; SameSite=Lax";
+      } catch (_) { /* Some browsers throw, others silently ignore a blocked write. */ }
+      syncConsent();
+      if (requested && !consent.checked) guide.hidden = true;
     });
   }
 

@@ -59,9 +59,9 @@
     copy.addEventListener("click", function () {
       navigator.clipboard.writeText(mcpUrl).then(function () {
         if (copyTimer) clearTimeout(copyTimer);
-        copy.textContent = "Copied!";
+        copy.textContent = document.documentElement.lang === "ru" ? "Готово!" : "Copied!";
         copyTimer = setTimeout(function () {
-          copy.textContent = "Copy";
+          copy.textContent = document.documentElement.lang === "ru" ? "Скопировать" : "Copy";
           copyTimer = null;
         }, 1600);
       });

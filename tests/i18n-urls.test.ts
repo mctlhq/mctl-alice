@@ -8,7 +8,7 @@ import { LOCALIZED_PATHS } from "../src/server/localize.js";
 const ORIGIN = "https://alice.example.test";
 const CYRILLIC = /[А-Яа-яЁё]+/g;
 
-describe("the site is English only", () => {
+describe("English site with a standalone Russian guide", () => {
   let server: http.Server;
   let storage: OAuthStorage;
   let history: TelemetryStorage;
@@ -38,9 +38,24 @@ describe("the site is English only", () => {
     expect(res.status).toBe(200);
     expect(body).toContain('<html lang="en"');
     expect(body).toContain(`<link rel="canonical" href="${ORIGIN}${p}">`);
-    expect(body).not.toContain("hreflang");
+    if (p !== "/setup") expect(body).not.toContain("hreflang");
     expect(body).not.toContain("lang-switcher");
     expect(body.match(CYRILLIC) ?? []).toEqual([]);
+  });
+
+  it.each(["/setup", "/ru/setup"])("%s serves a stable guide with reciprocal alternate links", async (p) => {
+    const { res, body } = await get(p, { headers: { Accept: "text/html", "Accept-Language": "en" } });
+    expect(res.status).toBe(200);
+    expect(body).toContain(`<link rel="canonical" href="${ORIGIN}${p}">`);
+    expect(body).toContain(`hreflang="ru" href="${ORIGIN}/ru/setup"`);
+    expect(body).toContain(`hreflang="en" href="${ORIGIN}/setup"`);
+    expect(body).not.toContain("noindex");
+    if (p === "/ru/setup") {
+      expect(body).toContain('<html lang="ru"');
+      expect(body).toContain("Как подключить Алису и Яндекс Станцию");
+      expect(body).toContain("Скопировать");
+      expect(body).toContain('href="/setup" hreflang="en"');
+    } else expect(body).toContain('href="/ru/setup" hreflang="ru"');
   });
 
   it.each(["/account", "/auth/cookie", "/auth/callback", "/nope"])("%s has no Russian left either", async (p) => {

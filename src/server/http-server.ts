@@ -197,6 +197,7 @@ function renderAuthPage({
   robotsDirective,
   withAnalytics = false,
   documentPage = false,
+  russianGuide = false,
 }: {
   title: string;
   titleKey?: string;
@@ -214,8 +215,14 @@ function renderAuthPage({
   withAnalytics?: boolean;
   /** A page of text (setup, privacy, terms): the shared document look instead of a card. */
   documentPage?: boolean;
+  russianGuide?: boolean;
 }): string {
   const canonicalUrl = canonical ? canonical.siteUrl + canonical.path : "";
+  const alternates = canonical && ["/setup", "/ru/setup"].includes(canonical.path)
+    ? `<link rel="alternate" hreflang="en" href="${escapeHtml(canonical.siteUrl)}/setup">
+<link rel="alternate" hreflang="ru" href="${escapeHtml(canonical.siteUrl)}/ru/setup">
+<link rel="alternate" hreflang="x-default" href="${escapeHtml(canonical.siteUrl)}/setup">`
+    : "";
   const breadcrumbs = canonical && canonical.path && canonical.path !== "/"
     ? `<script type="application/ld+json">
 {
@@ -248,6 +255,7 @@ function renderAuthPage({
   const indexing = canonical
     ? indexable
       ? `<link rel="canonical" href="${escapeHtml(canonicalUrl)}">
+${alternates}
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="mctl-alice">
 <meta property="og:title" content="${escapeHtml(title)}">
@@ -355,6 +363,7 @@ ${withAnalytics ? '<script defer src="https://stats.mctl.ai/insights.js" data-we
 ${scriptHtml}
 </body>
 </html>`;
+  if (russianGuide) return page;
   return localizePage(page, {
     path: canonical?.path ?? "",
     dict: translations(canonical?.siteUrl || "https://alice.mctl.ai").en,
@@ -1133,6 +1142,18 @@ export function createHttpServer(
         return withAssetVersion(raw, publicSiteUrl);
       },
     },
+    "/ru/setup": {
+      render: () => renderAuthPage({
+        title: "Как подключить ChatGPT и Claude к Яндекс Станции через Алису и MCP",
+        description: "Подключите Яндекс Станцию к ChatGPT, Claude или Codex. Скопируйте адрес MCP, войдите через Яндекс ID и проверьте список устройств без разрешения на управление.",
+        contentHtml: renderSetupPage(siteUrl, true),
+        documentPage: true,
+        russianGuide: true,
+        canonical: canonicalFor("/ru/setup"),
+        indexable: true,
+        withAnalytics: true,
+      }),
+    },
     "/setup": {
       render: () => renderAuthPage({
         title: "Как подключить Алису к ChatGPT и Claude через MCP | mctl-alice",
@@ -1203,7 +1224,8 @@ export function createHttpServer(
     const page = Object.hasOwn(PUBLIC_PAGES, pagePath) ? PUBLIC_PAGES[pagePath] : undefined;
     if (!page) return null;
     const html = page.render();
-    return html === null ? null : localizePage(html, { path: pagePath, dict: translations(siteUrl).en });
+    if (html === null || pagePath === "/ru/setup") return html;
+    return localizePage(html, { path: pagePath, dict: translations(siteUrl).en });
   };
 
   const server = http.createServer(async (req, res) => {

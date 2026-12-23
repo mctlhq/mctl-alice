@@ -1,29 +1,25 @@
 /* mctl-alice landing page components. Built on @mctlhq/css design tokens. */
 
 :root {
-  --accent: var(--mctl-color-terracotta);
-  --accent-highlight: var(--mctl-color-terracotta-highlight);
-  --accent-deep: var(--mctl-color-terracotta-deep);
-  --accent-soft: var(--mctl-color-terracotta-soft);
-  --accent-soft-dark: var(--mctl-color-terracotta-soft-dark);
+  /* No brand hue: the accent is the text color, as on every public site. */
+  --accent: var(--surface-fg);
+  --accent-highlight: var(--surface-fg);
+  --accent-deep: var(--surface-fg);
+  --accent-soft: var(--surface-elevated);
+  --accent-soft-dark: var(--surface-elevated);
 }
 
 /* Contrast (WCAG AA, 4.5:1 for body text): the token "subtle" grey is 3.6:1
-   on dark cards, and the base accent is too light for text on the light
-   surface, so this site uses a lighter grey on dark and the deep accent on light. */
+   on dark cards, so this site uses its own grey for each theme. */
 :root {
   --surface-fg-subtle: #8a8f97;
 }
 :root[data-theme="light"] {
   --surface-fg-subtle: #5c6169;
-  --accent: var(--mctl-color-terracotta-deep);
-  --accent-highlight: var(--mctl-color-terracotta-deeper);
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     --surface-fg-subtle: #5c6169;
-    --accent: var(--mctl-color-terracotta-deep);
-    --accent-highlight: var(--mctl-color-terracotta-deeper);
   }
 }
 
@@ -43,12 +39,15 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* A link has the text color, so the line is what marks it. */
 a {
   color: var(--accent);
-  text-decoration: none;
+  text-decoration: underline 1px;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 0.25em;
 }
 a:hover {
-  color: var(--accent-highlight);
+  text-decoration-color: currentColor;
 }
 
 :where(a, button, summary, input, select, textarea):focus-visible {

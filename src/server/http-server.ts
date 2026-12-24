@@ -817,6 +817,18 @@ const CLEANUP_DEADLINE_MS = 20_000;
 const READINESS_TIMEOUT_MS = 3_000;
 const DEFAULT_TOKEN_LOOKUP_LIMIT = 100;
 
+/** handleToken's refresh-grant rejections, as fixed labels that are safe to log. */
+const REFRESH_REJECTIONS: Record<string, string> = {
+  "Invalid refresh_token": "unknown_or_expired_token",
+  "Invalid grant": "invalid_grant",
+  "Invalid scope": "invalid_scope",
+  "Reconnect your Yandex account": "yandex_not_connected",
+  "Yandex refresh failed; reconnect your account": "yandex_refresh_failed",
+  "Connection changed; retry": "connection_changed",
+  "Grant revoked": "grant_revoked",
+  "Grant already revoked or rotated": "grant_already_rotated",
+};
+
 /** /oauth/token error codes as auth-failure reasons; an unlisted code counts as token_other. */
 const TOKEN_ERROR_REASONS: Record<string, string> = {
   invalid_grant: "token_invalid_grant",
@@ -1584,7 +1596,7 @@ export function createHttpServer(
         <div class="consent-retention">
           <div class="s-cd2ba0" data-i18n="oauth_retention_title">Что сохраняется</div>
           <ul class="s-a0190f">
-            <li data-i18n="oauth_retention_tokens">Приложение получит токен MCP на 30 дней; мы храним только его SHA-256 хеш.</li>
+            <li data-i18n="oauth_retention_tokens">Приложение получит токен MCP на 30 дней и токен обновления на 90 дней; мы храним только их SHA-256 хеши.</li>
             <li data-i18n="oauth_retention_yandex">Ваши токены Яндекса (и cookie Quasar, если вы её подключили) хранятся зашифрованными AES-256-GCM, пока вы не удалите аккаунт.</li>
             <li data-i18n="oauth_retention_revoke">Отозвать доступ приложения или удалить аккаунт можно в любой момент в личном кабинете; резервные копии хранятся около 14 дней.</li>
           </ul>
@@ -1691,8 +1703,10 @@ export function createHttpServer(
 
     // OAuth: Token Endpoint (Authorization Code + PKCE & Refresh Token)
     if (url.pathname === "/oauth/token" && req.method === "POST") {
+      let isRefresh = false;
       try {
         const body = await parseRequestBody(req);
+        isRefresh = body.grant_type === "refresh_token";
         const tokens = await oauthController.handleToken(body);
         res.writeHead(200, {
           "Content-Type": "application/json; charset=utf-8",
@@ -1711,6 +1725,13 @@ export function createHttpServer(
         authFailures.inc({ reason: unavailable ? "token_unavailable"
           : err instanceof OAuthError ? (Object.hasOwn(TOKEN_ERROR_REASONS, err.code) ? TOKEN_ERROR_REASONS[err.code] : "token_other")
           : err?.constructor === Error ? "token_invalid_grant" : "token_error" });
+        if (isRefresh) {
+          const message = typeof err?.message === "string" ? err.message : "";
+          logEvent("warn", "oauth_refresh_rejected", {
+            request_id: requestIds.get(req),
+            reason: unavailable ? "storage_unavailable" : Object.hasOwn(REFRESH_REJECTIONS, message) ? REFRESH_REJECTIONS[message] : "other",
+          });
+        }
         res.writeHead(unavailable ? 503 : 400, {
           "Content-Type": "application/json; charset=utf-8",
           "Cache-Control": "no-store",

@@ -8,6 +8,7 @@ import {
   PendingAuth,
   AuthCode,
   OAuthTokenRecord,
+  REFRESH_TOKEN_TTL_MS,
   UserGrant,
   SpentSecret,
   spentSecretFromRow,
@@ -214,6 +215,7 @@ export class PostgresStorage implements IStorage {
         CREATE INDEX IF NOT EXISTS idx_tokens_user ON oauth_tokens(user_id);
         ALTER TABLE oauth_tokens ADD COLUMN IF NOT EXISTS grant_id VARCHAR(255);
         CREATE INDEX IF NOT EXISTS idx_tokens_grant ON oauth_tokens(grant_id);
+        ALTER TABLE oauth_tokens ADD COLUMN IF NOT EXISTS refresh_expires_at BIGINT;
 
         CREATE TABLE IF NOT EXISTS oauth_spent_secrets (
           secret VARCHAR(255) PRIMARY KEY,
@@ -227,6 +229,13 @@ export class PostgresStorage implements IStorage {
         );
         CREATE INDEX IF NOT EXISTS idx_spent_secrets_expires ON oauth_spent_secrets(expires_at);
       `);
+
+      // Live grants issued before refresh tokens had their own lifetime would
+      // otherwise lose the refresh token together with the access token.
+      await client.query(
+        "UPDATE oauth_tokens SET refresh_expires_at = GREATEST(expires_at, created_at + $1) WHERE refresh_token IS NOT NULL AND refresh_expires_at IS NULL AND expires_at >= $2",
+        [REFRESH_TOKEN_TTL_MS, Date.now()]
+      );
 
       // Replace bearer secrets stored before hashing with their digests
       // (idempotent: digests carry the sha256: prefix). Until this runs,
@@ -737,8 +746,8 @@ export class PostgresStorage implements IStorage {
       `INSERT INTO oauth_tokens (
          access_token, refresh_token, client_id, user_id,
          yandex_access_token, yandex_refresh_token, yandex_expires_at,
-         scope, created_at, expires_at, grant_id
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         scope, created_at, expires_at, grant_id, refresh_expires_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        ON CONFLICT (access_token) DO UPDATE SET
          refresh_token = EXCLUDED.refresh_token,
          client_id = EXCLUDED.client_id,
@@ -748,7 +757,8 @@ export class PostgresStorage implements IStorage {
          yandex_expires_at = EXCLUDED.yandex_expires_at,
          scope = EXCLUDED.scope,
          expires_at = EXCLUDED.expires_at,
-         grant_id = EXCLUDED.grant_id`,
+         grant_id = EXCLUDED.grant_id,
+         refresh_expires_at = EXCLUDED.refresh_expires_at`,
       [
         storedSecret(token.accessToken),
         token.refreshToken ? storedSecret(token.refreshToken) : null,
@@ -761,6 +771,7 @@ export class PostgresStorage implements IStorage {
         token.createdAt,
         token.expiresAt,
         token.grantId ?? null,
+        token.refreshExpiresAt ?? null,
       ]
     );
   }
@@ -781,7 +792,9 @@ export class PostgresStorage implements IStorage {
   // returned as its stored digest, an opaque handle that grants nothing.
   private mapTokenRow(row: any, presented: { accessToken?: string; refreshToken?: string }): OAuthTokenRecord | null {
     if (!row) return null;
-    if (Number(row.expires_at) < Date.now()) {
+    // Each secret is checked against its own lifetime.
+    const deadline = presented.refreshToken === undefined ? row.expires_at : row.refresh_expires_at ?? row.expires_at;
+    if (Number(deadline) < Date.now()) {
       return null;
     }
 
@@ -808,6 +821,7 @@ export class PostgresStorage implements IStorage {
       scope: row.scope,
       createdAt: Number(row.created_at),
       expiresAt: Number(row.expires_at),
+      refreshExpiresAt: row.refresh_expires_at ? Number(row.refresh_expires_at) : undefined,
       grantId: row.grant_id || undefined,
     };
   }
@@ -884,7 +898,7 @@ export class PostgresStorage implements IStorage {
       SELECT t.client_id, c.client_name, t.scope, MIN(t.created_at) as created_at
       FROM oauth_tokens t
       LEFT JOIN oauth_clients c ON t.client_id = c.client_id
-      WHERE t.user_id = $1 AND t.expires_at > $2
+      WHERE t.user_id = $1 AND COALESCE(t.refresh_expires_at, t.expires_at) > $2
       GROUP BY t.client_id, c.client_name, t.scope
     `;
     const res = await this.pool.query(query, [userId, Date.now()]);
@@ -910,7 +924,7 @@ export class PostgresStorage implements IStorage {
     const now = Date.now();
     await this.pool.query("DELETE FROM oauth_pending WHERE expires_at < $1", [now]);
     await this.pool.query("DELETE FROM oauth_codes WHERE expires_at < $1", [now]);
-    await this.pool.query("DELETE FROM oauth_tokens WHERE expires_at < $1", [now]);
+    await this.pool.query("DELETE FROM oauth_tokens WHERE COALESCE(refresh_expires_at, expires_at) < $1", [now]);
     await this.pool.query("DELETE FROM oauth_spent_secrets WHERE expires_at < $1", [now]);
     await this.pool.query("DELETE FROM web_sessions WHERE expires_at < $1", [now]);
     await this.pool.query("DELETE FROM browser_transactions WHERE expires_at <= $1", [now]);

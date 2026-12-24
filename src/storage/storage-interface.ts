@@ -56,6 +56,9 @@ export interface AuthCode {
   expiresAt: number;
 }
 
+/** Refresh token lifetime, counted anew from every rotation. */
+export const REFRESH_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+
 export interface OAuthTokenRecord {
   accessToken: string;
   refreshToken?: string;
@@ -66,7 +69,10 @@ export interface OAuthTokenRecord {
   yandexExpiresAt?: number;
   scope: string;
   createdAt: number;
+  /** When the access token stops being accepted. */
   expiresAt: number;
+  /** When the refresh token stops being accepted. Rows without it use expiresAt. */
+  refreshExpiresAt?: number;
   /** Shared by every token descended from one authorization code. */
   grantId?: string;
 }
@@ -124,7 +130,7 @@ export interface AssistantBreakdown { chatgpt: number; claude: number; other: nu
  * Buckets an OAuth client name into an assistant family. The name comes from unauthenticated
  * dynamic client registration, so this is a self-reported label for a vanity statistic, not a
  * verified identity. "Connected" counts accounts with an oauth_tokens row, so an account drops out
- * of it once pruneExpired has removed its expired tokens.
+ * of it once pruneExpired has removed its row, after the refresh token expires.
  */
 export function assistantFamily(clientName: string | null | undefined): keyof AssistantBreakdown {
   const n = (clientName ?? "").toLowerCase();

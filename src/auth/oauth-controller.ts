@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import dns from "node:dns";
 import https from "node:https";
 import net from "node:net";
-import { IStorage } from "../storage/storage-interface.js";
+import { IStorage, REFRESH_TOKEN_TTL_MS } from "../storage/storage-interface.js";
 import { exchangeCodeForToken, refreshAccessToken } from "./token-storage.js";
 
 /** An OAuth error carrying the RFC error code the endpoint should return. */
@@ -811,6 +811,7 @@ export class OAuthController {
         scope: authCode.scope,
         createdAt: Date.now(),
         expiresAt: Date.now() + expiresIn * 1000,
+        refreshExpiresAt: Date.now() + REFRESH_TOKEN_TTL_MS,
         grantId,
       });
       // A replay that arrived while these tokens were being issued flagged the
@@ -884,7 +885,7 @@ export class OAuthController {
       // rotated token's own life, which may be seconds.
       await this.storage.recordSpentSecret(body.refresh_token, {
         kind: "refresh", grantId, clientId: existing.clientId, userId: existing.userId, spentAt: Date.now(),
-        expiresAt: Math.max(existing.expiresAt, Date.now() + expiresIn * 1000),
+        expiresAt: Math.max(existing.refreshExpiresAt ?? existing.expiresAt, Date.now() + REFRESH_TOKEN_TTL_MS),
       });
       const newAccessToken = `mctl_at_${crypto.randomUUID().replace(/-/g, "")}`;
       const newRefreshToken = `mctl_rt_${crypto.randomUUID().replace(/-/g, "")}`;
@@ -900,6 +901,7 @@ export class OAuthController {
         scope: body.scope ?? existing.scope,
         createdAt: Date.now(),
         expiresAt: Date.now() + expiresIn * 1000,
+        refreshExpiresAt: Date.now() + REFRESH_TOKEN_TTL_MS,
         grantId,
       });
 

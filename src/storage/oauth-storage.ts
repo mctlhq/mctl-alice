@@ -13,6 +13,7 @@ import {
   PendingAuth,
   AuthCode,
   OAuthTokenRecord,
+  REFRESH_TOKEN_TTL_MS,
   UsageTotals,
   utcDay,
 } from "./storage-interface.js";
@@ -266,6 +267,16 @@ export class OAuthStorage implements IStorage {
       // Column already exists
     }
 
+    try {
+      this.db.exec(`ALTER TABLE oauth_tokens ADD COLUMN refresh_expires_at INTEGER;`);
+    } catch {
+      // Column already exists
+    }
+    // Live grants issued before refresh tokens had their own lifetime would
+    // otherwise lose the refresh token together with the access token.
+    this.db.prepare("UPDATE oauth_tokens SET refresh_expires_at = MAX(expires_at, created_at + ?) WHERE refresh_token IS NOT NULL AND refresh_expires_at IS NULL AND expires_at >= ?")
+      .run(REFRESH_TOKEN_TTL_MS, Date.now());
+
     // Indexes on migrated columns
     try {
       this.db.exec(`CREATE INDEX IF NOT EXISTS idx_tokens_user ON oauth_tokens(user_id);`);
@@ -335,17 +346,17 @@ export class OAuthStorage implements IStorage {
     `);
 
     this.insertTokenStmt = this.db.prepare(`
-      INSERT OR REPLACE INTO oauth_tokens (access_token, refresh_token, client_id, user_id, yandex_access_token, yandex_refresh_token, yandex_expires_at, scope, created_at, expires_at, grant_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT OR REPLACE INTO oauth_tokens (access_token, refresh_token, client_id, user_id, yandex_access_token, yandex_refresh_token, yandex_expires_at, scope, created_at, expires_at, grant_id, refresh_expires_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     this.getTokenStmt = this.db.prepare(`
-      SELECT access_token, refresh_token, client_id, user_id, yandex_access_token, yandex_refresh_token, yandex_expires_at, scope, created_at, expires_at, grant_id
+      SELECT access_token, refresh_token, client_id, user_id, yandex_access_token, yandex_refresh_token, yandex_expires_at, scope, created_at, expires_at, grant_id, refresh_expires_at
       FROM oauth_tokens WHERE access_token IN (?, ?)
     `);
 
     this.getTokenByRefreshStmt = this.db.prepare(`
-      SELECT access_token, refresh_token, client_id, user_id, yandex_access_token, yandex_refresh_token, yandex_expires_at, scope, created_at, expires_at, grant_id
+      SELECT access_token, refresh_token, client_id, user_id, yandex_access_token, yandex_refresh_token, yandex_expires_at, scope, created_at, expires_at, grant_id, refresh_expires_at
       FROM oauth_tokens WHERE refresh_token IN (?, ?)
     `);
 
@@ -595,7 +606,7 @@ export class OAuthStorage implements IStorage {
     const now = Date.now();
     this.db.prepare("DELETE FROM oauth_pending WHERE expires_at < ?").run(now);
     this.db.prepare("DELETE FROM oauth_codes WHERE expires_at < ?").run(now);
-    this.db.prepare("DELETE FROM oauth_tokens WHERE expires_at < ?").run(now);
+    this.db.prepare("DELETE FROM oauth_tokens WHERE COALESCE(refresh_expires_at, expires_at) < ?").run(now);
     this.db.prepare("DELETE FROM oauth_spent_secrets WHERE expires_at < ?").run(now);
     this.db.prepare("DELETE FROM browser_transactions WHERE expires_at <= ?").run(now);
     this.pruneExpiredWebSessions();
@@ -832,7 +843,8 @@ export class OAuthStorage implements IStorage {
       token.scope,
       token.createdAt,
       token.expiresAt,
-      token.grantId || null
+      token.grantId || null,
+      token.refreshExpiresAt ?? null
     );
   }
 
@@ -866,6 +878,7 @@ export class OAuthStorage implements IStorage {
       scope: row.scope,
       createdAt: row.created_at,
       expiresAt: row.expires_at,
+      refreshExpiresAt: row.refresh_expires_at || undefined,
       grantId: row.grant_id || undefined,
     };
   }
@@ -873,7 +886,7 @@ export class OAuthStorage implements IStorage {
   getTokenByRefreshToken(refreshToken: string): OAuthTokenRecord | null {
     const row = this.getTokenByRefreshStmt.get(...secretLookupKeys(refreshToken)) as any;
     if (!row) return null;
-    if (row.expires_at < Date.now()) {
+    if ((row.refresh_expires_at ?? row.expires_at) < Date.now()) {
       return null;
     }
 
@@ -900,6 +913,7 @@ export class OAuthStorage implements IStorage {
       scope: row.scope,
       createdAt: row.created_at,
       expiresAt: row.expires_at,
+      refreshExpiresAt: row.refresh_expires_at || undefined,
       grantId: row.grant_id || undefined,
     };
   }

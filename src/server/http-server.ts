@@ -359,7 +359,8 @@ ${documentPage ? contentHtml : `  <div class="form-card">
     <p data-i18n="footer_part">Независимый проект MCTL, не связанный с Яндексом. «Яндекс», «Алиса» и «Яндекс Станция» — товарные знаки их владельцев.</p>
   </div>
 </footer>
-${withAnalytics ? '<script defer src="https://stats.mctl.ai/insights.js" data-website-id="b1a11ce0-8b07-4d27-98e6-0b611eeaa707" data-domains="alice.mctl.ai"></script>\n' : ""}<script src="/assets/site.js?v=${VERSION}"></script>
+${withAnalytics ? '<script defer src="https://stats.mctl.ai/insights.js" data-website-id="b1a11ce0-8b07-4d27-98e6-0b611eeaa707" data-domains="alice.mctl.ai"></script>\n' : ""}<script src="/assets/apps-menu.js?v=${VERSION}"></script>
+<script src="/assets/site.js?v=${VERSION}"></script>
 ${scriptHtml}
 </body>
 </html>`;

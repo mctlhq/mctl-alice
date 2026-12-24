@@ -3,6 +3,19 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.35.0](https://github.com/mctlhq/mctl-alice/compare/2.34.0...2.35.0) (2026-12-24)
+
+
+### Features
+
+* **web:** use the shared Apps menu and ink icons from kit 0.29.0 ([5415478](https://github.com/mctlhq/mctl-alice/commit/54154786b59bb9e2cf53f9b025ed01762edfd7c9))
+* **web:** use the shared Apps menu and ink icons from kit 0.29.0 ([7a02291](https://github.com/mctlhq/mctl-alice/commit/7a02291dbca31ff3e4748b996ea5b7ae76ed3181))
+
+
+### Bug Fixes
+
+* **ui:** take the final Apps menu from kit 0.29.0 ([9dabb6c](https://github.com/mctlhq/mctl-alice/commit/9dabb6c372ae0bde4b8473505d8e11519b262557))
+
 ## [2.34.0](https://github.com/mctlhq/mctl-alice/compare/2.33.0...2.34.0) (2026-12-23)
 
 

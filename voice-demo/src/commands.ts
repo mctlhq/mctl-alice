@@ -21,8 +21,9 @@ const PHRASES: Array<[Exclude<Command["kind"], "choose" | "question" | "leaving"
   ["help", /^(помощь|помоги|справка|как (тобой|этим) пользоваться)$/],
   ["abilities", /^что (ты )?(умеешь|можешь)$/],
   // This sends the question out, so only a plain answer to «Отправить?» counts:
-  // «хорошо» or «давай» may be said about something else.
-  ["yes", /^(да|(да )?(отправь|отправляй|отправить|согласен|согласна))$/],
+  // «хорошо» or «давай» may be said about something else, and «отправить» alone
+  // may be the question said back.
+  ["yes", /^(да|да отправить|(да )?(отправь|отправляй|согласен|согласна))$/],
 ];
 /**
  * What may be sent to a model. There is no complete list of ways to say
@@ -30,7 +31,7 @@ const PHRASES: Array<[Exclude<Command["kind"], "choose" | "question" | "leaving"
  * out as a question. So a phrase has to look like a question: it asks or
  * requests something, or is at least four words long. One that mentions
  * leaving counts only with a question word or when it is longer still, and not
- * at all when it speaks of the skill itself: «мне надо выйти из навыка».
+ * at all when it speaks of the skill itself: «как выйти из навыка».
  */
 const ASKING = /(^| )(как|что|чем|чего|о ч[её]м|почему|зачем|когда|где|куда|кто|кому|какой|какая|какое|какие|каким|каких|какую|сколько|ли|стоит)( |$)/;
 const REQUESTING = /(^| )(нужно|надо|расскажи|объясни|подскажи|посоветуй|придумай|опиши|составь|сформулируй|покажи|ответь)(те)?( |$)/;
@@ -38,8 +39,10 @@ const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|
 
 function looksLikeQuestion(phrase: string): boolean {
   const words = phrase.split(" ").length;
+  const leaving = LEAVING.test(phrase);
+  if (leaving && /(^| )(навыка?|отсюда)( |$)/.test(phrase)) return false;
   if (ASKING.test(phrase)) return true;
-  if (LEAVING.test(phrase)) return words > 5 && !/(^| )(навыка?|отсюда)( |$)/.test(phrase);
+  if (leaving) return words > 5;
   return REQUESTING.test(phrase) || words > 3;
 }
 

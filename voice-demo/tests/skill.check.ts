@@ -549,12 +549,17 @@ test("only «да» sends the question to a provider named in a confirmation", a
   t.after(s.close);
   await s.enter();
   await s.say(QUESTION, 2);
-  await s.say("другой вариант", 3);
-  for (const [i, phrase] of ["другой вариант", "хорошо", "давай", "ага", "повтори"].entries()) await s.say(phrase, 4 + i);
-  // «Повтори» repeats the question about consent; it does not go back to B.
-  assert.match((await s.say("повтори", 8)).text, /Отправить\?/);
+  await s.say("другой вариант", 3); // B is down.
+  assert.match((await s.say("другой вариант", 4)).text, /сервис В.*Отправить\?/);
+  let id = 5;
+  // Each one comes right after the question about consent. «Отправить?» may be that question said back.
+  for (const phrase of ["Отправить?", "хорошо", "давай", "ага", "другой вариант", "непонятно"]) {
+    await s.say(phrase, id++);
+    assert.equal(c.requests.length, 0, phrase);
+    assert.match((await s.say("повтори", id++)).text, /Отправить\?/);
+  }
   assert.deepEqual([a.requests.length, b.requests.length, c.requests.length], [1, 1, 0]);
-  assert.match((await s.say("да", 9)).text, /ответ в/);
+  assert.match((await s.say("да, отправить", id)).text, /ответ в/);
   assert.equal(c.requests.length, 1);
 });
 
@@ -825,7 +830,7 @@ test("an unknown way of leaving is asked about, and a question that mentions it 
   const s = await stand([a, fake("b", () => ok("ответ б"))]);
   t.after(s.close);
   await s.enter();
-  for (const [i, phrase] of ["выключи этот навык", "мне надоело хватит уже", "отключись", "мне надо отключить тебя", "слушай я сейчас ухожу по делам отключи навык"].entries()) {
+  for (const [i, phrase] of ["выключи этот навык", "мне надоело хватит уже", "отключись", "мне надо отключить тебя", "слушай я сейчас ухожу по делам отключи навык", "Как выйти из навыка?", "Как отсюда выйти"].entries()) {
     assert.match((await s.say(phrase, 2 + i)).text, /скажите «завершить»/, phrase);
   }
   assert.equal(a.requests.length, 0);

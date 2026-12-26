@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { CallLedger, callWithDeadline } from "./calls.ts";
-import { negates, parseCommand } from "./commands.ts";
+import { parseCommand, turnsDown } from "./commands.ts";
 import { TEXT_LIMIT, shorten, speakable, type Reply, type Turn } from "./dialogs.ts";
 import { logLine, type LogSink } from "./log.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
@@ -333,8 +333,8 @@ export class InterviewSkill {
       return { reply: this.say(`${INTRO} ${this.askChoice()}`, this.choiceButtons()), outcome: "started" };
     }
     const said = parseCommand(turn.command, this.providers);
-    // To «Отправить?» a no is a no, whatever is said around it.
-    const command = session.phase === "confirm" && negates(turn.command) ? { kind: "refuse" as const } : said;
+    // «Отправить?» is waiting for an answer, and most of what is not a yes is a no.
+    const command = session.phase === "confirm" && turnsDown(turn.command, said.kind) ? { kind: "refuse" as const } : said;
     if (session.missed && session.selected && ["question", "other", "repeat", "yes"].includes(command.kind)) {
       // `missed` is cleared in `delivered`: until the user can have heard the
       // warning, the next question gets it as well.

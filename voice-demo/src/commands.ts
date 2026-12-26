@@ -74,7 +74,7 @@ const FAREWELL_LAST = new RegExp(FAREWELL.source.replace("( |$)", "$"));
  * does; «а как же приятно…» does not. «Не знаю, как…» and «не понятно, что…»
  * are questions.
  */
-const STATEMENT = new RegExp(`(^| )(?<!(^| )не )(спасибо|благодарю|понял|поняла|понятно|ясно|знаю|(решила?|придумала?)(?= (что|как) )|уже (вс[её] )?(объяснил[аи]?|рассказал[аи]?|подсказал[аи]?|сказал[аи]?|ответил[аи]?|помог(л[аи])?|выяснила?|узнала?|разобралась|разобрался|нашла|наш[её]л))( .*?)??(?= а (?!как же (мне )?(приятно|хорошо|здорово|полезно|удобно|интересно|рад|рада) )${ASKING_WORD} |$)`, "g");
+const STATEMENT = new RegExp(`(^| )(?<!(^| )не )(спасибо|благодарю|понял|поняла|понятно|ясно|знаю|(решила?|придумала?|помню|вспомнила?|выучила?|умею)(?= (что|как|какой|какие|какую|чем) )|уже (вс[её] )?(объяснил[аи]?|рассказал[аи]?|подсказал[аи]?|сказал[аи]?|ответил[аи]?|помог(л[аи])?|выяснила?|узнала?|разобралась|разобрался|нашла|наш[её]л))( .*?)??(?= а (?!как же (мне )?(приятно|хорошо|здорово|полезно|удобно|интересно|рад|рада) )${ASKING_WORD} |$)`, "g");
 
 /** «Я ухожу, потому что мне пора»: conjunctions with «что» and «как» in them ask nothing. */
 const CONJUNCTION = /(^| )(потому что|оттого что|так что|тем что|то что|того что|тому что|так как|тогда как|(после|до) того как|(перед|с) тем как|как и|как обычно|как всегда|как говорится|прежде чем|как только|как будто|что бы ни)(?= |$)/g;
@@ -112,11 +112,21 @@ const CHOICE = /^(?:(?:выбираю|выбери|хочу|давай|пуст�
 /** What was said without turning to anyone: «Алиса, нет» is «нет». */
 const withoutAddress = (raw: string) => normalise(raw).replace(/(^| )(пожалуйста|алиса)(?= |$)/g, "").trim();
 
+const UNHEARD = /(^| )не (поняла?|расслышала?|услышала?|слышу|слышно|понятно|ясно)( |$)/;
+const AGAINST = /(^| )(нет|ни|не|никогда|никому|никуда|нельзя|передума\S*|оставь|забудь|удали|сотри|отмен\S*)( |$)/;
+
 /**
- * Any negation in an answer to «Отправить?», wherever it stands: «спасибо,
- * нет, мне уже объяснили, как…». Not having heard the question is no answer.
+ * Whether an answer to «Отправить?» turns it down. Any negation does, wherever
+ * it stands, and so does everything longer than two words that is neither a
+ * yes nor a command: «оставь мой вопрос при себе» needs no list then. Not
+ * having heard the question, or a short «ага», is no answer yet.
  */
-export const negates = (raw: string) => /(^| )(нет|ни|никогда|никому|никуда|нельзя|не(?! (поняла?|расслышала?|услышала?|слышу|слышно|понятно|ясно)( |$)))( |$)/.test(withoutAddress(raw));
+export function turnsDown(raw: string, kind: Command["kind"]): boolean {
+  const said = withoutAddress(raw);
+  if (UNHEARD.test(said)) return false;
+  const isCommand = !["question", "leaving", "other_phrase", "refuse"].includes(kind);
+  return AGAINST.test(said) || (!isCommand && said.split(" ").length > 2);
+}
 
 export function parseCommand(raw: string, providers: ProviderRegistry): Command {
   const said = withoutAddress(raw);

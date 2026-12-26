@@ -66,8 +66,8 @@ To add a model, implement `Provider` and add it to the list given to
   user has asked anything. They count as named once that reply has been handed
   over. A provider that has not been named yet is named first and called only
   after a plain yes («да», «отправь», «согласен»); any other phrase sends
-  nothing. «Нет», «не отправляй» and the like make the skill forget the
-  question. The skill knows what it said, not whether the user listened to the
+  nothing. Any negation, and any answer longer than two words that is neither a
+  yes nor a command, makes the skill forget the question. The skill knows what it said, not whether the user listened to the
   end.
 - **What is sent.** Only a phrase that asks or requests something, by a question
   word or a verb such as «расскажи». Its length does not matter. A refusal

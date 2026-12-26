@@ -132,10 +132,12 @@ async function say(phrase) {
     // The reply to a question that something newer has replaced. It may come
     // last, so it must not take away the newer buttons or cut off the newer voice.
     if (response.text.startsWith("Этот запрос уже устарел")) return line(response.text, "");
+    // A reply to something older than what is on the page. After «помощь» said
+    // during a call it is the awaited answer: the reply to «помощь» has no
+    // buttons, so nothing newer is taken away. After «новый вопрос» and the
+    // like it is history: it is shown, but the newer buttons and voice stay.
+    if (id < shown && $("hints").childElementCount) return line(response.text, "");
     line(response.text, `${Math.round(performance.now() - started)} ms${ended ? ", end_session: true" : ""}`);
-    // Also for an answer that comes after the reply to a newer «помощь»: of all
-    // that is said during a call only replies without buttons leave the call
-    // running, and «Другой вариант» of the answer is the next step then.
     const asksQuestion = response.text.endsWith("Задайте вопрос о собеседовании.");
     hints([...(asksQuestion ? [QUESTION] : []), ...response.buttons.map((b) => b.title)]);
     if ($("aloud").checked) {

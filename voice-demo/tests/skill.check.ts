@@ -94,6 +94,22 @@ test("«да» counts only after the question about consent was handed over", as
   assert.match((await s.say("да", 4)).text, /ответ а/);
 });
 
+test("while consent to one provider is awaited, no other one gets the question", async (t) => {
+  const a = fake("a", () => ok("ответ а"));
+  const b = fake("b", () => ({ status: "unavailable", text: "", durationMs: 1 }));
+  const c = { ...fake("a", () => ok("ответ в")), id: "demo-c", name: "модель В", nameTo: "модели В", recipient: "сервис В", aliases: ["в"] };
+  const s = await stand([a, b, c]);
+  t.after(s.close);
+  const lost = (phrase: string, id: number) => s.skill.handle(parseTurn(dialogsRequest(phrase, id))!);
+  await s.enter(); // Names A and B.
+  await lost("Модель В", 2); // Would name C and A, but is lost.
+  assert.match((await s.say(QUESTION, 3)).text, /сервис В.*Отправить\?/);
+  for (const [i, phrase] of ["другой вариант", "повтори", "другой вариант"].entries()) {
+    assert.match((await s.say(phrase, 4 + i)).text, /сервис В.*Отправить\?/);
+  }
+  assert.deepEqual([a.requests.length, b.requests.length, c.requests.length], [0, 0, 0]);
+});
+
 test("consent asked for an earlier question does not cover a new one", async (t) => {
   const a = fake("a", () => ok("ответ а"));
   const s = await stand([a, fake("b", () => ok("ответ б"))]);
@@ -465,9 +481,8 @@ test("the availability check, help and the summary answer without a model", asyn
   const a = fake("a", () => ok("ответ"));
   const s = await stand([a, fake("b", () => ok("ответ б"))]);
   t.after(s.close);
-  const ping = dialogsRequest("ping", 0, { session: "ping-session" });
-  ping.request.command = ""; // As in the Dialogs documentation.
-  assert.equal(((await (await s.post(JSON.stringify(ping))).json()) as any).response.text, "pong");
+  assert.equal(await s.ping({ session: "ping-session" }), "pong");
+  assert.deepEqual(s.skill.inspect(), []);
   await s.enter();
   const help = await s.say("Помощь", 2);
   const summary = await s.say("Что ты умеешь?", 3);
@@ -711,13 +726,19 @@ test("entering again within a session keeps neither the model nor the consent", 
   }
   assert.match((await s.say(QUESTION, 2)).text, /устарел/); // The old answer is gone too.
 
-  // An entry that is refused as dangerous starts over as well.
-  await s.say("Модель А", 8);
-  const flagged = dialogsRequest("опасная фраза", 9);
+  // An entry that is not a phrase, or is refused as dangerous, starts over as well.
+  await s.say("Модель А", 11);
+  const button = dialogsRequest("", 12);
+  button.session.new = true;
+  button.request = { type: "ButtonPressed", payload: {} };
+  assert.match(((await (await s.post(JSON.stringify(button))).json()) as any).response.text, /Выберите/);
+  assert.match((await s.say(QUESTION, 13)).text, /Выберите/);
+  await s.say("Модель А", 14);
+  const flagged = dialogsRequest("опасная фраза", 15);
   flagged.session.new = true;
   flagged.request.markup = { dangerous_context: true };
   assert.match(((await (await s.post(JSON.stringify(flagged))).json()) as any).response.text, /^На это я ответить не могу/);
-  assert.match((await s.say(QUESTION, 10)).text, /Выберите/);
+  assert.match((await s.say(QUESTION, 16)).text, /Выберите/);
   assert.equal(a.requests.length, 1);
 });
 
@@ -772,7 +793,7 @@ test("a full stand turns new users away and keeps the conversations it has", asy
   }
   assert.equal(a.requests.length, 1);
   assert.match((await s.say(QUESTION, 2, { session: "active" })).text, /ответ/);
-  assert.equal((await s.say("ping", 0, { session: "probe" })).text, "pong");
+  assert.equal(await s.ping({ session: "probe" }), "pong");
 });
 
 test("replayed requests of a forgotten conversation do not lead to a call", async (t) => {
@@ -782,6 +803,14 @@ test("replayed requests of a forgotten conversation do not lead to a call", asyn
   assert.match((await s.say("Модель А", 1)).text, /Начнём сначала/);
   assert.match((await s.say(QUESTION, 2)).text, /Выберите/);
   assert.equal(a.requests.length, 0);
+});
+
+test("the word ping said by a user is an ordinary phrase", async (t) => {
+  const s = await stand(demoProviders());
+  t.after(s.close);
+  await s.enter();
+  await s.say("завершить", 2);
+  assert.equal((await s.say("ping", 3)).end_session, true);
 });
 
 test("a reused message id after leaving still ends the session", async (t) => {

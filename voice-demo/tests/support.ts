@@ -45,6 +45,12 @@ export async function stand(providers: Provider[], options: { modelWaitMs?: numb
       await say("", 0, ids);
       return say("Модель А", 1, ids);
     },
+    /** The availability check as in the Dialogs documentation: the command is empty. */
+    ping: async (ids: { session?: string } = {}) => {
+      const body = dialogsRequest("ping", 0, ids);
+      body.request.command = "";
+      return ((await (await post(JSON.stringify(body))).json()) as any).response.text as string;
+    },
     totals: () => skill.ledger.totals(),
     close: () => { server.close(); server.closeAllConnections(); },
   };

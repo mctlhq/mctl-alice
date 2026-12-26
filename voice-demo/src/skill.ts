@@ -122,7 +122,8 @@ export class InterviewSkill {
   handle(turn: Turn, receivedAt = Date.now()): Promise<Reply> {
     // The Dialogs availability check: original_utterance is "ping", command is
     // empty. It belongs to no conversation, so it is answered before any limit.
-    if (turn.isPhrase && turn.utterance.trim().toLowerCase() === "ping") {
+    // A user who says the word sends it as a command too.
+    if (turn.isPhrase && turn.command === "" && turn.utterance === "ping") {
       this.recordOutside(turn, "ping");
       return Promise.resolve(this.say("pong"));
     }
@@ -269,9 +270,10 @@ export class InterviewSkill {
       this.end(session.key, session);
       return { reply: this.bye(), outcome: "too_many_turns" };
     }
-    if (!turn.isPhrase) return { reply: this.say(this.hint(session)), outcome: "unsupported_type" };
-    // First of all, so that a refused entry does not continue the old conversation.
+    // Before anything that may refuse the turn, so that a refused entry does
+    // not continue the old conversation.
     if (turn.isNew) this.startOver(session);
+    if (!turn.isPhrase) return { reply: this.say(this.hint(session)), outcome: "unsupported_type" };
     if (turn.dangerous) {
       return { reply: this.say(`На это я ответить не могу и никуда это не отправила. ${this.hint(session)}`), outcome: "refused" };
     }
@@ -288,6 +290,11 @@ export class InterviewSkill {
     // question to reach a model.
     if (session.turns.size === 0) {
       return { reply: this.say(`Начнём сначала: прежний разговор не сохранился. ${this.askChoice()}`, this.choiceButtons()), outcome: "context_lost" };
+    }
+    // While consent is awaited, only «да» sends the question. These two would
+    // otherwise send it to a provider that has been named earlier.
+    if (session.phase === "confirm" && (command.kind === "other" || command.kind === "repeat")) {
+      return this.askConsent(session, turn, session.pending!);
     }
     switch (command.kind) {
       // Moderation expects a summary for the first and a list of commands for the second.
@@ -362,7 +369,6 @@ export class InterviewSkill {
   }
 
   private repeat(session: Session, turn: Turn, deadlineAt: number): Outcome | Promise<Outcome> {
-    if (session.phase === "confirm") return this.askConsent(session, turn, session.pending!);
     if (session.lastAnswer) return { reply: session.lastAnswer, outcome: "answer_repeated" };
     if (session.question === undefined || !session.lastAsked) return { reply: this.say(this.hint(session)), outcome: "not_understood" };
     return this.ask(session, turn, session.lastAsked, deadlineAt);

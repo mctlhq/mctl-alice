@@ -42,8 +42,12 @@ interface Session {
   selected?: Provider;
   /** The provider waiting for the user's «да» in the confirm phase. */
   pending?: Provider;
-  /** The question about consent to `pending` has been handed over. */
-  consentAsked: boolean;
+  /**
+   * The message whose reply asked for consent to send this question to
+   * `pending`, and whether that very reply has been handed over. An earlier
+   * request for consent, delivered again, was about another question.
+   */
+  consent?: { messageId: number; asked: boolean };
   question?: string;
   lastAsked?: Provider;
   /**
@@ -182,7 +186,7 @@ export class InterviewSkill {
     const session = this.sessions.get(turn.conversationKey);
     if (!session?.turns.has(turn.messageId)) return;
     for (const id of reply.names ?? []) session.disclosed.add(id);
-    if (reply.asksConsent !== undefined && reply.asksConsent === session.pending?.id) session.consentAsked = true;
+    if (session.consent?.messageId === turn.messageId) session.consent.asked = true;
   }
 
   /** Aggregates only: no texts, no users, no sessions. */
@@ -198,7 +202,7 @@ export class InterviewSkill {
   private open(key: string, now: number): Session {
     const session: Session = {
       key, ref: randomUUID(), phase: "choose", touchedAt: now, latestMessageId: -1, turns: new Map(),
-      answeredBy: new Set(), disclosed: new Set(), consentAsked: false, cancel: new AbortController(),
+      answeredBy: new Set(), disclosed: new Set(), cancel: new AbortController(),
     };
     this.sessions.set(key, session);
     return session;
@@ -245,7 +249,7 @@ export class InterviewSkill {
   }
 
   private forgetQuestion(session: Session): void {
-    session.pending = session.question = session.lastAsked = session.lastAnswer = undefined;
+    session.pending = session.consent = session.question = session.lastAsked = session.lastAnswer = undefined;
     session.answeredBy.clear();
   }
 
@@ -255,11 +259,12 @@ export class InterviewSkill {
       return { reply: this.bye(), outcome: "too_many_turns" };
     }
     if (!turn.isPhrase) return { reply: this.say(this.hint(session)), outcome: "unsupported_type" };
+    // First of all, so that a refused entry does not continue the old conversation.
+    if (turn.isNew) this.startOver(session);
     if (turn.dangerous) {
       return { reply: this.say(`На это я ответить не могу и никуда это не отправила. ${this.hint(session)}`), outcome: "refused" };
     }
     if (turn.isNew) {
-      this.startOver(session);
       return { reply: this.say(`${INTRO} ${this.askChoice()}`, this.choiceButtons()), outcome: "started" };
     }
     const command = parseCommand(turn.command, this.providers);
@@ -294,7 +299,7 @@ export class InterviewSkill {
       case "repeat": return this.repeat(session, turn, deadlineAt);
       case "yes":
         if (session.phase === "confirm") {
-          if (!session.consentAsked) return this.askConsent(session, session.pending!);
+          if (!session.consent?.asked) return this.askConsent(session, turn, session.pending!);
           session.disclosed.add(session.pending!.id);
           return this.ask(session, turn, session.pending!, deadlineAt);
         }
@@ -346,7 +351,7 @@ export class InterviewSkill {
   }
 
   private repeat(session: Session, turn: Turn, deadlineAt: number): Outcome | Promise<Outcome> {
-    if (session.phase === "confirm") return this.askConsent(session, session.pending!);
+    if (session.phase === "confirm") return this.askConsent(session, turn, session.pending!);
     if (session.lastAnswer) return { reply: session.lastAnswer, outcome: "answer_repeated" };
     if (session.question === undefined || !session.lastAsked) return { reply: this.say(this.hint(session)), outcome: "not_understood" };
     return this.ask(session, turn, session.lastAsked, deadlineAt);
@@ -357,9 +362,9 @@ export class InterviewSkill {
    * about in an earlier reply is named first, and nothing is sent until «да».
    */
   private ask(session: Session, turn: Turn, provider: Provider, deadlineAt: number): Outcome | Promise<Outcome> {
-    if (!session.disclosed.has(provider.id)) return this.askConsent(session, provider);
+    if (!session.disclosed.has(provider.id)) return this.askConsent(session, turn, provider);
     session.phase = "asked";
-    session.pending = undefined;
+    session.pending = session.consent = undefined;
     session.lastAsked = provider;
     session.lastAnswer = undefined;
     // The request itself took too long to arrive: sending the question now
@@ -373,14 +378,11 @@ export class InterviewSkill {
   }
 
   /** Naming the recipient here is a question: only «да» counts as consent. */
-  private askConsent(session: Session, provider: Provider): Outcome {
+  private askConsent(session: Session, turn: Turn, provider: Provider): Outcome {
     session.phase = "confirm";
     session.pending = provider;
-    session.consentAsked = false;
-    return {
-      reply: { ...this.say(`${this.recipientOf(provider, "Вопрос")} Отправить?`, ["Да", "Завершить"]), asksConsent: provider.id },
-      outcome: "consent_asked",
-    };
+    session.consent = { messageId: turn.messageId, asked: false };
+    return { reply: this.say(`${this.recipientOf(provider, "Вопрос")} Отправить?`, ["Да", "Завершить"]), outcome: "consent_asked" };
   }
 
   /** Makes one model call. A turn gets here at most once: a repeated delivery is answered in `handle`. */

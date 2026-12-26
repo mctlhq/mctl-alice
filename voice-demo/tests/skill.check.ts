@@ -92,6 +92,23 @@ test("«да» counts only after the question about consent was handed over", as
   assert.match((await s.say("да", 4)).text, /ответ а/);
 });
 
+test("consent asked for an earlier question does not cover a new one", async (t) => {
+  const a = fake("a", () => ok("ответ а"));
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  const lost = (phrase: string, id: number) => s.skill.handle(parseTurn(dialogsRequest(phrase, id))!);
+  await s.say("", 0);
+  await lost("Модель А", 1);
+  assert.match((await s.say("первый вопрос", 2)).text, /Отправить\?/); // Delivered.
+  await lost("Модель А", 3);
+  await lost("второй вопрос", 4); // Asks for consent, but the reply is lost.
+  assert.match((await s.say("первый вопрос", 2)).text, /Отправить\?/); // The old request, delivered again.
+  assert.match((await s.say("да", 5)).text, /Отправить\?/);
+  assert.equal(a.requests.length, 0);
+  await s.say("да", 6);
+  assert.deepEqual(a.requests.map((r) => r.text), ["второй вопрос"]);
+});
+
 test("entering again during a call aborts it and keeps nothing of it", async (t) => {
   const gate = deferred<ProviderResult>();
   const a = fake("a", () => gate.promise);
@@ -631,6 +648,14 @@ test("entering again within a session keeps neither the model nor the consent", 
     assert.match((await s.say(phrase, 4 + i)).text, /Выберите/);
   }
   assert.match((await s.say(QUESTION, 2)).text, /устарел/); // The old answer is gone too.
+
+  // An entry that is refused as dangerous starts over as well.
+  await s.say("Модель А", 8);
+  const flagged = dialogsRequest("опасная фраза", 9);
+  flagged.session.new = true;
+  flagged.request.markup = { dangerous_context: true };
+  assert.match(((await (await s.post(JSON.stringify(flagged))).json()) as any).response.text, /^На это я ответить не могу/);
+  assert.match((await s.say(QUESTION, 10)).text, /Выберите/);
   assert.equal(a.requests.length, 1);
 });
 
@@ -654,11 +679,11 @@ test("the same message flagged as dangerous is not answered from memory", async 
   assert.equal((await flagged("завершить", 7)).end_session, true);
 });
 
-test("leaving in English ends the session and sends nothing", async (t) => {
+test("leaving in English, politely or with punctuation ends the session and sends nothing", async (t) => {
   const a = fake("a", () => ok("ответ"));
   const s = await stand([a, fake("b", () => ok("ответ б"))]);
   t.after(s.close);
-  for (const phrase of ["Finish", "stop", "Exit!", "quit"]) {
+  for (const phrase of ["Finish", "stop", "Exit!", "quit", "завершить,навык", "Завершить, пожалуйста!", "Алиса, хватит"]) {
     await s.enter({ session: phrase });
     assert.equal((await s.say(phrase, 2, { session: phrase })).end_session, true);
   }

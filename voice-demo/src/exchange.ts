@@ -39,7 +39,7 @@ export function dialogsRequest(utterance: string, messageId: number, ids: { sess
     },
     request: {
       type: "SimpleUtterance",
-      command: utterance.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, "").trim(),
+      command: utterance.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(),
       original_utterance: utterance,
       nlu: { tokens: [], entities: [], intents: {} },
     },

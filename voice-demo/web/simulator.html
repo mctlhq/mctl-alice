@@ -87,7 +87,7 @@ function send(phrase, options) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       session: { new: id === 0, message_id: id, session_id: session, skill_id: "demo-skill", application: { application_id: "browser-simulator" } },
-      request: { type: "SimpleUtterance", command: phrase.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, "").trim(), original_utterance: phrase },
+      request: { type: "SimpleUtterance", command: phrase.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(), original_utterance: phrase },
       version: "1.0",
     }),
     ...options,
@@ -150,7 +150,8 @@ $("form").onsubmit = (event) => {
   const phrase = $("phrase").value.trim();
   if (phrase && !busy && !ended) { $("phrase").value = ""; say(phrase); }
 };
-$("again").onclick = async () => {
+/** Starts a new conversation once the server has dropped the old one. */
+async function restart() {
   if (busy) return;
   busy = true;
   const left = await leave();
@@ -158,9 +159,11 @@ $("again").onclick = async () => {
   // The old conversation stays on the page until the server has dropped it.
   if (left) enter();
   else line("Не удалось завершить прошлый разговор. / The previous conversation could not be ended.", NOT_ENDED);
-};
+}
+$("again").onclick = restart;
+// Leaving the page cannot wait for the answer, so coming back to it checks again.
 addEventListener("pagehide", leave);
-addEventListener("pageshow", (event) => { if (event.persisted) enter(); });
+addEventListener("pageshow", (event) => { if (event.persisted) restart(); });
 for (const b of document.querySelectorAll("[data-set-lang]")) b.onclick = () => {
   document.documentElement.lang = document.documentElement.dataset.lang = b.dataset.setLang;
   try { localStorage.setItem("lang", b.dataset.setLang); } catch {}

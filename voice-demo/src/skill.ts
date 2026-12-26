@@ -171,6 +171,8 @@ export class InterviewSkill {
     const print = fingerprint(turn);
     if (session && known) {
       session.touchedAt = receivedAt;
+      // The same reply once more changes nothing. That goes for an overtaken
+      // entry too, as long as its greeting is the last thing that happened.
       if (known.fingerprint === print) {
         this.record(session, turn, "duplicate");
         return known.reply;

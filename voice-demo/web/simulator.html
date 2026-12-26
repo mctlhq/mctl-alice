@@ -133,6 +133,9 @@ async function say(phrase) {
     // last, so it must not take away the newer buttons or cut off the newer voice.
     if (response.text.startsWith("Этот запрос уже устарел")) return line(response.text, "");
     line(response.text, `${Math.round(performance.now() - started)} ms${ended ? ", end_session: true" : ""}`);
+    // Also for an answer that comes after the reply to a newer «помощь»: of all
+    // that is said during a call only replies without buttons leave the call
+    // running, and «Другой вариант» of the answer is the next step then.
     const asksQuestion = response.text.endsWith("Задайте вопрос о собеседовании.");
     hints([...(asksQuestion ? [QUESTION] : []), ...response.buttons.map((b) => b.title)]);
     if ($("aloud").checked) {

@@ -550,7 +550,10 @@ test("only «да» sends the question to a provider named in a confirmation", a
   await s.enter();
   await s.say(QUESTION, 2);
   await s.say("другой вариант", 3); // B is down.
-  assert.match((await s.say("другой вариант", 4)).text, /сервис В.*Отправить\?/);
+  const asked = await s.say("другой вариант", 4);
+  assert.match(asked.text, /сервис В.*Отправить\?/);
+  // Delivered again, the question about consent does not count as naming C, so it is still needed.
+  assert.deepEqual(await s.say("другой вариант", 4), asked);
   let id = 5;
   // Each one comes right after the question about consent. «Отправить?» may be that question said back.
   for (const phrase of ["Отправить?", "Да, отправить", "Да?", "Да？", "Да…", "Да, отправь?", "хорошо", "давай", "ага", "другой вариант", "непонятно"]) {
@@ -852,7 +855,7 @@ test("goodbyes, thanks and remarks are not sent, and short questions are", async
     assert.equal((await s.say(phrase, 2, { session: phrase })).end_session, true, phrase);
   }
   await s.enter();
-  const remarks = ["спасибо", "Спасибо большое!", "Спасибо, что помогли мне сегодня с ответом", "благодарю за очень полезный и подробный совет", "Спасибо, теперь я понял, как отвечать, до свидания", "Спасибо, теперь я понял, как отвечать, до свидания, Алиса", "please stop the session", "how do I leave this skill", "ну ладно", "круто", "Алиса", "интересно получилось вчера"];
+  const remarks = ["спасибо", "Спасибо большое!", "Спасибо, что помогли мне сегодня с ответом", "благодарю за очень полезный и подробный совет", "Спасибо, теперь я понял, как отвечать, до свидания", "Спасибо, теперь я понял, как отвечать, до свидания, Алиса", "Спасибо, теперь я понял, как отвечать, до свидания, до встречи", "please stop the session", "Алиса, please stop the session", "how do I leave this skill", "ну ладно", "круто", "Алиса", "интересно получилось вчера"];
   for (const [i, phrase] of remarks.entries()) {
     const reply = await s.say(phrase, 2 + i);
     assert.match(reply.text, /скажите «завершить»/, phrase);

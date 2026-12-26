@@ -208,7 +208,10 @@ export class InterviewSkill {
     const current = session;
     const reply = this.respond(current, turn, receivedAt + this.modelWaitMs).then(({ reply, outcome }) => {
       this.record(current, turn, outcome, Math.round(performance.now() - started));
-      return reply;
+      // Only a reply given while a model is still working has no buttons. That
+      // is how the simulator knows that the answer to come is awaited.
+      if (reply.buttons.length || reply.endSession || current.inFlight) return reply;
+      return { ...reply, buttons: ["Завершить"] };
     });
     if (!this.isClosed(current)) {
       const stored: StoredTurn = { messageId: turn.messageId, fingerprint: print, reply };

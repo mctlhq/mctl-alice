@@ -189,12 +189,15 @@ export class InterviewSkill {
     }
     session ??= this.open(turn.conversationKey, receivedAt);
     session.touchedAt = receivedAt;
+    // Dialogs numbers messages one by one. After a gap something said earlier is
+    // still on its way or lost, for example the choice of another model.
+    const gap = turn.messageId > session.latestMessageId + 1;
     session.latestMessageId = Math.max(session.latestMessageId, turn.messageId);
     if (newEntry) session.entryMessageId = turn.messageId;
 
     const started = performance.now();
     const current = session;
-    const reply = this.respond(current, turn, receivedAt + this.modelWaitMs).then(({ reply, outcome }) => {
+    const reply = this.respond(current, turn, receivedAt + this.modelWaitMs, gap).then(({ reply, outcome }) => {
       this.record(current, turn, outcome, Math.round(performance.now() - started));
       return reply;
     });
@@ -302,7 +305,7 @@ export class InterviewSkill {
     session.answeredBy.clear();
   }
 
-  private async respond(session: Session, turn: Turn, deadlineAt: number): Promise<Outcome> {
+  private async respond(session: Session, turn: Turn, deadlineAt: number, gap: boolean): Promise<Outcome> {
     // Before anything that may refuse the turn, so that a refused entry does
     // not continue the old conversation.
     if (turn.isNew) this.startOver(session);
@@ -323,6 +326,12 @@ export class InterviewSkill {
     // question to reach a model.
     if (!session.last) {
       return { reply: this.say(`Начнём сначала: прежний разговор не сохранился. ${this.askChoice()}`, this.choiceButtons()), outcome: "context_lost" };
+    }
+    if (gap && session.selected && ["question", "other", "repeat", "yes"].includes(command.kind)) {
+      return {
+        reply: this.say(`Предыдущая реплика до меня не дошла, поэтому я ничего не отправила. Сейчас выбрана ${session.selected.name}. Повторите, пожалуйста.`),
+        outcome: "gap",
+      };
     }
     // While consent is awaited, only «да» sends the question. These two would
     // otherwise send it to a provider that has been named earlier.

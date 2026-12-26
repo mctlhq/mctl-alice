@@ -414,24 +414,25 @@ test("an entry that was overtaken still drops what was said before it, but only 
   const s = await stand([a, fake("b", () => ok("ответ б"))]);
   t.after(s.close);
   await s.enter();
-  const pending = s.say(QUESTION, 3);
+  const pending = s.say(QUESTION, 2);
   await until(() => a.requests.length === 1);
-  const entry = dialogsRequest("", 2);
+  await s.say("помощь", 4); // Overtakes message 3, the entry.
+  const entry = dialogsRequest("", 3);
   entry.session.new = true;
   const enter = async () => ((await (await s.post(JSON.stringify(entry))).json()) as any).response.text as string;
   assert.match(await enter(), /^Здравствуйте/);
   assert.equal(a.requests[0].signal.aborted, true);
   assert.match((await pending).text, /устарел/);
-  assert.match((await s.say(QUESTION, 3)).text, /устарел/); // Nor right after the entry that replaced it.
-  assert.match((await s.say("другой вариант", 4)).text, /Выберите/);
+  assert.match((await s.say("помощь", 4)).text, /устарел/); // What overtook the entry is out of date as well.
+  assert.match((await s.say("другой вариант", 5)).text, /Выберите/);
 
   // The overtaken question, delivered again, is not taken for a new message.
-  assert.match((await s.say(QUESTION, 3)).text, /устарел/);
+  assert.match((await s.say(QUESTION, 2)).text, /устарел/);
   // Delivered again later, the entry does not wipe the conversation it began. Nor does the very first one.
-  await s.say("Модель Б", 5);
+  await s.say("Модель Б", 6);
   assert.match(await enter(), /устарел/);
   assert.match((await s.say("", 0)).text, /устарел/);
-  assert.match((await s.say(QUESTION, 6)).text, /ответ б/);
+  assert.match((await s.say(QUESTION, 7)).text, /ответ б/);
 });
 
 test("a question that arrives after its deadline is not sent", async (t) => {
@@ -704,7 +705,7 @@ test("«повтори» while the model is still answering waits for the same c
   const [one, two] = await Promise.all([first, again]);
   assert.match(one.text, /единственный ответ/);
   assert.equal(two.text, one.text);
-  assert.deepEqual(await s.say("повтори", 5), one);
+  assert.deepEqual(await s.say("повтори", 4), one);
   assert.equal(a.requests.length, 1);
   assert.equal(s.totals()["demo-a"].calls, 1);
 });
@@ -835,15 +836,16 @@ test("an unknown way of leaving is asked about, and a question that mentions it 
   const s = await stand([a, fake("b", () => ok("ответ б"))]);
   t.after(s.close);
   await s.enter();
-  for (const [i, phrase] of ["выключи этот навык", "мне надоело хватит уже", "отключись", "мне надо отключить тебя", "слушай я сейчас ухожу по делам отключи навык", "Как выйти из навыка?", "Как отсюда выйти"].entries()) {
-    assert.match((await s.say(phrase, 2 + i)).text, /скажите «завершить»/, phrase);
+  let id = 2;
+  for (const phrase of ["выключи этот навык", "мне надоело хватит уже", "отключись", "мне надо отключить тебя", "слушай я сейчас ухожу по делам отключи навык", "Как выйти из навыка?", "Как отсюда выйти", "Закрой этот разговор, я уже решил, что отвечать", "Хватит, я понял, как быть"]) {
+    assert.match((await s.say(phrase, id++)).text, /скажите «завершить»/, phrase);
   }
   assert.equal(a.requests.length, 0);
   assert.deepEqual(s.skill.inspect(), [{ phase: "question", holdsText: false }]);
   const questions = ["Как закончить рассказ о себе", "Почему я решил уйти из компании", "Стоит ли завершить рассказ вопросом", "Мне надо объяснить почему я решил уйти", "Расскажи про мой уход и завершение проекта"];
-  for (const [i, phrase] of questions.entries()) {
-    await s.say(phrase, 10 + 2 * i);
-    await s.say("новый вопрос", 11 + 2 * i);
+  for (const phrase of questions) {
+    await s.say(phrase, id++);
+    await s.say("новый вопрос", id++);
   }
   assert.deepEqual(a.requests.map((r) => r.text), questions);
 });
@@ -857,17 +859,18 @@ test("goodbyes, thanks and remarks are not sent, and short questions are", async
     assert.equal((await s.say(phrase, 2, { session: phrase })).end_session, true, phrase);
   }
   await s.enter();
-  const remarks = ["спасибо", "Спасибо большое!", "Спасибо, что помогли мне сегодня с ответом", "благодарю за очень полезный и подробный совет", "Не отправляй этот текст моделям", "Никому не показывай то, что я сказал", "Не пиши никуда, что я сказал", "Не храни то, что я сказал", "То, что я сейчас сказал, нельзя хранить", "Мои слова не для чужих, понял как важно", "Не используй мой голос, где бы то ни было", "Не рассказывайте, о чём я спросил", "Не надо никому говорить, как меня зовут", "Я запрещаю отправлять мой вопрос о том, как отвечать на собеседовании", "Я против, чтобы это отправляли, как бы ни просили", "Прекрати отправлять мои слова, что бы я ни сказал", "Спасибо, а как же приятно было услышать такой ответ", "Не надо мой вопрос отправлять", "Мне не нужно, чтобы это отправляли", "Не надо никому передавать, о чём я спросил", "Не отправь случайно, что я сказал", "Нельзя это отправлять, как ты не понимаешь", "Мне ничего не надо", "Не надо объяснять, как отвечать на собеседовании", "Мне не нужны советы, как себя вести", "Мне не нужно твоих советов", "Не надо мне ничего рассказывать", "Не надо", "Надо","Подскажи, как отвечать, до свидания", "Не отправляй, пожалуйста, мой вопрос, как отвечать на собеседовании", "Спасибо, теперь я понял, как отвечать на собеседовании", "Спасибо, а то я не знал, как отвечать на собеседовании", "Не отправляй мой вопрос о том, как отвечать на собеседовании", "Теперь понятно, что говорить", "Я знаю, как отвечать", "Никому не передавай то, что я сказал", "Я не хочу отправлять это, как мне быть", "Спасибо, что объяснили, как отвечать на собеседовании", "Сегодня у меня было очень длинное собеседование", "please stop the session", "Алиса, please stop the session", "how do I leave this skill", "ну ладно", "круто", "Алиса", "интересно получилось вчера"];
-  for (const [i, phrase] of remarks.entries()) {
-    const reply = await s.say(phrase, 2 + i);
+  const remarks = ["спасибо", "Спасибо большое!", "Спасибо, что помогли мне сегодня с ответом", "благодарю за очень полезный и подробный совет", "Не отправляй этот текст моделям", "Никому не показывай то, что я сказал", "Не пиши никуда, что я сказал", "Не храни то, что я сказал", "То, что я сейчас сказал, нельзя хранить", "Мои слова не для чужих, понял как важно", "Не используй мой голос, где бы то ни было", "Не рассказывайте, о чём я спросил", "Не надо никому говорить, как меня зовут", "Я запрещаю отправлять мой вопрос о том, как отвечать на собеседовании", "Я против, чтобы это отправляли, как бы ни просили", "Прекрати отправлять мои слова, что бы я ни сказал", "Спасибо, а как же приятно было услышать такой ответ", "Не надо мой вопрос отправлять", "Мне не нужно, чтобы это отправляли", "Не надо никому передавать, о чём я спросил", "Не отправь случайно, что я сказал", "Нельзя это отправлять, как ты не понимаешь", "Мне ничего не надо", "Я не хочу знать, как отвечать на собеседовании", "Не надо объяснять, как отвечать на собеседовании", "Мне не нужны советы, как себя вести", "Мне не нужно твоих советов", "Не надо мне ничего рассказывать", "Не надо", "Надо","Подскажи, как отвечать, до свидания", "Не отправляй, пожалуйста, мой вопрос, как отвечать на собеседовании", "Спасибо, теперь я понял, как отвечать на собеседовании", "Спасибо, а то я не знал, как отвечать на собеседовании", "Не отправляй мой вопрос о том, как отвечать на собеседовании", "Теперь понятно, что говорить", "Я знаю, как отвечать", "Никому не передавай то, что я сказал", "Я не хочу отправлять это, как мне быть", "Спасибо, что объяснили, как отвечать на собеседовании", "Сегодня у меня было очень длинное собеседование", "please stop the session", "Алиса, please stop the session", "how do I leave this skill", "ну ладно", "круто", "Алиса", "интересно получилось вчера"];
+  let id = 2;
+  for (const phrase of remarks) {
+    const reply = await s.say(phrase, id++);
     assert.match(reply.text, /скажите «завершить»/, phrase);
     assert.equal(reply.end_session, false);
   }
   assert.equal(a.requests.length, 0);
-  const questions = ["Как торговаться", "Расскажи о себе", "Почему ушёл?", "Почему нас не отправляют на собеседования", "Надо ли говорить о зарплате", "Почему не надо говорить о зарплате", "О чём не стоит говорить на собеседовании", "Мне надо не волноваться, как быть", "Я не знаю, как отвечать", "Не понятно, как отвечать на вопрос о слабостях", "Мне не ясно, что говорить о зарплате", "Стоит ли отправлять резюме повторно", "Спасибо, а как же мне отвечать на вопрос о зарплате", "Почему не такой ответ", "Не знаю, как лучше задать мой вопрос", "Что делать, если не прошёл собеседование", "Понял, а что говорить о зарплате", "Мне нужно рассказать о слабых сторонах", "Спасибо за ответ, а как рассказать о слабостях", "Что сказать вместо до свидания в конце"];
-  for (const [i, phrase] of questions.entries()) {
-    await s.say(phrase, 60 + 2 * i);
-    await s.say("новый вопрос", 61 + 2 * i);
+  const questions = ["Как торговаться", "Расскажи о себе", "Почему ушёл?", "Почему нас не отправляют на собеседования", "Надо ли говорить о зарплате", "Почему не надо говорить о зарплате", "Я не хочу называть зарплату, как ответить", "О чём не стоит говорить на собеседовании", "Мне надо не волноваться, как быть", "Я не знаю, как отвечать", "Не понятно, как отвечать на вопрос о слабостях", "Мне не ясно, что говорить о зарплате", "Стоит ли отправлять резюме повторно", "Спасибо, а как же мне отвечать на вопрос о зарплате", "Почему не такой ответ", "Не знаю, как лучше задать мой вопрос", "Что делать, если не прошёл собеседование", "Понял, а что говорить о зарплате", "Мне нужно рассказать о слабых сторонах", "Спасибо за ответ, а как рассказать о слабостях", "Что сказать вместо до свидания в конце"];
+  for (const phrase of questions) {
+    await s.say(phrase, id++);
+    await s.say("новый вопрос", id++);
   }
   assert.deepEqual(a.requests.map((r) => r.text), questions);
 });
@@ -885,7 +888,7 @@ test("«да» is consent only right after the question about it", async (t) => 
     assert.match((await s.say("да", 4 + 2 * i)).text, /Отправить\?/, phrase);
   }
   // A gap in the numbers: message 11 was said in between and is still on its way.
-  assert.match((await s.say("да", 12)).text, /Отправить\?/);
+  assert.match((await s.say("да", 12)).text, /не дошла/);
   // So are the replies outside the conversation: an old message, and another phrase under a taken id.
   assert.match((await s.say(QUESTION, 2)).text, /устарел/);
   assert.match((await s.say("да", 13)).text, /Отправить\?/);
@@ -920,6 +923,23 @@ test("a model is chosen by its button, its name or an alias, however many words 
   for (const clash of [{ name: "модель Первая" }, { name: "Модель А" }, { aliases: ["ПЕРВАЯ"] }, { aliases: ["модель а"] }, { aliases: ["…"] }, { id: first.id }]) {
     assert.throws(() => new ProviderRegistry([first, { ...second, ...clash }]), JSON.stringify(clash));
   }
+});
+
+test("after a gap in the numbers nothing is sent, because another model may have been chosen", async (t) => {
+  const a = fake("a", () => ok("ответ а"));
+  const b = fake("b", () => ok("ответ б"));
+  const s = await stand([a, b]);
+  t.after(s.close);
+  await s.enter();
+  // «Модель Б» is message 3, and the question overtakes it.
+  await s.say("помощь", 2);
+  const reply = await s.say(QUESTION, 4);
+  assert.match(reply.text, /не дошла.*Сейчас выбрана модель А/);
+  assert.match((await s.say("Модель Б", 3)).text, /устарел/);
+  assert.deepEqual([a.requests.length, b.requests.length], [0, 0]);
+  assert.match((await s.say(QUESTION, 5)).text, /ответ а/);
+  assert.match((await s.say("другой вариант", 7)).text, /не дошла/);
+  assert.match((await s.say("другой вариант", 8)).text, /ответ б|Отправить\?/);
 });
 
 test("a full stand turns new users away and keeps the conversations it has", async (t) => {

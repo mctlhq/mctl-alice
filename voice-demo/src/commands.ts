@@ -50,7 +50,9 @@ const OWN_WORDS = /(^| )((что|о ч[её]м|как) я (\S+ )?(сказала
 const ASKING_WORD = "(как|что|чем|чего|о ч[её]м|почему|зачем|когда|где|куда|кто|кому|какой|какая|какое|какие|каким|каких|какую|сколько|ли|стоит|(расскажи|объясни|подскажи|посоветуй|придумай|опиши|составь|сформулируй|покажи|ответь)(те)?)";
 const ASKING = new RegExp(`(^| )${ASKING_WORD}( |$)`);
 /** «Не надо объяснять, как отвечать» turns the answer down; «почему не надо…» asks, by a word before it. */
-const DECLINING = /(^| )не (надо|нужно|нужны|нужен|нужна|стоит|требуется)( |$)/;
+const DECLINING = /(^| )не (надо|нужно|нужны|нужен|нужна|стоит|требуется|(хочу|желаю|буду) (это |ничего |больше )*(знать|узнавать|слышать|слушать|спрашивать|обсуждать))( |$)/;
+/** An order to stop is for the skill, whatever is added to it: «закрой этот разговор, я уже решил, что отвечать». */
+const ORDER_TO_STOP = /^(ну |вс[её] |давай )*(закрой|заверши|закончи|прекрати|останови|выключи|отключи|хватит|стоп|достаточно)(те|сь|тесь)?( |$)/;
 /** «Не надо» needs nothing, while «мне надо…» does. */
 const NEEDING = /(^| )(?<!(^| )не )(нужно|надо) /;
 const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|закрой|закрыть|хватит|стоп|прекра|останов|уйти|ухожу|отключ|выключ|до завтра|пока( |$)|спасибо|благодар)/;
@@ -77,6 +79,7 @@ function looksLikeQuestion(phrase: string): boolean {
   // The skill speaks Russian only, so «please stop the session» is not for a model either.
   if (!/[а-яё]/.test(phrase) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase) || FORBIDDING.test(phrase)) return false;
   if (NEGATION.test(phrase) && OWN_WORDS.test(phrase)) return false;
+  if (ORDER_TO_STOP.test(phrase)) return false;
   const declined = DECLINING.exec(phrase);
   if (declined && !ASKING.test(phrase.slice(0, declined.index))) return false;
   const leaving = LEAVING.test(phrase);

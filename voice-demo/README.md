@@ -73,6 +73,9 @@ To add a model, implement `Provider` and add it to the list given to
   («не отправляй…»), thanks and phrases about leaving are never sent, and a
   farewell that asks nothing ends the conversation. The price is that a bare
   topic, such as «слабые стороны», has to be said as a question.
+- **Gaps.** Dialogs numbers messages one by one. When a number is missing, the
+  skill sends nothing, says which model is chosen and asks to repeat: the
+  missing message may have been the choice of another model.
 - **Three seconds.** The wait is counted from the arrival of the request. Dialogs
   allows 4.5 s for the whole exchange. A late answer is dropped; only the fact
   and its cost are recorded, on the same call. While a model is answering, only

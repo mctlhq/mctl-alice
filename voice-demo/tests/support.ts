@@ -3,10 +3,12 @@ import { dialogsRequest } from "../src/exchange.ts";
 import { demoProviders } from "../src/providers/demo.ts";
 import { ProviderRegistry } from "../src/providers/registry.ts";
 import type { Provider, ProviderRequest, ProviderResult } from "../src/providers/types.ts";
-import { createServer, WEBHOOK_PATH } from "../src/server.ts";
+import { createServer, webhookPath } from "../src/server.ts";
 import { InterviewSkill } from "../src/skill.ts";
 
 export const QUESTION = "Как объяснить на собеседовании, почему я сменил профессию?";
+
+export const SECRET = "test-webhook-secret";
 
 export interface FakeProvider extends Provider {
   requests: ProviderRequest[];
@@ -26,11 +28,11 @@ export async function stand(providers: Provider[], options: { modelWaitMs?: numb
   const lines: string[] = [];
   const log = (line: string) => { lines.push(line); };
   const skill = new InterviewSkill({ providers: new ProviderRegistry(providers), log, ...options });
-  const server = createServer(skill, log);
+  const server = createServer(skill, log, SECRET);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const post = (body: string) =>
-    fetch(base + WEBHOOK_PATH, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+    fetch(base + webhookPath(SECRET), { method: "POST", headers: { "Content-Type": "application/json" }, body });
   const say = async (utterance: string, messageId: number, ids: { session?: string; application?: string } = {}) => {
     const res = await post(JSON.stringify(dialogsRequest(utterance, messageId, ids)));
     if (res.status !== 200) throw new Error(`status ${res.status}`);

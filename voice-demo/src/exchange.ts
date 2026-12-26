@@ -7,7 +7,7 @@ import { writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { demoProviders } from "./providers/demo.ts";
 import { ProviderRegistry } from "./providers/registry.ts";
-import { createServer, WEBHOOK_PATH } from "./server.ts";
+import { createServer, webhookPath } from "./server.ts";
 import { InterviewSkill } from "./skill.ts";
 
 export const SCENARIO = [
@@ -17,6 +17,9 @@ export const SCENARIO = [
   "Другой вариант",
   "Завершить",
 ];
+
+/** Guards a server that lives only as long as this script. */
+const SECRET = "exchange-script-only";
 
 export interface Exchange {
   request: any;
@@ -46,9 +49,9 @@ export function dialogsRequest(utterance: string, messageId: number, ids: { sess
 
 export async function playScenario(): Promise<Exchange[]> {
   const skill = new InterviewSkill({ providers: new ProviderRegistry(demoProviders()) });
-  const server = createServer(skill, () => {});
+  const server = createServer(skill, () => {}, SECRET);
   await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}${WEBHOOK_PATH}`;
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}${webhookPath(SECRET)}`;
   try {
     const log: Exchange[] = [];
     for (const [i, utterance] of SCENARIO.entries()) {

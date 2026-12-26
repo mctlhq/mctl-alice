@@ -63,11 +63,15 @@ To add a model, implement `Provider` and add it to the list given to
 
 - **Disclosure.** The recipients are named when the model is chosen, before the
   user has asked anything. A provider that has not been named yet is named first
-  and called only after «да». The skill knows what it said, not whether the user
+  and called only after «да»; any other phrase sends nothing. The skill knows what it said, not whether the user
   listened to the end.
 - **Three seconds.** The wait is counted from the arrival of the request. Dialogs
   allows 4.5 s for the whole exchange. A late answer is dropped; only the fact
-  and its cost are recorded, on the same call.
+  and its cost are recorded, on the same call. An answer to a question the user
+  has already moved on from is dropped too.
+- **Webhook secret.** Dialogs requests are not signed, so the last segment of the
+  webhook address is a secret, new on every start. Open the simulator by the
+  address `npm start` prints: it carries the secret after `#`.
 - **Repeated delivery.** A request with the same user, session and message id gets
   the same reply and makes no second call. The same message id with another
   phrase is refused.
@@ -82,6 +86,6 @@ To add a model, implement `Provider` and add it to the list given to
 
 ## Not for production as it is
 
-State and the call ledger live in the memory of one process, the webhook has no
-secret, and there is no rate limit. The report lists what the hosted MCP server
+State and the call ledger live in the memory of one process, and there is no
+rate limit. The report lists what the hosted MCP server
 already has for this and what is missing.

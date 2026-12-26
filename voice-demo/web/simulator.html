@@ -54,6 +54,8 @@ label{color:var(--soft)}
 <script>
 const $ = (id) => document.getElementById(id);
 const QUESTION = "Как объяснить на собеседовании, почему я сменил профессию?";
+// The webhook secret comes in the address printed at start and stays in the browser.
+const secret = location.hash.slice(1);
 let session, messageId, ended, busy = false;
 
 function line(text, note, mine) {
@@ -81,7 +83,7 @@ async function say(phrase) {
   if (phrase) line(phrase, "", true);
   const started = performance.now();
   try {
-    const res = await fetch("/dialogs/demo", {
+    const res = await fetch(`/dialogs/${secret}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -90,6 +92,7 @@ async function say(phrase) {
         version: "1.0",
       }),
     });
+    if (res.status === 404) throw new Error("Open the simulator address printed by npm start. / Откройте адрес симулятора, который вывела команда npm start.");
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const { response } = await res.json();
     messageId++;

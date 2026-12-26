@@ -3,8 +3,10 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { SCENARIO, dialogsRequest, playScenario } from "../src/exchange.ts";
+import { CallLedger } from "../src/calls.ts";
 import { logLine } from "../src/log.ts";
 import { demoProviders } from "../src/providers/demo.ts";
+import { NAME_LIMIT, ProviderRegistry, RECIPIENT_LIMIT } from "../src/providers/registry.ts";
 import { QUESTION, deferred, fake, ok, stand, until } from "./support.ts";
 import type { ProviderResult } from "../src/providers/types.ts";
 
@@ -328,4 +330,105 @@ test("a malformed request is refused without touching a session", async (t) => {
     assert.equal((await s.post(body)).status, 400);
   }
   assert.deepEqual(s.skill.inspect(), []);
+});
+
+test("only «да» sends the question to a provider named in a confirmation", async (t) => {
+  const a = fake("a", () => ok("ответ а"));
+  const b = fake("b", () => ({ status: "unavailable", text: "", durationMs: 1 }));
+  const c = { ...fake("a", () => ok("ответ в")), id: "demo-c", name: "модель В", nameTo: "модели В", recipient: "сервис В", aliases: ["в"] };
+  const s = await stand([a, b, c]);
+  t.after(s.close);
+  await s.enter();
+  await s.say(QUESTION, 2);
+  await s.say("другой вариант", 3);
+  for (const [i, phrase] of ["другой вариант", "другой вариант", "помощь", "непонятно", "другой вариант"].entries()) await s.say(phrase, 4 + i);
+  assert.equal(c.requests.length, 0);
+  assert.match((await s.say("да", 9)).text, /ответ в/);
+  assert.equal(c.requests.length, 1);
+});
+
+test("the longest allowed recipients are named in full, and longer ones are refused at start", async (t) => {
+  const long = (which: "a" | "b", length: number) => ({ ...fake(which, () => ok("ответ. ".repeat(300))), name: which.repeat(NAME_LIMIT), nameTo: which.repeat(NAME_LIMIT), recipient: which.repeat(length) });
+  const a = long("a", RECIPIENT_LIMIT);
+  const b = long("b", RECIPIENT_LIMIT);
+  const s = await stand([a, b]);
+  t.after(s.close);
+  const chosen = await s.enter();
+  assert.ok(chosen.text.includes(`${a.recipient}.`) && chosen.text.includes(`${b.recipient}.`));
+  const answered = await s.say(QUESTION, 2);
+  assert.ok(answered.text.includes(`${b.recipient}.`) && answered.text.length <= 1024);
+  assert.throws(() => new ProviderRegistry([a, long("b", RECIPIENT_LIMIT + 1)]), /recipient/);
+});
+
+test("an answer to a question the user has moved on from is not returned", async (t) => {
+  const gate = deferred<ProviderResult>();
+  const a = fake("a", () => gate.promise);
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.enter();
+  const pending = s.say(QUESTION, 2);
+  await until(() => a.requests.length === 1);
+  await s.say("новый вопрос", 3);
+  gate.resolve(ok("ответ на старый вопрос"));
+  assert.equal((await pending).text, "Этот запрос уже устарел. Продолжим с последнего шага.");
+  assert.doesNotMatch((await s.say("повтори", 4)).text, /старый вопрос/);
+  assert.equal(s.totals()["demo-a"].calls, 1);
+});
+
+test("a caller without the webhook secret cannot reach a conversation", async (t) => {
+  const s = await stand([fake("a", () => ok("тайный ответ")), fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.enter();
+  await s.say(QUESTION, 2);
+  const body = JSON.stringify(dialogsRequest("повтори", 3));
+  for (const path of ["/dialogs/", "/dialogs/demo", "/dialogs/test-webhook-secreT", "/dialogs/test-webhook-secret/x"]) {
+    const res = await fetch(s.base + path, { method: "POST", body });
+    assert.equal(res.status, 404);
+    assert.doesNotMatch(await res.text(), /тайный/);
+  }
+  assert.doesNotMatch(await (await fetch(`${s.base}/`)).text(), /test-webhook-secret/);
+  assert.match((await s.say("повтори", 3)).text, /тайный ответ/);
+});
+
+test("an answer that blocks the thread past the deadline is late, not accepted", async (t) => {
+  const a = fake("a", () => {
+    const end = Date.now() + 120;
+    while (Date.now() < end); // Holds back the deadline timer as well.
+    return ok("ответ после срока", { amount: 1, currency: "USD" });
+  });
+  const s = await stand([a, fake("b", () => ok("ответ б"))], { modelWaitMs: 50 });
+  t.after(s.close);
+  await s.enter();
+  assert.match((await s.say(QUESTION, 2)).text, /не успела ответить/);
+  await until(() => s.totals()["demo-a"].late === 1);
+  const { timeout, ok: answered, cost } = s.totals()["demo-a"];
+  assert.deepEqual({ timeout, answered, cost }, { timeout: 1, answered: 0, cost: { known: { USD: 1 }, unknownCalls: 0 } });
+});
+
+test("an answer with nothing to say aloud counts as unavailable", async (t) => {
+  const answers = ["sil <[5000]>", '<speaker audio="x.opus">', "… — !"];
+  const a = fake("a", () => ok(answers.shift()!));
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.enter();
+  assert.match((await s.say(QUESTION, 2)).text, /сейчас недоступна/);
+  assert.match((await s.say("повтори", 3)).text, /сейчас недоступна/);
+  assert.match((await s.say("повтори", 4)).text, /сейчас недоступна/);
+  assert.deepEqual([s.totals()["demo-a"].ok, s.totals()["demo-a"].unavailable], [0, 3]);
+});
+
+test("the ledger remembers a bounded number of calls and keeps exact totals", () => {
+  const ledger = new CallLedger();
+  for (let i = 0; i < 5_000; i++) {
+    assert.equal(ledger.begin(`turn-${i}`, "demo-a"), true);
+    ledger.settle(`turn-${i}`, i % 2 ? "ok" : "timeout", i % 2 ? { amount: 1, currency: "USD" } : undefined);
+  }
+  assert.ok(ledger.size <= 1_000);
+  assert.equal(ledger.begin("turn-4999", "demo-a"), false);
+  assert.equal(ledger.late("turn-4998", { amount: 2, currency: "USD" }), true);
+  assert.equal(ledger.late("turn-4998", { amount: 2, currency: "USD" }), false);
+  assert.deepEqual(ledger.totals()["demo-a"], {
+    calls: 5_000, ok: 2_500, unavailable: 0, timeout: 2_500, cancelled: 0, pending: 0, late: 1,
+    cost: { known: { USD: 2_502 }, unknownCalls: 2_499 },
+  });
 });

@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import http from "node:http";
 import { parseTurn, renderReply } from "./dialogs.ts";
@@ -14,7 +15,14 @@ const PAGES: Record<string, string> = {
   "/report": "report.html",
 };
 
-export const WEBHOOK_PATH = "/dialogs/demo";
+/**
+ * Dialogs requests are not signed, and everything inside one, the user id
+ * included, is written by the caller. The last path segment is therefore the
+ * credential: only a caller that knows it may speak for a conversation.
+ */
+export const webhookPath = (secret: string) => `/dialogs/${secret}`;
+
+const sha256 = (value: string) => createHash("sha256").update(value).digest();
 
 class BadRequest extends Error {}
 
@@ -43,7 +51,9 @@ function readJson(req: http.IncomingMessage): Promise<unknown> {
   });
 }
 
-export function createServer(skill: InterviewSkill, log: LogSink): http.Server {
+export function createServer(skill: InterviewSkill, log: LogSink, secret: string): http.Server {
+  if (!/^[A-Za-z0-9_-]{16,}$/.test(secret)) throw new Error("the webhook secret must have at least 16 URL-safe characters");
+  const expected = sha256(webhookPath(secret));
   const send = (res: http.ServerResponse, status: number, type: string, body: string | Buffer): void => {
     res.writeHead(status, {
       "Content-Type": `${type}; charset=utf-8`,
@@ -58,7 +68,7 @@ export function createServer(skill: InterviewSkill, log: LogSink): http.Server {
     const receivedAt = Date.now();
     const path = (req.url ?? "/").split("?")[0];
     try {
-      if (req.method === "POST" && path === WEBHOOK_PATH) {
+      if (req.method === "POST" && timingSafeEqual(sha256(path), expected)) {
         const turn = parseTurn(await readJson(req));
         if (!turn) throw new BadRequest();
         return send(res, 200, "application/json", JSON.stringify(renderReply(await skill.handle(turn, receivedAt))));

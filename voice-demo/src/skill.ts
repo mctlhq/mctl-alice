@@ -57,6 +57,7 @@ export interface SkillOptions {
 }
 
 const BYE = "Тренировка закончена, вопрос и ответы удалены из памяти навыка. До свидания!";
+const OUTDATED = "Этот запрос уже устарел. Продолжим с последнего шага.";
 const INTRO = "Здравствуйте! Это «Пробное интервью», демонстрационная версия. "
   + "Задайте вопрос о собеседовании, а потом сравните ответы двух моделей.";
 
@@ -101,7 +102,7 @@ export class InterviewSkill {
     }
     if (session && turn.messageId < session.latestMessageId) {
       this.record(session, turn, "stale");
-      return Promise.resolve(this.say("Этот запрос уже устарел. Продолжим с последнего шага."));
+      return Promise.resolve(this.say(OUTDATED));
     }
     session ??= this.open(turn.conversationKey, receivedAt);
     session.touchedAt = receivedAt;
@@ -205,7 +206,10 @@ export class InterviewSkill {
       case "other": return this.other(session, turn, deadlineAt);
       case "repeat": return this.repeat(session, turn, deadlineAt);
       case "yes":
-        if (session.phase === "confirm") return this.ask(session, turn, session.pending!, deadlineAt);
+        if (session.phase === "confirm") {
+          session.disclosed.add(session.pending!.id);
+          return this.ask(session, turn, session.pending!, deadlineAt);
+        }
         return { reply: this.say(this.hint(session)), outcome: "not_understood" };
     }
     if (session.phase !== "question") return { reply: this.say(this.hint(session)), outcome: "not_understood" };
@@ -270,7 +274,8 @@ export class InterviewSkill {
     if (!session.disclosed.has(provider.id)) {
       session.phase = "confirm";
       session.pending = provider;
-      return { reply: this.say(`${this.disclose(session, provider, "Вопрос")} Отправить?`, ["Да", "Завершить"]), outcome: "consent_asked" };
+      // Naming the recipient here is a question: only «да» counts as consent.
+      return { reply: this.say(`${this.recipientOf(provider, "Вопрос")} Отправить?`, ["Да", "Завершить"]), outcome: "consent_asked" };
     }
     session.phase = "asked";
     session.pending = undefined;
@@ -290,33 +295,37 @@ export class InterviewSkill {
         }
       },
     );
-    this.ledger.settle(turnId, call.status, call.cost);
-    this.log(logLine({ event: "call", session: session.ref, turn: turn.messageId, provider: provider.id, outcome: call.status, duration_ms: call.durationMs, cost: call.cost ? "known" : "unknown" }));
+    // An answer made only of markup or punctuation has nothing to say aloud.
+    const spoken = call.status === "ok" ? speakable(call.text) : "";
+    const status = call.status === "ok" && !/[\p{L}\p{N}]/u.test(spoken) ? "unavailable" : call.status;
+    this.ledger.settle(turnId, status, call.cost);
+    this.log(logLine({ event: "call", session: session.ref, turn: turn.messageId, provider: provider.id, outcome: status, duration_ms: call.durationMs, cost: call.cost ? "known" : "unknown" }));
 
     // The user may have ended the session while the model was thinking.
-    if (call.status === "cancelled" || this.isClosed(session)) return { reply: this.bye(), outcome: "answer_dropped" };
-    // Or said something newer: that turn owns the state now.
-    const latest = session.latestMessageId === turn.messageId;
+    if (status === "cancelled" || this.isClosed(session)) return { reply: this.bye(), outcome: "answer_dropped" };
+    // Or said something newer: that turn owns the conversation now, and an
+    // answer to the older one must not be heard.
+    if (session.latestMessageId !== turn.messageId) return { reply: this.say(OUTDATED), outcome: "answer_superseded" };
 
-    if (call.status !== "ok") {
+    if (status !== "ok") {
       const next = this.providers.next(provider.id, session.answeredBy);
-      const why = call.status === "timeout" ? "не успела ответить" : "сейчас недоступна";
+      const why = status === "timeout" ? "не успела ответить" : "сейчас недоступна";
       const reply = this.say(
         `${capitalise(provider.name)} ${why}. Скажите «повтори»${next ? " или «другой вариант»" : " или «завершить»"}.`,
         ["Повтори", ...(next ? ["Другой вариант"] : []), "Завершить"],
       );
-      return { reply, outcome: `model_${call.status}` };
+      return { reply, outcome: `model_${status}` };
     }
-    if (latest) session.answeredBy.add(provider.id);
+    session.answeredBy.add(provider.id);
     const next = this.providers.next(provider.id, session.answeredBy);
     const head = provider.demo ? `Демонстрационный ответ ${provider.nameTo}.` : `Отвечает нейросеть, ${provider.name}.`;
     const tail = next
       ? `Скажите «другой вариант», и ${this.disclose(session, next, "этот же вопрос", false)} Или скажите «завершить».`
       : "Скажите «новый вопрос» или «завершить».";
     const room = Math.min(ANSWER_LIMIT, TEXT_LIMIT - head.length - tail.length - 2);
-    const answer = shorten(speakable(call.text), room);
+    const answer = shorten(spoken, room);
     const reply = this.say(`${head} ${answer} ${tail}`, [next ? "Другой вариант" : "Новый вопрос", "Завершить"]);
-    if (latest) session.lastAnswer = reply;
+    session.lastAnswer = reply;
     return { reply, outcome: "model_ok" };
   }
 
@@ -327,6 +336,11 @@ export class InterviewSkill {
   /** Names the recipient and remembers that the user has been told. */
   private disclose(session: Session, provider: Provider, subject: string, capital = true): string {
     session.disclosed.add(provider.id);
+    return this.recipientOf(provider, subject, capital);
+  }
+
+  /** The registry bounds these names, so no reply that contains them is cut. */
+  private recipientOf(provider: Provider, subject: string, capital = true): string {
     return `${capital ? capitalise(subject) : subject} уйдёт ${provider.nameTo}. Получатель: ${provider.recipient}.`;
   }
 

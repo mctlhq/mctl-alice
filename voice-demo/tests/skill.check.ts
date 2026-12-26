@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { SCENARIO, dialogsRequest, playScenario } from "../src/exchange.ts";
 import { CallLedger } from "../src/calls.ts";
+import { parseTurn } from "../src/dialogs.ts";
 import { logLine } from "../src/log.ts";
 import { demoProviders } from "../src/providers/demo.ts";
 import { NAME_LIMIT, ProviderRegistry, RECIPIENT_LIMIT } from "../src/providers/registry.ts";
@@ -216,7 +217,7 @@ test("finishing removes the context, also while a model is still answering", asy
   const dropped = await pending;
   assert.equal(dropped.end_session, true);
   assert.doesNotMatch(dropped.text, /после выхода/);
-  assert.deepEqual(s.skill.inspect(), [{ phase: "closed", holdsText: false }]);
+  assert.deepEqual(s.skill.inspect(), []);
 
   // Neither a repeated "finish" nor a replayed question reopens the session.
   assert.deepEqual(await s.say("завершить", 3), bye);
@@ -233,7 +234,37 @@ test("an idle session is forgotten", async (t) => {
   await sleep(60);
   s.skill.expire();
   assert.deepEqual(s.skill.inspect(), []);
-  assert.match((await s.say("другой вариант", 3)).text, /Начнём сначала/);
+  // Sent again from the very beginning, it still reaches no model.
+  for (const [i, phrase] of ["", "Модель А", QUESTION, "другой вариант"].entries()) {
+    assert.equal((await s.say(phrase, i)).end_session, true);
+  }
+  assert.equal(s.totals()["demo-a"].calls, 1);
+  assert.deepEqual(s.skill.inspect(), []);
+});
+
+test("a long conversation keeps every reply for a repeated delivery and then ends", async (t) => {
+  const a = fake("a", () => ok("ответ"));
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.enter();
+  const answered = await s.say(QUESTION, 2);
+  for (let i = 3; i < 100; i++) assert.equal((await s.say("помощь", i)).end_session, false);
+  assert.deepEqual(await s.say(QUESTION, 2), answered);
+  assert.equal((await s.say("помощь", 100)).end_session, true);
+  assert.equal(a.requests.length, 1);
+});
+
+test("a question that arrives after its deadline is not sent", async (t) => {
+  const a = fake("a", () => ok("ответ"));
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.enter();
+  const turn = parseTurn(dialogsRequest(QUESTION, 2))!;
+  const reply = await s.skill.handle(turn, Date.now() - 3_100);
+  assert.match(reply.text, /не успела ответить/);
+  assert.equal(a.requests.length, 0);
+  assert.deepEqual(s.totals(), {});
+  assert.match((await s.say("повтори", 3)).text, /ответ/);
 });
 
 test("only a question asked in its turn is sent to a model", async (t) => {
@@ -486,6 +517,10 @@ test("a safety flag that cannot be read is refused, not taken as safe", async (t
     body.request.markup = markup;
     assert.equal((await s.post(JSON.stringify(body))).status, 400);
   }
+  // JSON.parse would keep the last copy and read this one as safe.
+  const twice = JSON.stringify({ ...dialogsRequest(QUESTION, 2) }).replace('"type":', '"markup":{"dangerous_context":true,"dangerous_context":false},"type":');
+  assert.match(twice, /true,"dangerous_context":false/);
+  assert.equal((await s.post(twice)).status, 400);
   assert.equal(a.requests.length, 0);
   assert.match((await s.say(QUESTION, 2)).text, /ответ/);
 });
@@ -509,6 +544,7 @@ test("a full stand turns new users away and keeps the conversations it has", asy
   await s.say(QUESTION, 2, { session: "left" });
   await s.say("завершить", 3, { session: "left" });
   await s.enter({ session: "active" });
+  await s.enter({ session: "second" }); // The finished one takes no place.
   for (let i = 0; i < 5; i++) {
     const turned = await s.say("", 0, { session: `extra-${i}` });
     assert.match(turned.text, /Попробуйте позже/);

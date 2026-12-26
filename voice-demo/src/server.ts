@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import http from "node:http";
 import { parseTurn, renderReply } from "./dialogs.ts";
+import { hasDuplicateKeys } from "./json.ts";
 import { logLine, type LogSink } from "./log.ts";
 import type { InterviewSkill } from "./skill.ts";
 
@@ -43,7 +44,10 @@ function readJson(req: http.IncomingMessage): Promise<unknown> {
     req.on("end", () => {
       clearTimeout(timer);
       try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+        const text = Buffer.concat(chunks).toString("utf8");
+        const body = JSON.parse(text);
+        if (hasDuplicateKeys(text)) reject(new BadRequest());
+        else resolve(body);
       } catch {
         reject(new BadRequest());
       }

@@ -135,6 +135,8 @@ export function callWithDeadline(
         finish(status, text, cost);
       },
       // The error itself is not kept: its message may quote the request.
+      // After the wait it is not a late answer either: usually the provider has
+      // just obeyed the abort signal.
       () => finish(Date.now() >= request.deadlineAt ? "timeout" : "unavailable"),
     );
   });

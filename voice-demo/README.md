@@ -6,8 +6,9 @@ question about a job interview, hears one model, says «другой вариа�
 a second model answer the same question.
 
 Both models are **simulated**. The stand makes no network calls, needs no keys
-and no Yandex account, and listens on the loopback interface only. It shares no
-code or credentials with the MCP server in this repository.
+and no Yandex account, and listens on the loopback interface only. It
+imports nothing from the MCP server in this repository (one small function is
+copied) and uses none of its credentials.
 
 ## Run
 
@@ -75,11 +76,12 @@ To add a model, implement `Provider` and add it to the list given to
   address `npm start` prints: it carries the secret after `#`.
 - **Repeated delivery.** A request with the same user, session and message id gets
   the same reply and makes no second call. The same message id with another
-  phrase is refused. This works until the session is deleted, ten minutes after
-  its last request.
-- **Finishing.** The question, the answers and the choice are deleted, pending
-  calls are aborted, and later requests in that session only get the farewell.
-  An idle session is deleted after ten minutes. With 1,000 sessions open the
+  phrase is refused.
+- **Finishing.** The question, the answers and the choice are deleted and pending
+  calls are aborted. The same happens after ten idle minutes or 100 turns. Only a
+  keyed hash of the session id stays, so that old requests sent again get the
+  farewell and reach no model; the last 100,000 are remembered, until the stand
+  stops. With 1,000 sessions open the
   stand turns new users away instead of forgetting anyone. This clears the skill's memory,
   not anything a real provider would keep.
 - **Cost.** A cost the provider did not report is counted as unknown, never as

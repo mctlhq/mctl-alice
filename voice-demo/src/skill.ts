@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { CallLedger, callWithDeadline } from "./calls.ts";
 import { parseCommand } from "./commands.ts";
 import { TEXT_LIMIT, shorten, speakable, type Reply, type Turn } from "./dialogs.ts";
@@ -10,7 +10,10 @@ import type { Provider } from "./providers/types.ts";
 export const MODEL_WAIT_MS = 3_000;
 const SESSION_IDLE_MS = 10 * 60_000;
 const MAX_SESSIONS = 1_000;
-const MAX_TURNS = 50;
+/** A conversation ends here, so every reply it gave can be kept for a repeated delivery until then. */
+const MAX_TURNS = 100;
+/** Ended conversations remembered, about 10 MB at most; the oldest go first. */
+const MAX_ENDED = 100_000;
 const QUESTION_LIMIT = 500;
 /** About half a minute of speech. */
 const ANSWER_LIMIT = 450;
@@ -25,6 +28,7 @@ interface StoredTurn {
 }
 
 interface Session {
+  key: string;
   /** Random; stands for the session in the log and in provider requests. */
   ref: string;
   phase: Phase;
@@ -32,11 +36,7 @@ interface Session {
   latestMessageId: number;
   /**
    * Replies by message id, so a repeated delivery gets the same reply without
-   * a second call. This holds until the session expires, ten minutes after its
-   * last request; Dialogs itself gives up on an exchange after 4.5 seconds. A
-   * whole conversation sent again after that is a new conversation: whoever
-   * knows the webhook secret can start one at any time, so remembering old
-   * ids for longer would prevent nothing.
+   * a second call. Once the session ends, `ended` takes over.
    */
   turns: Map<number, StoredTurn>;
   selected?: Provider;
@@ -89,6 +89,14 @@ export class InterviewSkill {
   private readonly sessionIdleMs: number;
   private readonly maxSessions: number;
   private readonly sessions = new Map<string, Session>();
+  /**
+   * Marks of conversations that finished or expired. Dialogs never reuses a
+   * session id, so a request for one of them is an old one sent again: it gets
+   * the farewell and reaches no model. A mark is a keyed hash; with the key
+   * gone at exit, it says nothing about the user.
+   */
+  private readonly ended = new Set<string>();
+  private readonly markKey = randomBytes(32);
   private readonly outcomes = new Map<string, number>();
   readonly ledger = new CallLedger();
 
@@ -109,6 +117,10 @@ export class InterviewSkill {
       return Promise.resolve(this.say("pong"));
     }
     this.expire(receivedAt);
+    if (this.ended.has(this.mark(turn.conversationKey))) {
+      this.recordOutside(turn, "after_end");
+      return Promise.resolve(this.bye());
+    }
     let session = this.sessions.get(turn.conversationKey);
     const known = session?.turns.get(turn.messageId);
     const print = fingerprint(turn);
@@ -119,19 +131,14 @@ export class InterviewSkill {
         return known.reply;
       }
       this.record(session, turn, "conflict");
-      return Promise.resolve(session.phase === "closed" ? this.bye() : this.say("Не разобрала. Повторите, пожалуйста."));
-    }
-    if (session?.phase === "closed") {
-      this.record(session, turn, "after_close");
-      return Promise.resolve(this.bye());
+      return Promise.resolve(this.say("Не разобрала. Повторите, пожалуйста."));
     }
     if (session && turn.messageId < session.latestMessageId) {
       this.record(session, turn, "stale");
       return Promise.resolve(this.say(OUTDATED));
     }
     if (!session && this.sessions.size >= this.maxSessions) {
-      // Dropping another session would cut off its user or, once it is closed,
-      // let its old requests start the conversation again.
+      // Dropping another session would cut off its user.
       this.recordOutside(turn, "busy");
       return Promise.resolve({ text: BUSY, endSession: true, buttons: [] });
     }
@@ -145,10 +152,7 @@ export class InterviewSkill {
       this.record(current, turn, outcome, Math.round(performance.now() - started));
       return reply;
     });
-    // Closing the session has already dropped the stored turns; only this
-    // last reply is kept, and it holds nothing the user said.
-    current.turns.set(turn.messageId, { fingerprint: print, reply });
-    if (current.turns.size > MAX_TURNS) current.turns.delete(current.turns.keys().next().value!);
+    if (!this.isClosed(current)) current.turns.set(turn.messageId, { fingerprint: print, reply });
     return reply;
   }
 
@@ -164,7 +168,7 @@ export class InterviewSkill {
 
   private open(key: string, now: number): Session {
     const session: Session = {
-      ref: randomUUID(), phase: "choose", touchedAt: now, latestMessageId: -1, turns: new Map(),
+      key, ref: randomUUID(), phase: "choose", touchedAt: now, latestMessageId: -1, turns: new Map(),
       answeredBy: new Set(), disclosed: new Set(), cancel: new AbortController(),
     };
     this.sessions.set(key, session);
@@ -173,22 +177,28 @@ export class InterviewSkill {
 
   /** Also called by the server on a timer, so context goes away without new traffic. */
   expire(now = Date.now()): void {
-    for (const [key, session] of this.sessions) {
+    for (const session of this.sessions.values()) {
       if (now - session.touchedAt < this.sessionIdleMs) continue;
-      session.cancel.abort();
-      this.sessions.delete(key);
-      if (session.phase !== "closed") this.log(logLine({ event: "session_expired", session: session.ref }));
+      this.end(session);
+      this.log(logLine({ event: "session_expired", session: session.ref }));
     }
   }
 
-  private close(session: Session): Outcome {
+  /** Drops everything known about the conversation except that it ended. */
+  private end(session: Session): void {
+    this.sessions.delete(session.key);
+    this.ended.add(this.mark(session.key));
+    if (this.ended.size > MAX_ENDED) this.ended.delete(this.ended.values().next().value!);
     session.phase = "closed";
     session.turns.clear();
     session.disclosed.clear();
     session.selected = undefined;
     this.forgetQuestion(session);
     session.cancel.abort();
-    return { reply: this.bye(), outcome: "finished" };
+  }
+
+  private mark(key: string): string {
+    return createHmac("sha256", this.markKey).update(key).digest("base64url");
   }
 
   private forgetQuestion(session: Session): void {
@@ -197,6 +207,10 @@ export class InterviewSkill {
   }
 
   private async respond(session: Session, turn: Turn, deadlineAt: number): Promise<Outcome> {
+    if (session.turns.size >= MAX_TURNS) {
+      this.end(session);
+      return { reply: this.bye(), outcome: "too_many_turns" };
+    }
     if (!turn.isPhrase) return { reply: this.say(this.hint(session)), outcome: "unsupported_type" };
     const command = parseCommand(turn.command, this.providers);
     if (session.inFlight && command.kind !== "finish") {
@@ -208,10 +222,13 @@ export class InterviewSkill {
       session.phase = "choose";
       return { reply: this.say(`${INTRO} ${this.askChoice()}`, this.choiceButtons()), outcome: "started" };
     }
-    if (command.kind === "finish") return this.close(session);
-    // A session this process does not know: restarted, or idle for too long.
-    // It starts from the beginning whatever was said, so replayed requests of
-    // a forgotten conversation cannot lead to a call.
+    if (command.kind === "finish") {
+      this.end(session);
+      return { reply: this.bye(), outcome: "finished" };
+    }
+    // A session this process does not know: the stand was restarted. It from
+    // the beginning whatever was said, so it takes a new choice and a new
+    // question to reach a model.
     if (session.turns.size === 0) {
       return { reply: this.say(`Начнём сначала: прежний разговор не сохранился. ${this.askChoice()}`, this.choiceButtons()), outcome: "context_lost" };
     }
@@ -306,6 +323,9 @@ export class InterviewSkill {
     session.pending = undefined;
     session.lastAsked = provider;
     session.lastAnswer = undefined;
+    // The request itself took too long to arrive: sending the question now
+    // would only pay for an answer nobody hears.
+    if (Date.now() >= deadlineAt) return { reply: this.failed(session, provider, "не успела ответить"), outcome: "no_time_to_ask" };
     session.inFlight = this.call(session, turn, provider, deadlineAt).finally(() => { session.inFlight = undefined; });
     return session.inFlight;
   }
@@ -342,13 +362,7 @@ export class InterviewSkill {
     if (status === "cancelled" || this.isClosed(session)) return { reply: this.bye(), outcome: "answer_dropped" };
 
     if (status !== "ok") {
-      const next = this.providers.next(provider.id, session.answeredBy);
-      const why = status === "timeout" ? "не успела ответить" : "сейчас недоступна";
-      const reply = this.say(
-        `${capitalise(provider.name)} ${why}. Скажите «повтори»${next ? " или «другой вариант»" : " или «завершить»"}.`,
-        ["Повтори", ...(next ? ["Другой вариант"] : []), "Завершить"],
-      );
-      return { reply, outcome: `model_${status}` };
+      return { reply: this.failed(session, provider, status === "timeout" ? "не успела ответить" : "сейчас недоступна"), outcome: `model_${status}` };
     }
     session.answeredBy.add(provider.id);
     const next = this.providers.next(provider.id, session.answeredBy);
@@ -360,6 +374,14 @@ export class InterviewSkill {
     const reply = this.say(`${head} ${spoken} ${tail}`, [next ? "Другой вариант" : "Новый вопрос", "Завершить"]);
     session.lastAnswer = reply;
     return { reply, outcome: "model_ok" };
+  }
+
+  private failed(session: Session, provider: Provider, why: string): Reply {
+    const next = this.providers.next(provider.id, session.answeredBy);
+    return this.say(
+      `${capitalise(provider.name)} ${why}. Скажите «повтори»${next ? " или «другой вариант»" : " или «завершить»"}.`,
+      ["Повтори", ...(next ? ["Другой вариант"] : []), "Завершить"],
+    );
   }
 
   private isClosed(session: Session): boolean {

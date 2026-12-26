@@ -76,7 +76,7 @@ export class CallLedger {
 
 /** A malformed cost stays unknown; it must not spoil the sum. */
 function isCost(cost: Cost | undefined): cost is Cost {
-  return !!cost && Number.isFinite(cost.amount) && cost.amount >= 0 && /^[A-Z]{3}$/.test(cost.currency);
+  return !!cost && Number.isFinite(cost.amount) && cost.amount >= 0 && typeof cost.currency === "string" && /^[A-Z]{3}$/.test(cost.currency);
 }
 
 export interface CallOutcome {

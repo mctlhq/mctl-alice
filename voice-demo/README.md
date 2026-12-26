@@ -76,17 +76,18 @@ To add a model, implement `Provider` and add it to the list given to
 - **Webhook secret.** Dialogs requests are not signed, so the last segment of the
   webhook address is a secret, new on every start. Open the simulator by the
   address `npm start` prints: it carries the secret after `#`.
-- **Repeated delivery.** A request with the same user, session and message id gets
-  the same reply and makes no second call. The same message id with another
-  phrase is refused.
+- **Repeated delivery.** The latest message of a session delivered again gets the
+  same reply and makes no second call. With another phrase under the same id it
+  is refused. An earlier message is answered as out of date: its reply suggests
+  what to say next in a conversation that has moved on.
 - **Finishing.** The question, the answers and the choice are deleted and pending
   calls are aborted. The question is also emptied in the request a provider still
-  holds; a provider must not keep its own copy. The same happens after ten idle minutes or 100 turns. Only a
-  keyed hash of the session id stays, so that old requests sent again get the
-  farewell and reach no model; the last 100,000 are remembered, until the stand
-  stops. With 1,000 sessions open the
-  stand turns new users away instead of forgetting anyone. This clears the skill's memory,
-  not anything a real provider would keep.
+  holds; a provider must not keep its own copy. The same happens after ten idle
+  minutes. Only a keyed hash of the session id stays, so that old requests sent
+  again get the farewell and reach no model; the last 100,000 are remembered,
+  until the stand stops. With 1,000 sessions open the stand turns new users away
+  instead of forgetting anyone. This clears the skill's memory, not anything a
+  real provider would keep.
 - **Cost.** A cost the provider did not report is counted as unknown, never as
   zero.
 - **Log.** Each field has a fixed vocabulary; a phrase, an answer, a Yandex id or
@@ -95,5 +96,5 @@ To add a model, implement `Provider` and add it to the list given to
 ## Not for production as it is
 
 State and the call ledger live in the memory of one process, and there is no
-rate limit. The report lists what the hosted MCP server
-already has for this and what is missing.
+rate limit. The report lists what the hosted MCP server already has for this and
+what is missing.

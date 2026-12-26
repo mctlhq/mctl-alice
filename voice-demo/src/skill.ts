@@ -10,8 +10,6 @@ import type { Provider } from "./providers/types.ts";
 export const MODEL_WAIT_MS = 3_000;
 const SESSION_IDLE_MS = 10 * 60_000;
 const MAX_SESSIONS = 1_000;
-/** A conversation ends here, so every reply it gave can be kept for a repeated delivery until then. */
-const MAX_TURNS = 100;
 /** Ended conversations remembered, about 10 MB at most; the oldest go first. */
 const MAX_ENDED = 100_000;
 const QUESTION_LIMIT = 500;
@@ -23,6 +21,7 @@ const RAW_ANSWER_LIMIT = 10_000;
 type Phase = "choose" | "question" | "confirm" | "asked" | "closed";
 
 interface StoredTurn {
+  messageId: number;
   fingerprint: string;
   reply: Promise<Reply>;
   /** The reply itself once it is ready; tells it from any other reply under the same message id. */
@@ -36,11 +35,14 @@ interface Session {
   phase: Phase;
   touchedAt: number;
   latestMessageId: number;
+  /** The message that last entered the skill; see `handle`. */
+  entryMessageId: number;
   /**
-   * Replies by message id, so a repeated delivery gets the same reply without
-   * a second call. Once the session ends, `ended` takes over.
+   * The latest message and its reply, so a repeated delivery gets the same
+   * reply without a second call. Earlier replies are not kept: what they
+   * suggest saying next no longer fits the conversation.
    */
-  turns: Map<number, StoredTurn>;
+  last?: StoredTurn;
   selected?: Provider;
   /** The provider waiting for the user's «да» in the confirm phase. */
   pending?: Provider;
@@ -141,7 +143,7 @@ export class InterviewSkill {
       this.end(turn.conversationKey, session);
       return Promise.resolve(this.bye());
     }
-    const known = session?.turns.get(turn.messageId);
+    const known = session?.last?.messageId === turn.messageId ? session.last : undefined;
     const print = fingerprint(turn);
     if (session && known) {
       session.touchedAt = receivedAt;
@@ -152,7 +154,11 @@ export class InterviewSkill {
       this.record(session, turn, "conflict");
       return Promise.resolve(this.say("Не разобрала. Повторите, пожалуйста."));
     }
-    if (session && turn.messageId < session.latestMessageId) {
+    // An overtaken message is out of date, except an entry not seen before:
+    // it still has to drop what was said before it. An entry delivered again
+    // must not, or it would wipe the conversation it began.
+    const newEntry = turn.isNew && turn.messageId > (session?.entryMessageId ?? -1);
+    if (session && turn.messageId < session.latestMessageId && !newEntry) {
       this.record(session, turn, "stale");
       return Promise.resolve(this.say(OUTDATED));
     }
@@ -165,7 +171,8 @@ export class InterviewSkill {
     }
     session ??= this.open(turn.conversationKey, receivedAt);
     session.touchedAt = receivedAt;
-    session.latestMessageId = turn.messageId;
+    session.latestMessageId = Math.max(session.latestMessageId, turn.messageId);
+    if (newEntry) session.entryMessageId = turn.messageId;
 
     const started = performance.now();
     const current = session;
@@ -174,8 +181,8 @@ export class InterviewSkill {
       return reply;
     });
     if (!this.isClosed(current)) {
-      const stored: StoredTurn = { fingerprint: print, reply };
-      current.turns.set(turn.messageId, stored);
+      const stored: StoredTurn = { messageId: turn.messageId, fingerprint: print, reply };
+      current.last = stored;
       void reply.then((ready) => { stored.ready = ready; });
     }
     return reply;
@@ -195,7 +202,7 @@ export class InterviewSkill {
     const session = this.sessions.get(turn.conversationKey);
     // Another reply under the same id, such as «Не разобрала», says nothing
     // about the one that was asked for.
-    if (!session || session.turns.get(turn.messageId)?.ready !== reply) return;
+    if (!session || session.last?.messageId !== turn.messageId || session.last.ready !== reply) return;
     // Once a newer message is here, the user spoke without this reply. Counting
     // it late could turn a question about consent into consent.
     if (turn.messageId !== session.latestMessageId) return;
@@ -215,7 +222,7 @@ export class InterviewSkill {
 
   private open(key: string, now: number): Session {
     const session: Session = {
-      key, ref: randomUUID(), phase: "choose", touchedAt: now, latestMessageId: -1, turns: new Map(),
+      key, ref: randomUUID(), phase: "choose", touchedAt: now, latestMessageId: -1, entryMessageId: -1,
       answeredBy: new Set(), disclosed: new Set(), cancel: new AbortController(),
     };
     this.sessions.set(key, session);
@@ -252,7 +259,7 @@ export class InterviewSkill {
   }
 
   private forgetAll(session: Session): void {
-    session.turns.clear();
+    session.last = undefined;
     session.disclosed.clear();
     session.selected = undefined;
     this.forgetQuestion(session);
@@ -268,10 +275,6 @@ export class InterviewSkill {
   }
 
   private async respond(session: Session, turn: Turn, deadlineAt: number): Promise<Outcome> {
-    if (session.turns.size >= MAX_TURNS) {
-      this.end(session.key, session);
-      return { reply: this.bye(), outcome: "too_many_turns" };
-    }
     // Before anything that may refuse the turn, so that a refused entry does
     // not continue the old conversation.
     if (turn.isNew) this.startOver(session);
@@ -290,7 +293,7 @@ export class InterviewSkill {
     // A session this process does not know: the stand was restarted. It starts from
     // the beginning whatever was said, so it takes a new choice and a new
     // question to reach a model.
-    if (session.turns.size === 0) {
+    if (!session.last) {
       return { reply: this.say(`Начнём сначала: прежний разговор не сохранился. ${this.askChoice()}`, this.choiceButtons()), outcome: "context_lost" };
     }
     // While consent is awaited, only «да» sends the question. These two would

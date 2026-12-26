@@ -25,6 +25,11 @@ export const webhookPath = (secret: string) => `/dialogs/${secret}`;
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest();
 
+/** Browsers leave out the port when it is the default one of HTTP. */
+export function isLocalHost(header: string | undefined, port: number | undefined): boolean {
+  return ["127.0.0.1", "localhost"].some((host) => header === `${host}:${port}` || (port === 80 && header === host));
+}
+
 class BadRequest extends Error {}
 
 function readJson(req: http.IncomingMessage): Promise<unknown> {
@@ -76,7 +81,7 @@ export function createServer(skill: InterviewSkill, log: LogSink, secret: string
     try {
       // A page elsewhere can point its own host name at this address (DNS
       // rebinding) and read the answers; its requests still carry that name.
-      if (!["127.0.0.1", "localhost"].some((host) => req.headers.host === `${host}:${req.socket.localPort}`)) {
+      if (!isLocalHost(req.headers.host, req.socket.localPort)) {
         return send(res, 403, "text/plain", "Forbidden");
       }
       if (req.method === "POST" && timingSafeEqual(sha256(path), expected)) {

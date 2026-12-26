@@ -11,6 +11,7 @@ import { parseTurn } from "../src/dialogs.ts";
 import { logLine } from "../src/log.ts";
 import { demoProviders } from "../src/providers/demo.ts";
 import { NAME_LIMIT, ProviderRegistry, RECIPIENT_LIMIT } from "../src/providers/registry.ts";
+import { isLocalHost } from "../src/server.ts";
 import { QUESTION, deferred, fake, ok, stand, until } from "./support.ts";
 import type { ProviderRequest, ProviderResult } from "../src/providers/types.ts";
 
@@ -120,7 +121,7 @@ test("consent asked for an earlier question does not cover a new one", async (t)
   assert.match((await s.say("первый вопрос", 2)).text, /Отправить\?/); // Delivered.
   await lost("Модель А", 3);
   await lost("второй вопрос", 4); // Asks for consent, but the reply is lost.
-  assert.match((await s.say("первый вопрос", 2)).text, /Отправить\?/); // The old request, delivered again.
+  assert.match((await s.say("первый вопрос", 2)).text, /устарел/); // The old request, delivered again.
   assert.match((await s.say("да", 5)).text, /Отправить\?/);
   assert.equal(a.requests.length, 0);
   await s.say("да", 6);
@@ -273,10 +274,8 @@ test("a repeated delivery during and after the call gets the same reply and one 
   assert.equal(a.requests.length, 1);
   assert.equal(s.totals()["demo-a"].calls, 1);
 
-  // The same holds for the second model and for an old message id.
-  await s.say("другой вариант", 3);
-  await s.say("другой вариант", 3);
-  assert.deepEqual(await s.say(QUESTION, 2), replies[0]);
+  // The same holds for the second model.
+  assert.deepEqual(await s.say("другой вариант", 3), await s.say("другой вариант", 3));
   assert.equal(s.totals()["demo-a"].calls, 1);
   assert.equal(s.totals()["demo-b"].calls, 1);
 });
@@ -392,16 +391,42 @@ test("an idle session is forgotten", async (t) => {
   assert.deepEqual(s.skill.inspect(), []);
 });
 
-test("a long conversation keeps every reply for a repeated delivery and then ends", async (t) => {
-  const a = fake("a", () => ok("ответ"));
+test("an earlier message delivered again gets neither its old answer nor a call", async (t) => {
+  const a = fake("a", (r) => ok(`ответ на ${r.text}`));
+  const b = fake("b", (r) => ok(`второй ответ на ${r.text}`));
+  const s = await stand([a, b]);
+  t.after(s.close);
+  await s.enter();
+  await s.say("вопрос один", 2);
+  await s.say("Модель Б", 3);
+  const latest = await s.say("вопрос два", 4);
+  // The old answer offers «другой вариант» for the first question, which is gone.
+  assert.match((await s.say("вопрос один", 2)).text, /^Этот запрос уже устарел/);
+  assert.deepEqual(await s.say("вопрос два", 4), latest);
+  assert.deepEqual([a.requests.length, b.requests.length], [1, 1]);
+});
+
+test("an entry that was overtaken still drops what was said before it, but only once", async (t) => {
+  const gate = deferred<ProviderResult>();
+  const a = fake("a", () => gate.promise);
   const s = await stand([a, fake("b", () => ok("ответ б"))]);
   t.after(s.close);
   await s.enter();
-  const answered = await s.say(QUESTION, 2);
-  for (let i = 3; i < 100; i++) assert.equal((await s.say("помощь", i)).end_session, false);
-  assert.deepEqual(await s.say(QUESTION, 2), answered);
-  assert.equal((await s.say("помощь", 100)).end_session, true);
-  assert.equal(a.requests.length, 1);
+  const pending = s.say(QUESTION, 3);
+  await until(() => a.requests.length === 1);
+  const entry = dialogsRequest("", 2);
+  entry.session.new = true;
+  const enter = async () => ((await (await s.post(JSON.stringify(entry))).json()) as any).response.text as string;
+  assert.match(await enter(), /^Здравствуйте/);
+  assert.equal(a.requests[0].signal.aborted, true);
+  assert.match((await pending).text, /устарел/);
+  assert.match((await s.say("другой вариант", 4)).text, /Выберите/);
+
+  // Delivered again later, it does not wipe the conversation it began. Nor does the very first one.
+  await s.say("Модель Б", 5);
+  assert.match(await enter(), /устарел/);
+  assert.match((await s.say("", 0)).text, /устарел/);
+  assert.match((await s.say(QUESTION, 6)).text, /ответ б/);
 });
 
 test("a question that arrives after its deadline is not sent", async (t) => {
@@ -630,9 +655,10 @@ test("a cost that arrives after any number of other calls is still counted, once
   slow.late({ amount: 2, currency: "USD" });
   const odd = ledger.begin("demo-a");
   odd.settle("ok", { amount: Number.NaN, currency: "USD" });
+  ledger.begin("demo-a").settle("ok", { amount: 1, currency: ["USD"] as unknown as string });
   assert.deepEqual(ledger.totals()["demo-a"], {
-    calls: 5_002, ok: 5_001, unavailable: 0, timeout: 1, cancelled: 0, pending: 0, late: 1,
-    cost: { known: { USD: 5_002 }, unknownCalls: 1 },
+    calls: 5_003, ok: 5_002, unavailable: 0, timeout: 1, cancelled: 0, pending: 0, late: 1,
+    cost: { known: { USD: 5_002 }, unknownCalls: 2 },
   });
 });
 
@@ -846,4 +872,6 @@ test("a request under another host name is refused on every route", async (t) =>
     assert.equal(await status(`evil.example:${port}`, path), 403);
     assert.equal(await status(`localhost:${port}`, path), 200);
   }
+  // The default port is left out by browsers; no other port may be.
+  assert.deepEqual([isLocalHost("127.0.0.1", 80), isLocalHost("localhost:80", 80), isLocalHost("localhost", 8787), isLocalHost("evil.example", 80), isLocalHost(undefined, 80)], [true, true, false, false, false]);
 });

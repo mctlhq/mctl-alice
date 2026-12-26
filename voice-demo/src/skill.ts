@@ -55,6 +55,8 @@ interface Session {
    */
   consent?: { messageId: number; asked: boolean };
   question?: string;
+  /** The message that asked it. */
+  questionId: number;
   /** Something was said about this question that the skill did not understand; only «да» sends it now. */
   doubted: boolean;
   lastAsked?: Provider;
@@ -215,8 +217,7 @@ export class InterviewSkill {
       // Only a reply given while a model is still working has no buttons. That
       // is how the simulator knows that the answer to come is awaited.
       if (reply.buttons.length || reply.endSession || current.inFlight) return reply;
-      // After an answer they are those of the answer: it can still be compared.
-      return { ...reply, buttons: (current.phase === "asked" && current.lastAnswer?.buttons) || ["Завершить"] };
+      return { ...reply, buttons: this.offers(current) };
     });
     if (!this.isClosed(current)) {
       const stored: StoredTurn = { messageId: turn.messageId, fingerprint: print, reply };
@@ -235,7 +236,11 @@ export class InterviewSkill {
   private interject(session: Session, turn: Turn, outcome: string, text: string): Reply {
     session.consent = undefined;
     const said = understand(turn.command, turn.utterance, this.providers);
-    if (session.question !== undefined && (said.kind === "refuse" || (said.kind === "leaving" && said.surely))) {
+    // Only what was said after the question is about it: an old refusal that is
+    // delivered again must not take back a newer question.
+    const aboutIt = session.question !== undefined && turn.messageId >= session.questionId;
+    if (aboutIt && ["question", "leaving", "other_phrase"].includes(said.kind)) session.doubted = true;
+    if (aboutIt && (said.kind === "refuse" || (said.kind === "leaving" && said.surely))) {
       this.takeBack(session);
       // The latest reply may be the answer to that question. It is not kept
       // for another delivery either.
@@ -284,7 +289,7 @@ export class InterviewSkill {
 
   private open(key: string, now: number): Session {
     const session: Session = {
-      key, ref: randomUUID(), phase: "choose", touchedAt: now, latestMessageId: -1, entryMessageId: -1, missed: false, doubted: false,
+      key, ref: randomUUID(), phase: "choose", touchedAt: now, latestMessageId: -1, entryMessageId: -1, missed: false, doubted: false, questionId: -1,
       answeredBy: new Set(), disclosed: new Set(), cancel: new AbortController(),
     };
     this.sessions.set(key, session);
@@ -323,6 +328,17 @@ export class InterviewSkill {
     session.cancel.abort();
     session.cancel = new AbortController();
     session.inFlight = undefined;
+  }
+
+  /**
+   * What can be said next when a reply does not say it itself. After an answer
+   * or a failure it is still about that question: the simulator knows by these
+   * buttons that the question has not gone.
+   */
+  private offers(session: Session): string[] {
+    if (session.phase !== "asked" || !session.lastAsked) return ["Завершить"];
+    if (session.lastAnswer) return session.lastAnswer.buttons;
+    return ["Повтори", ...(this.providers.next(session.lastAsked.id, session.answeredBy) ? ["Другой вариант"] : []), "Завершить"];
   }
 
   /** The question is not to be sent any more, nor its answer waited for. A question is only held after a choice. */
@@ -455,6 +471,7 @@ export class InterviewSkill {
       return { reply: this.say("Не похоже на вопрос, поэтому я никуда это не отправила. Начните, например, со слова «как» или скажите «завершить»."), outcome: "not_a_question" };
     }
     session.question = question;
+    session.questionId = turn.messageId;
     return this.ask(session, turn, session.selected!, deadlineAt);
   }
 

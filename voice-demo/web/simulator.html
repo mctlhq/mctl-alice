@@ -58,9 +58,11 @@ const QUESTION = "Как объяснить на собеседовании, п�
 // The webhook secret comes in the address printed at start and stays in the browser.
 const secret = location.hash.slice(1);
 // ended: no more phrases here. live: the server may still hold the conversation.
-// shown: the latest message whose reply is on the page. buttonsFrom: the latest one that brought buttons.
-// broughtButtons: how many replies did.
-let session, messageId, ended, live = false, restarting = false, shown = -1, buttonsFrom = -1, broughtButtons = 0;
+// shown: the latest message whose reply is on the page. buttonsFrom: the latest one that brought buttons,
+// goneFrom: and none of them about a question asked before. broughtButtons: how many replies brought some.
+let session, messageId, ended, live = false, restarting = false, shown = -1, buttonsFrom = -1, goneFrom = -1, broughtButtons = 0;
+// Offered as long as the last question is still there.
+const ABOUT_QUESTION = ["Повтори", "Другой вариант", "Новый вопрос"];
 
 function line(text, note, mine) {
   const li = document.createElement("li"), small = document.createElement("small");
@@ -131,18 +133,19 @@ async function say(phrase) {
     if (outdated()) return;
     ended = response.end_session;
     if (ended) live = false;
-    // Only a reply given while a model is still working has no buttons, so a
-    // reply to something said before the last buttons is about a question that is
-    // gone. Like any late answer it is dropped, neither shown nor spoken.
+    // Only a reply given while a model is still working has no buttons. Once a
+    // later reply has brought some that are not about a question, that question
+    // is gone, and like any late answer this one is neither shown nor spoken.
     // The end is always shown: nothing said later goes on after it.
-    if (!ended && id < buttonsFrom) return;
+    if (!ended && id < goneFrom) return;
     // Likewise «the model is still working», when its answer has overtaken it.
     if (!ended && !response.buttons.length && broughtButtons > broughtBefore) return;
     // Out of date without that: it is shown, but takes no buttons or voice away.
     if (response.text.startsWith("Этот запрос уже устарел")) return line(response.text, "");
     line(response.text, `${Math.round(performance.now() - started)} ms${ended ? ", end_session: true" : ""}`);
     const asksQuestion = response.text.endsWith("Задайте вопрос о собеседовании.");
-    hints([...(asksQuestion ? [QUESTION] : []), ...response.buttons.map((b) => b.title)]);
+    // An answer that something newer has overtaken is shown, but the newer buttons stay.
+    if (ended || id >= buttonsFrom) hints([...(asksQuestion ? [QUESTION] : []), ...response.buttons.map((b) => b.title)]);
     if ($("aloud").checked) {
       const u = new SpeechSynthesisUtterance(response.tts);
       u.lang = "ru-RU";
@@ -154,6 +157,7 @@ async function say(phrase) {
     shown = Math.max(shown, id);
     if (response.buttons.length) {
       buttonsFrom = Math.max(buttonsFrom, id);
+      if (!response.buttons.some((b) => ABOUT_QUESTION.includes(b.title))) goneFrom = Math.max(goneFrom, id);
       broughtButtons++;
     }
   } catch (error) {
@@ -169,7 +173,7 @@ async function say(phrase) {
 function enter() {
   session = crypto.randomUUID();
   messageId = 0;
-  shown = buttonsFrom = -1;
+  shown = buttonsFrom = goneFrom = -1;
   ended = false;
   live = true;
   $("talk").replaceChildren();

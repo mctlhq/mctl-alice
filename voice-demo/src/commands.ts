@@ -74,7 +74,9 @@ const DO_NOT = new RegExp(NOT_TO.source.replace("\\S+(", "(?!(объясн|по�
 /** «Я очень прошу не выносить это…, как мы договаривались»: a plea is an order too, unless it is only told about. */
 const PLEA = /(^| )(прошу|попрошу|просьба|умоляю|требую) (\S+ ){0,3}не( |$)/;
 /** «Сохрани в тайне, что я рассказал»: secrecy asked of the skill, after a question too. «Как сохранить это в тайне» asks for advice. */
-const SECRET = /(^| )(сохрани|храни|держи|оставь|пусть)(те)? (.* )?(в тайне|втайне|в секрете|при себе|между нами|конфиденциальн\S*)( |$)/;
+const SECRET = /(^| )((сохрани|храни|держи|оставь|пусть|оставим|сохраним)(те)?) (\S+ ){0,6}(в тайне|втайне|в секрете|при себе|между нами|конфиденциальн\S*)( |$)/;
+/** «Это строго между нами», said as a whole. */
+const BETWEEN_US = /^(это|вс[её] это) (\S+ ){0,2}(между нами|секрет|тайна|конфиденциально)$/;
 /** «Останови отправку» is about the question on its way, not about leaving; an order wherever it stands. */
 const STOP_SENDING = /(^(ну |вс[её] |давай )*(заверши|закончи|хватит|стоп|достаточно)|(^| )(прекрати|прекращай|останови))(те)? (\S+ ){0,2}(отправ|переда|пересыл|посыл|запрос|вопрос|ответ|отвеч|модел)/;
 /** «Не надо» needs nothing, while «мне надо…» does. */
@@ -160,7 +162,7 @@ const WILL = [REFUSING, ABOUT_SENDING, FORBIDDING, NO_CONSENT, NOT_AGREEING, I_F
 
 /** The user does not want something sent, passed on or explained. */
 function refuses(phrase: string): boolean {
-  if (NO.test(phrase) || NO_LAST.test(phrase) || FORGET.test(phrase) || (NO_FIRST.test(phrase) && !asks(phrase))) return true;
+  if (NO.test(phrase) || BETWEEN_US.test(phrase) || NO_LAST.test(phrase) || FORGET.test(phrase) || (NO_FIRST.test(phrase) && !asks(phrase))) return true;
   if (DO_NOT.test(phrase) || (NOT_TO.test(phrase) && !asks(phrase))) return true;
   // «Как сказать, что я не хочу, чтобы меня переводили» only tells about it.
   // «Как отвечать? Прошу не хранить это» and «если я прошу не хранить это, как…» do not.

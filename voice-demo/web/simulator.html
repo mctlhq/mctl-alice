@@ -147,7 +147,8 @@ async function say(phrase) {
       const u = new SpeechSynthesisUtterance(response.tts);
       u.lang = "ru-RU";
       // An answer that comes after the reply to something newer waits its turn.
-      if (id > shown) speechSynthesis.cancel();
+      // The end waits for nothing.
+      if (ended || id > shown) speechSynthesis.cancel();
       speechSynthesis.speak(u);
     }
     shown = Math.max(shown, id);

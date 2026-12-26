@@ -227,10 +227,14 @@ export class InterviewSkill {
 
   /**
    * A reply outside the course of the conversation. It may be the last thing
-   * the user hears, so a «да» after it is not consent.
+   * the user hears, so a «да» after it is not consent. What was said is not
+   * acted upon, except that taking the question back works at any moment, like
+   * leaving does.
    */
   private interject(session: Session, turn: Turn, outcome: string, text: string): Reply {
     session.consent = undefined;
+    const said = understand(turn.command, turn.utterance, this.providers);
+    if (session.question !== undefined && (said.kind === "refuse" || (said.kind === "leaving" && said.surely))) this.takeBack(session);
     this.record(session, turn, outcome);
     return this.say(text);
   }
@@ -312,6 +316,13 @@ export class InterviewSkill {
     session.inFlight = undefined;
   }
 
+  /** The question is not to be sent any more, nor its answer waited for. A question is only held after a choice. */
+  private takeBack(session: Session): void {
+    this.abandonCall(session);
+    this.forgetQuestion(session);
+    session.phase = "question";
+  }
+
   private forgetAll(session: Session): void {
     session.last = undefined;
     session.disclosed.clear();
@@ -361,9 +372,7 @@ export class InterviewSkill {
     // Who is surely leaving wants neither the answer nor the question kept, even
     // if the skill still has to hear «завершить» to end the conversation.
     if (command.kind === "leaving" && command.surely && session.question !== undefined) {
-      this.abandonCall(session);
-      this.forgetQuestion(session);
-      session.phase = "question";
+      this.takeBack(session);
     }
     // «Повтори вопрос» may ask to hear it, so it sends nothing without «да».
     if (command.kind === "repeat" && command.ofQuestion && session.question !== undefined && !session.lastAnswer && !session.inFlight) session.doubted = true;

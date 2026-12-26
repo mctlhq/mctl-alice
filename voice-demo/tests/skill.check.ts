@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -431,4 +432,17 @@ test("the ledger remembers a bounded number of calls and keeps exact totals", ()
     calls: 5_000, ok: 2_500, unavailable: 0, timeout: 2_500, cancelled: 0, pending: 0, late: 1,
     cost: { known: { USD: 2_502 }, unknownCalls: 2_499 },
   });
+});
+
+test("a request under another host name is refused on every route", async (t) => {
+  const s = await stand(demoProviders());
+  t.after(s.close);
+  const { port } = new URL(s.base);
+  const status = (host: string, path: string) => new Promise<number | undefined>((resolve, reject) => {
+    http.get({ host: "127.0.0.1", port, path, headers: { host } }, (res) => { res.resume(); resolve(res.statusCode); }).on("error", reject);
+  });
+  for (const path of ["/", "/stats", "/pilot", "/report"]) {
+    assert.equal(await status(`evil.example:${port}`, path), 403);
+    assert.equal(await status(`localhost:${port}`, path), 200);
+  }
 });

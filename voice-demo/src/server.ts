@@ -68,6 +68,11 @@ export function createServer(skill: InterviewSkill, log: LogSink, secret: string
     const receivedAt = Date.now();
     const path = (req.url ?? "/").split("?")[0];
     try {
+      // A page elsewhere can point its own host name at this address (DNS
+      // rebinding) and read the answers; its requests still carry that name.
+      if (!["127.0.0.1", "localhost"].some((host) => req.headers.host === `${host}:${req.socket.localPort}`)) {
+        return send(res, 403, "text/plain", "Forbidden");
+      }
       if (req.method === "POST" && timingSafeEqual(sha256(path), expected)) {
         const turn = parseTurn(await readJson(req));
         if (!turn) throw new BadRequest();

@@ -493,7 +493,7 @@ test("the log and the counters hold no phrases, answers, identifiers or tokens",
     body.session.user = { user_id: "yandex-user-id", access_token: TOKEN };
     await s.post(JSON.stringify(body));
   };
-  for (const [i, phrase] of ["", "модель а", `мой секрет ${TOKEN}`, "другой вариант", "завершить"].entries()) await secretive(phrase, i);
+  for (const [i, phrase] of ["", "модель а", `какой мой секрет ${TOKEN}`, "другой вариант", "завершить"].entries()) await secretive(phrase, i);
   await s.post(`{"broken": "${TOKEN}`);
   const stats = await (await fetch(`${s.base}/stats`)).text();
   const written = s.lines.join("\n") + stats;
@@ -838,7 +838,7 @@ test("an unknown way of leaving is asked about, and a question that mentions it 
   }
   assert.equal(a.requests.length, 0);
   assert.deepEqual(s.skill.inspect(), [{ phase: "question", holdsText: false }]);
-  const questions = ["Как закончить рассказ о себе", "Почему я решил уйти из компании", "Стоит ли завершить рассказ вопросом", "Мне надо объяснить почему я решил уйти", "Расскажи про мой уход и завершение проекта в прошлом году"];
+  const questions = ["Как закончить рассказ о себе", "Почему я решил уйти из компании", "Стоит ли завершить рассказ вопросом", "Мне надо объяснить почему я решил уйти", "Расскажи про мой уход и завершение проекта"];
   for (const [i, phrase] of questions.entries()) {
     await s.say(phrase, 10 + 2 * i);
     await s.say("новый вопрос", 11 + 2 * i);
@@ -855,17 +855,17 @@ test("goodbyes, thanks and remarks are not sent, and short questions are", async
     assert.equal((await s.say(phrase, 2, { session: phrase })).end_session, true, phrase);
   }
   await s.enter();
-  const remarks = ["спасибо", "Спасибо большое!", "Спасибо, что помогли мне сегодня с ответом", "благодарю за очень полезный и подробный совет", "Спасибо, теперь я понял, как отвечать, до свидания", "Спасибо, теперь я понял, как отвечать, до свидания, Алиса", "Спасибо, теперь я понял, как отвечать, до свидания, до встречи", "please stop the session", "Алиса, please stop the session", "how do I leave this skill", "ну ладно", "круто", "Алиса", "интересно получилось вчера"];
+  const remarks = ["спасибо", "Спасибо большое!", "Спасибо, что помогли мне сегодня с ответом", "благодарю за очень полезный и подробный совет", "Спасибо, теперь я понял, как отвечать, до свидания", "Спасибо, теперь я понял, как отвечать, до свидания, Алиса", "Спасибо, теперь я понял, как отвечать, до свидания, до встречи", "Не отправляй этот текст моделям", "Никому не передавай то, что я сказал", "Я не хочу отправлять это, как мне быть", "Спасибо, что объяснили, как отвечать на собеседовании", "Сегодня у меня было очень длинное собеседование", "please stop the session", "Алиса, please stop the session", "how do I leave this skill", "ну ладно", "круто", "Алиса", "интересно получилось вчера"];
   for (const [i, phrase] of remarks.entries()) {
     const reply = await s.say(phrase, 2 + i);
     assert.match(reply.text, /скажите «завершить»/, phrase);
     assert.equal(reply.end_session, false);
   }
   assert.equal(a.requests.length, 0);
-  const questions = ["Как торговаться", "Расскажи о себе", "Почему ушёл?", "Мои слабые стороны на собеседовании", "Спасибо за ответ, а как рассказать о слабостях", "Что сказать вместо до свидания в конце"];
+  const questions = ["Как торговаться", "Расскажи о себе", "Почему ушёл?", "Почему нас не отправляют на собеседования", "Мне нужно рассказать о слабых сторонах", "Спасибо за ответ, а как рассказать о слабостях", "Что сказать вместо до свидания в конце"];
   for (const [i, phrase] of questions.entries()) {
-    await s.say(phrase, 20 + 2 * i);
-    await s.say("новый вопрос", 21 + 2 * i);
+    await s.say(phrase, 60 + 2 * i);
+    await s.say("новый вопрос", 61 + 2 * i);
   }
   assert.deepEqual(a.requests.map((r) => r.text), questions);
 });

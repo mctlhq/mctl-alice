@@ -28,11 +28,12 @@ const PHRASES: Array<[Exclude<Command["kind"], "choose" | "question" | "leaving"
 /**
  * What may be sent to a model. There is no complete list of ways to say
  * goodbye, thank you or never mind, and one that is missing above must not go
- * out as a question. So a phrase has to look like a question: it asks or
- * requests something, or is at least four words long. One that mentions
- * leaving or thanks has to ask or request, however long it is, and never
- * counts when it speaks of the skill itself: «как выйти из навыка».
+ * out as a question. So a phrase is sent only if it asks or requests
+ * something. How long it is proves nothing: «не отправляй этот текст моделям»
+ * is five words. A phrase that refuses, speaks of leaving the skill or ends
+ * with a farewell is never sent, whatever other words it has.
  */
+const REFUSING = /(^| )(не|нельзя) (надо |нужно |смей |хочу |вздумай |стоит )?((это |этого |мой |мои |ничего |никуда |никому )*)(отправля|отсыла|посыла|пересыла|передава)(й|йте|ть)( |$)/;
 const ASKING = /(^| )(как|что|чем|чего|о ч[её]м|почему|зачем|когда|где|куда|кто|кому|какой|какая|какое|какие|каким|каких|какую|сколько|ли|стоит|(расскажи|объясни|подскажи|посоветуй|придумай|опиши|составь|сформулируй|покажи|ответь)(те)?)( |$)/;
 const NEEDING = /(^| )(нужно|надо)( |$)/;
 const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|закрой|закрыть|хватит|стоп|прекра|останов|уйти|ухожу|отключ|выключ|до завтра|пока( |$)|спасибо|благодар)/;
@@ -44,17 +45,17 @@ const FAREWELL = /(^| )(до свидания|до встречи|прощай(�
  * question about farewells, so the user is asked rather than let go.
  */
 const FAREWELL_LAST = new RegExp(FAREWELL.source.replace("( |$)", "$"));
-/** «Спасибо, что помогли» has «что» in it and asks nothing. */
-const THANKS = /(^| )(спасибо|благодарю)( (большое|огромное|вам|тебе))* (что|за)( |$)/g;
+/** Thanks for something run to the end of the phrase or to «а»: «спасибо за ответ, а как…». */
+const THANKS = /(^| )(спасибо|благодарю)( (большое|огромное|вам|тебе))* (что|за) .*?(?= а |$)/g;
 
 const asks = (phrase: string) => ASKING.test(phrase.replace(THANKS, " "));
 
 function looksLikeQuestion(phrase: string): boolean {
   // The skill speaks Russian only, so «please stop the session» is not for a model either.
-  if (!/[а-яё]/.test(phrase)) return false;
+  if (!/[а-яё]/.test(phrase) || REFUSING.test(phrase)) return false;
   const leaving = LEAVING.test(phrase);
   if (FAREWELL_LAST.test(phrase) || (leaving && /(^| )(навыка?|отсюда)( |$)/.test(phrase))) return false;
-  return asks(phrase) || (!leaving && (NEEDING.test(phrase) || phrase.split(" ").length > 3));
+  return asks(phrase) || (!leaving && NEEDING.test(phrase));
 }
 
 const CHOICE = /^(?:(?:выбираю|выбери|хочу|давай|пусть будет) )?(?:модель )?(\S+)(?: модель)?$/;

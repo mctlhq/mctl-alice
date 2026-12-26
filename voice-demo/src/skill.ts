@@ -365,7 +365,7 @@ export class InterviewSkill {
     const question = turn.utterance.trim();
     if (!question) return { reply: this.say(this.hint(session)), outcome: "not_understood" };
     if (command.kind !== "question") {
-      return { reply: this.say("Не похоже на вопрос, поэтому я никуда это не отправила. Скажите вопрос полнее или скажите «завершить»."), outcome: "not_a_question" };
+      return { reply: this.say("Не похоже на вопрос, поэтому я никуда это не отправила. Начните, например, со слова «как» или скажите «завершить»."), outcome: "not_a_question" };
     }
     if (question.length > QUESTION_LIMIT) {
       return { reply: this.say("Вопрос получился слишком длинным, я никуда его не отправила. Скажите короче."), outcome: "too_long" };

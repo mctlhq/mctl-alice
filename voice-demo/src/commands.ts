@@ -227,6 +227,12 @@ export function parseCommand(raw: string, providers: ProviderRegistry): Command 
 }
 
 const QUOTED = /«[^»]*»|"[^"]*"|“[^”]*”|„[^“”]*[“”]/g;
+/** What introduces a quote in the same sentence: «как сказать рекрутеру „…“», «что ответить на „…“». */
+const QUOTING = /(^|[\s,])((с|по|рас)?каза(ть|л|ли)|говорить|говорят|ответить|отвечать|написать|писать|попросить|фраз\S*|слов\S*|вопрос\S*|на)([\s,:]+[^\s.?!…]+){0,2}[\s,:]*$/iu;
+
+/** The utterance with a word in place of each quote, so that what stands around it does not move together. */
+const withoutQuotes = (utterance: string) =>
+  utterance.replace(QUOTED, (quote, at: number) => (QUOTING.test(utterance.slice(0, at)) ? " цитата " : quote));
 
 /**
  * The phrase has no punctuation; a typed utterance may have some, and then it
@@ -237,9 +243,14 @@ const QUOTED = /«[^»]*»|"[^"]*"|“[^”]*”|„[^“”]*[“”]/g;
 export function understand(phrase: string, utterance: string, providers: ProviderRegistry): Command {
   const command = parseCommand(phrase, providers);
   if (utterance.length > PHRASE_LIMIT || !["question", "refuse", "leaving"].includes(command.kind)) return command;
-  const own = utterance.replace(QUOTED, " ");
+  const own = withoutQuotes(utterance);
   if (command.kind !== "question" && (own === utterance || parseCommand(own, providers).kind !== "question")) return command;
-  const kinds = own.split(/[.?!…]+/).filter((sentence) => /\p{L}/u.test(sentence)).map((sentence) => parseCommand(sentence, providers).kind);
+  const sentences = own.split(/[.?!…]+/).filter((sentence) => /\p{L}/u.test(sentence));
+  const kinds = sentences.map((sentence) => {
+    const { kind } = parseCommand(sentence, providers);
+    // «Спасибо!» after a question is no goodbye, «я ухожу» is.
+    return kind === "leaving" && I_AM_LEAVING.test(withoutAddress(sentence)) ? "finish" : kind;
+  });
   const after = kinds.includes("question") ? kinds.slice(kinds.indexOf("question") + 1) : [];
   if (after.includes("refuse")) return { kind: "refuse" };
   return { kind: after.includes("finish") ? "leaving" : "question" };

@@ -129,7 +129,8 @@ async function say(phrase) {
     if (outdated()) return;
     ended = response.end_session;
     if (ended) live = false;
-    // «Новый вопрос», a refusal and another model bring buttons. A reply to
+    // «Новый вопрос», a refusal, another model and the warning about a missed
+    // message bring buttons. A reply to
     // something said before them is about a question that is gone: like any late
     // answer it is dropped, shown and spoken no more. «Помощь» during a call
     // brings no buttons, and the answer after it is awaited.

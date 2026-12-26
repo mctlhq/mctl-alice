@@ -340,7 +340,7 @@ export class InterviewSkill {
       // warning, the next question gets it as well.
       return {
         reply: {
-          ...this.say(`Предыдущая реплика до меня не дошла, поэтому я ничего не отправила. Сейчас выбрана ${session.selected.name}. Задайте вопрос заново или выберите модель.`),
+          ...this.say(`Предыдущая реплика до меня не дошла, поэтому я ничего не отправила. Сейчас выбрана ${session.selected.name}. Задайте вопрос заново или выберите модель.`, [...this.choiceButtons(), "Завершить"]),
           warnsOfGap: true,
         },
         outcome: "gap",

@@ -521,6 +521,10 @@ test("a safety flag that cannot be read is refused, not taken as safe", async (t
   const twice = JSON.stringify({ ...dialogsRequest(QUESTION, 2) }).replace('"type":', '"markup":{"dangerous_context":true,"dangerous_context":false},"type":');
   assert.match(twice, /true,"dangerous_context":false/);
   assert.equal((await s.post(twice)).status, 400);
+  // One broken byte would make the flag's name unknown.
+  const broken = Buffer.from(twice.replace(',"dangerous_context":false', ""));
+  broken[broken.indexOf("dangerous_context") + 3] = 0xff;
+  assert.equal((await s.post(new Uint8Array(broken))).status, 400);
   assert.equal(a.requests.length, 0);
   assert.match((await s.say(QUESTION, 2)).text, /ответ/);
 });
@@ -534,6 +538,30 @@ test("a provider that returns something unexpected is unavailable and does not s
   await s.say(QUESTION, 2);
   for (let i = 3; i <= 6; i++) assert.match((await s.say("повтори", i)).text, /сейчас недоступна/);
   assert.equal(s.totals()["demo-a"].unavailable, 5);
+});
+
+test("«завершить» works out of order, under a taken message id, and before anything else", async (t) => {
+  const s = await stand([fake("a", () => ok("ответ")), fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.enter();
+  await s.say(QUESTION, 2);
+  await s.say("помощь", 4);
+  assert.equal((await s.say("завершить", 3)).end_session, true); // Overtaken by message 4.
+  assert.deepEqual(s.skill.inspect(), []);
+  assert.equal((await s.say("другой вариант", 5)).end_session, true);
+
+  await s.enter({ session: "taken" });
+  await s.say(QUESTION, 2, { session: "taken" });
+  assert.equal((await s.say("завершить", 2, { session: "taken" })).end_session, true);
+  assert.deepEqual(s.skill.inspect(), []);
+
+  // Leaving that overtakes the whole conversation still wins.
+  assert.equal((await s.say("завершить", 3, { session: "early" })).end_session, true);
+  for (const [i, phrase] of ["", "Модель А", QUESTION].entries()) {
+    assert.equal((await s.say(phrase, i, { session: "early" })).end_session, true);
+  }
+  assert.equal(s.totals()["demo-a"].calls, 2);
+  assert.equal(s.totals()["demo-b"], undefined);
 });
 
 test("a full stand turns new users away and keeps the conversations it has", async (t) => {

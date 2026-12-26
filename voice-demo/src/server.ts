@@ -44,7 +44,9 @@ function readJson(req: http.IncomingMessage): Promise<unknown> {
     req.on("end", () => {
       clearTimeout(timer);
       try {
-        const text = Buffer.concat(chunks).toString("utf8");
+        // Broken UTF-8 is refused: replacing the bad bytes could turn a known
+        // field, such as the safety flag, into an unknown one.
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
         const body = JSON.parse(text);
         if (hasDuplicateKeys(text)) reject(new BadRequest());
         else resolve(body);

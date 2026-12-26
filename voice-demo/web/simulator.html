@@ -82,12 +82,14 @@ async function say(phrase) {
   busy = true;
   if (phrase) line(phrase, "", true);
   const started = performance.now();
+  // Taken before sending: if the reply is lost, the server may still have used this id.
+  const id = messageId++;
   try {
     const res = await fetch(`/dialogs/${secret}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        session: { new: messageId === 0, message_id: messageId, session_id: session, skill_id: "demo-skill", application: { application_id: "browser-simulator" } },
+        session: { new: id === 0, message_id: id, session_id: session, skill_id: "demo-skill", application: { application_id: "browser-simulator" } },
         request: { type: "SimpleUtterance", command: phrase.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, "").trim(), original_utterance: phrase },
         version: "1.0",
       }),
@@ -95,7 +97,6 @@ async function say(phrase) {
     if (res.status === 404) throw new Error("Open the simulator address printed by npm start. / Откройте адрес симулятора, который вывела команда npm start.");
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const { response } = await res.json();
-    messageId++;
     ended = response.end_session;
     line(response.text, `${Math.round(performance.now() - started)} ms${ended ? ", end_session: true" : ""}`);
     const asksQuestion = response.text.endsWith("Задайте вопрос о собеседовании.");

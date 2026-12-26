@@ -122,6 +122,14 @@ export class InterviewSkill {
       return Promise.resolve(this.bye());
     }
     let session = this.sessions.get(turn.conversationKey);
+    // Leaving works at any moment: during a call, out of order, or under a
+    // message id that is already taken.
+    if (parseCommand(turn.command, this.providers).kind === "finish") {
+      if (session) this.record(session, turn, "finished");
+      else this.recordOutside(turn, "finished");
+      this.end(turn.conversationKey, session);
+      return Promise.resolve(this.bye());
+    }
     const known = session?.turns.get(turn.messageId);
     const print = fingerprint(turn);
     if (session && known) {
@@ -179,16 +187,17 @@ export class InterviewSkill {
   expire(now = Date.now()): void {
     for (const session of this.sessions.values()) {
       if (now - session.touchedAt < this.sessionIdleMs) continue;
-      this.end(session);
+      this.end(session.key, session);
       this.log(logLine({ event: "session_expired", session: session.ref }));
     }
   }
 
   /** Drops everything known about the conversation except that it ended. */
-  private end(session: Session): void {
-    this.sessions.delete(session.key);
-    this.ended.add(this.mark(session.key));
+  private end(key: string, session: Session | undefined): void {
+    this.sessions.delete(key);
+    this.ended.add(this.mark(key));
     if (this.ended.size > MAX_ENDED) this.ended.delete(this.ended.values().next().value!);
+    if (!session) return;
     session.phase = "closed";
     session.turns.clear();
     session.disclosed.clear();
@@ -208,12 +217,12 @@ export class InterviewSkill {
 
   private async respond(session: Session, turn: Turn, deadlineAt: number): Promise<Outcome> {
     if (session.turns.size >= MAX_TURNS) {
-      this.end(session);
+      this.end(session.key, session);
       return { reply: this.bye(), outcome: "too_many_turns" };
     }
     if (!turn.isPhrase) return { reply: this.say(this.hint(session)), outcome: "unsupported_type" };
     const command = parseCommand(turn.command, this.providers);
-    if (session.inFlight && command.kind !== "finish") {
+    if (session.inFlight) {
       if (command.kind === "repeat") return session.inFlight.then(({ reply }) => ({ reply, outcome: "answer_awaited" }));
       return { reply: this.say("Модель ещё отвечает. Скажите «повтори», чтобы услышать ответ, или «завершить»."), outcome: "still_answering" };
     }
@@ -222,11 +231,7 @@ export class InterviewSkill {
       session.phase = "choose";
       return { reply: this.say(`${INTRO} ${this.askChoice()}`, this.choiceButtons()), outcome: "started" };
     }
-    if (command.kind === "finish") {
-      this.end(session);
-      return { reply: this.bye(), outcome: "finished" };
-    }
-    // A session this process does not know: the stand was restarted. It from
+    // A session this process does not know: the stand was restarted. It starts from
     // the beginning whatever was said, so it takes a new choice and a new
     // question to reach a model.
     if (session.turns.size === 0) {

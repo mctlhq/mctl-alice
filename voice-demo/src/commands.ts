@@ -86,13 +86,15 @@ const FAREWELL = /(^| )(до свидания|до встречи|прощай(�
  * At the end of a phrase a farewell is about leaving even next to a question
  * word: «теперь я понял, как отвечать, до свидания». It may still be a
  * question about farewells, so the user is asked rather than let go. «Пока» is
- * a farewell only there or before a wish, elsewhere it means «while». The same goes for a
+ * a farewell only there or before a wish, elsewhere it means «while». «До
+ * завтра» is one only on its own: «что подготовить до завтра» sounds the same
+ * as a question with a goodbye after it. The same goes for a
  * farewell with nothing asked before it, and for any other one that is not the
  * thing asked about: «до свидания, берегите себя», but not «как сказать до
  * свидания рекрутеру».
  */
 const WISH = "(всем|удачи|счастливо|спасибо|береги|берегите|увидимся|созвонимся|всего ((вам|тебе|всем) )?(доброго|хорошего)|(хорош|добр|приятн|удачн|отличн|прекрасн)(ого|его|ей|ой|ых|их) ((вам|тебе|всем) )?(дня|вечера|утра|отдыха|ночи|недели|выходных|\\S+$)|до (свидания|встречи|завтра))";
-const FAREWELL_LAST = new RegExp(`${FAREWELL.source.replace("(?= |$)", "$")}|(^| )пока($| ${WISH}( |$))`);
+const FAREWELL_LAST = new RegExp(`${FAREWELL.source.replace("(?= |$)", "$")}|(^| )(пока($| ${WISH}( |$))|до (скорого|связи)$)`);
 /** «Ладно, пока», «пока, хорошего дня» on their own end the conversation; «пока хорошего предложения нет» does not. */
 const GOODBYE = new RegExp(`^(ну |ладно |хорошо |вс[её] |спасибо )*(пока( ${WISH}( |$).*)?|(всем )?пока|до завтра|до скорого|до связи|увидимся|счастливо)$`);
 /**
@@ -119,7 +121,7 @@ const CONJUNCTION = /(^| )(потому что|оттого что|так что
 const NO = /^(нет|нет (нет|не надо|не нужно|не хочу|не отправляй)|не надо|не нужно|не хочу|не согласен|не согласна|не буду|отмена|отмени|отменить|передумала?|я передумала?)$/;
 
 /** «Как отвечать на собеседовании? Нет, не надо»: what was asked is taken back. */
-const NO_LAST = /(^| )(нет (спасибо|(лучше )?не (надо|нужно|стоит|хочу|отправляй))|отмена|отбой)$/;
+const NO_LAST = /(^| )(нет (спасибо|(лучше )?не (надо|нужно|стоит|хочу|отправляй))|отмена|отбой|(отмени|забудь|забей|удали|сотри)(те)?|отменить)$/;
 /** «Нет, я передумал», «да нет, не стоит»: a no at the beginning, unless something is asked after it. */
 const NO_FIRST = /^(ну |да |лучше |ой )*нет( |$)/;
 /** «Я запрещаю отправку»: whoever says it means the skill, whatever is forbidden. */
@@ -128,6 +130,8 @@ const I_FORBID = /(^| )(запрещаю|возражаю|я против (эт�
 const FORGET = /^(ну |вс[её] |лучше |нет |тогда |я передумала? )*(забудь|забудьте|сотри|сотрите|удали|удалите|убери|уберите|отмени|отмените|оставь|оставьте)( |$)/;
 /** The same after something else, if it says what to forget: «как отвечать? удали мой вопрос». */
 const FORGET_THIS = /(^| )(забудь|сотри|удали|убери|отмени)(те)? (\S+ ){0,3}(вопрос|запрос|разговор|текст|слова|данные|это|вс[её])( |$)/;
+/** «Я не даю согласия на отправку», after a question too. */
+const NO_CONSENT = /(^| )не (даю|давала?|дам) (\S+ )?(согласи|разрешени)/;
 /** Not agreeing «чтобы…» is a refusal even after a word that asks: «как мы договорились, я не согласен, чтобы…». */
 const NOT_AGREEING = /(^| )не (согласен|согласна|разрешаю|позволяю|хочу|желаю) чтобы( |$)/;
 
@@ -135,18 +139,19 @@ const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " ").repl
 
 /**
  * Whether what follows is only told about: «как сказать, что я…», «как попросить
- * рекрутера: …». «Если что, я…» introduces the user's own will.
+ * рекрутера: …». «Если что, я…» and «если
+ * можно, …» introduce the user's own will.
  */
-const TELLING = new RegExp(`(^| )(что|если|когда|почему|зачем)( \\S+)?$|(^| )(попросить|просить|потребовать|сказать|написать|ответить) ${PEOPLE}\\S*$`);
+const TELLING = new RegExp(`(^| )(что|если|когда|почему|зачем)( (очень|я|мы|он|она|они|меня|мне|нас|нам))?$|(^| )(попросить|просить|потребовать|сказать|написать|ответить) ${PEOPLE}\\S*$`);
 const tellsAbout = (before: string) => asks(before) && TELLING.test(before) && !/(^| )если что( \S+)?$/.test(before);
 
 /** The user does not want something sent, passed on or explained. */
 function refuses(phrase: string): boolean {
-  if (NO.test(phrase) || NO_LAST.test(phrase) || FORGET.test(phrase) || (NO_FIRST.test(phrase) && !asks(phrase)) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase) || FORBIDDING.test(phrase)) return true;
+  if (NO.test(phrase) || NO_LAST.test(phrase) || FORGET.test(phrase) || (NO_FIRST.test(phrase) && !asks(phrase))) return true;
   if (DO_NOT.test(phrase) || (NOT_TO.test(phrase) && !asks(phrase))) return true;
   // «Как сказать, что я не хочу, чтобы меня переводили» only tells about it.
   // «Как отвечать? Прошу не хранить это» and «если я прошу не хранить это, как…» do not.
-  for (const pattern of [NOT_AGREEING, I_FORBID, PLEA, FORGET_THIS, STOP_SENDING, SECRET]) {
+  for (const pattern of [REFUSING, ABOUT_SENDING, FORBIDDING, NO_CONSENT, NOT_AGREEING, I_FORBID, PLEA, FORGET_THIS, STOP_SENDING, SECRET]) {
     const will = pattern.exec(phrase);
     if (will && !tellsAbout(phrase.slice(0, will.index))) return true;
   }

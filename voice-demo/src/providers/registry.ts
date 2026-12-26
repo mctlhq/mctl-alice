@@ -8,9 +8,17 @@ import type { Provider } from "./types.ts";
 export const NAME_LIMIT = 40;
 export const RECIPIENT_LIMIT = 200;
 
+/** As Dialogs sends a command: lower case, words only, one space between them. */
+export const normalise = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** What is said to choose a model, without the word «модель» itself. */
+const spoken = (text: string) => normalise(text).replace(/^модель | модель$/g, "");
+
 /** An ordered list of providers. Adding a model means adding an entry here. */
 export class ProviderRegistry {
   readonly list: readonly Provider[];
+  /** By alias and by full name, which is what the buttons say. */
+  private readonly bySpoken = new Map<string, Provider>();
 
   constructor(providers: Provider[]) {
     if (!providers.length) throw new Error("at least one provider is required");
@@ -19,10 +27,13 @@ export class ProviderRegistry {
       if (!fits(p.name, NAME_LIMIT) || !fits(p.nameTo, NAME_LIMIT)) throw new Error(`provider ${p.id}: names must have 1 to ${NAME_LIMIT} characters`);
       if (!fits(p.recipient, RECIPIENT_LIMIT)) throw new Error(`provider ${p.id}: recipient must have 1 to ${RECIPIENT_LIMIT} characters`);
     }
-    const seen = new Set<string>();
-    for (const key of providers.flatMap((p) => [`id:${p.id}`, ...p.aliases.map((a) => `alias:${a}`)])) {
-      if (seen.has(key)) throw new Error(`provider ${key} is registered twice`);
-      seen.add(key);
+    if (new Set(providers.map((p) => p.id)).size !== providers.length) throw new Error("a provider id is registered twice");
+    for (const p of providers) {
+      for (const name of [p.name, ...p.aliases].map(spoken)) {
+        // One model said like another would be chosen instead of it.
+        if (!name || (this.bySpoken.get(name) ?? p) !== p) throw new Error(`provider ${p.id}: a name or alias is empty or belongs to another provider`);
+        this.bySpoken.set(name, p);
+      }
     }
     this.list = [...providers];
   }
@@ -33,8 +44,9 @@ export class ProviderRegistry {
     return found;
   }
 
-  byAlias(alias: string): Provider | undefined {
-    return this.list.find((p) => p.aliases.includes(alias));
+  /** The model a phrase names, whether by its name or an alias. */
+  named(phrase: string): Provider | undefined {
+    return this.bySpoken.get(spoken(phrase));
   }
 
   /** The next provider after `id`, in order and wrapping round, that is not in `exclude`. */

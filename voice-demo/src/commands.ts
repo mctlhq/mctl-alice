@@ -1,4 +1,4 @@
-import type { ProviderRegistry } from "./providers/registry.ts";
+import { normalise, type ProviderRegistry } from "./providers/registry.ts";
 
 export type Command =
   | { kind: "finish" | "other" | "repeat" | "newQuestion" | "help" | "abilities" | "yes" | "question" | "leaving" | "other_phrase" }
@@ -34,6 +34,8 @@ const PHRASES: Array<[Exclude<Command["kind"], "choose" | "question" | "leaving"
  * with a farewell is never sent, whatever other words it has.
  */
 const SENDING = "(отправ(ля)?|отсыла|отосла|посыла|посла|пересыла|пересла|переда(ва)?)(й|йте|ть|ь|ьте|ить|ли|ляли)";
+/** Not sending one's own words is always meant for the skill, however it is put: «я запрещаю отправлять мой вопрос…». */
+const ABOUT_SENDING = new RegExp(`(^| )(запрещаю|запрещено|против|отказываюсь|возражаю)( |$).*${SENDING}( |$)|(^| )${SENDING} (.* )?(мой|этот|мои|эти|свой) (вопрос|текст|слова|запрос|данные)( |$)`);
 /** «Не отправляй», or «не надо», «не хочу» and the like with sending anywhere after it. */
 const REFUSING = new RegExp(`(^| )(не|нельзя) (((это|этого|мой|мои|ничего|никуда|никому) )*|(надо|нужно|хочу|стоит|смей|вздумай) (.* )?)${SENDING}( |$)|(^| )нельзя (.* )?${SENDING}( |$)`);
 const ASKING_WORD = "(как|что|чем|чего|о ч[её]м|почему|зачем|когда|где|куда|кто|кому|какой|какая|какое|какие|каким|каких|какую|сколько|ли|стоит|(расскажи|объясни|подскажи|посоветуй|придумай|опиши|составь|сформулируй|покажи|ответь)(те)?)";
@@ -53,31 +55,22 @@ const FAREWELL_LAST = new RegExp(FAREWELL.source.replace("( |$)", "$"));
  * Thanks, or having understood something, runs to the end of the phrase or to
  * «а» with a question right after it. «Спасибо, теперь я понял, как отвечать»
  * and «спасибо, а то я не знал, как…» ask nothing, «спасибо за ответ, а как…»
- * does. «Не знаю, как…» is a question.
+ * does; «а как же приятно…» does not. «Не знаю, как…» and «не понятно, что…»
+ * are questions.
  */
-const STATEMENT = new RegExp(`(^| )(спасибо|благодарю|понял|поняла|понятно|ясно|(?<!(^| )не )знаю)( .*?)??(?= а ${ASKING_WORD} |$)`, "g");
+const STATEMENT = new RegExp(`(^| )(?<!(^| )не )(спасибо|благодарю|понял|поняла|понятно|ясно|знаю)( .*?)??(?= а (?!как же )${ASKING_WORD} |$)`, "g");
 
 const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " "));
 
 function looksLikeQuestion(phrase: string): boolean {
   // The skill speaks Russian only, so «please stop the session» is not for a model either.
-  if (!/[а-яё]/.test(phrase) || REFUSING.test(phrase)) return false;
+  if (!/[а-яё]/.test(phrase) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase)) return false;
   const leaving = LEAVING.test(phrase);
   if (FAREWELL_LAST.test(phrase) || (leaving && /(^| )(навыка?|отсюда)( |$)/.test(phrase))) return false;
   return asks(phrase) || (!leaving && NEEDING.test(phrase));
 }
 
 const CHOICE = /^(?:(?:выбираю|выбери|хочу|давай|пусть будет) )?(.+)$/;
-const MODEL = /^модель | модель$/g;
-
-/** As Dialogs sends a command: lower case, words only, one space between them. */
-const normalise = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-
-/** By an alias or by the full name, which is what the buttons say. */
-function findProvider(phrase: string, providers: ProviderRegistry) {
-  const chosen = (CHOICE.exec(phrase)?.[1] ?? "").replace(MODEL, "");
-  return chosen ? providers.byAlias(chosen) ?? providers.list.find((p) => normalise(p.name).replace(MODEL, "") === chosen) : undefined;
-}
 
 export function parseCommand(raw: string, providers: ProviderRegistry): Command {
   const said = normalise(raw).replace(/(^| )(пожалуйста|алиса)(?= |$)/g, "").trim();
@@ -87,7 +80,7 @@ export function parseCommand(raw: string, providers: ProviderRegistry): Command 
     if (pattern.test(kind === "yes" ? said : phrase)) return { kind };
   }
   if (FAREWELL.test(said) && !asks(said)) return { kind: "finish" };
-  const provider = findProvider(phrase, providers);
+  const provider = providers.named(CHOICE.exec(phrase)?.[1] ?? "");
   if (provider) return { kind: "choose", providerId: provider.id };
   return { kind: looksLikeQuestion(said) ? "question" : LEAVING.test(said) || FAREWELL.test(said) ? "leaving" : "other_phrase" };
 }

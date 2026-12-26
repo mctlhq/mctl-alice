@@ -125,6 +125,14 @@ export class InterviewSkill {
 
   constructor(options: SkillOptions) {
     this.providers = options.providers;
+    // A name that is also a command, or is understood as another model, would
+    // do something else when its button is pressed.
+    for (const p of this.providers.list) {
+      for (const name of [p.name, ...p.aliases]) {
+        const command = parseCommand(name, this.providers);
+        if (command.kind !== "choose" || command.providerId !== p.id) throw new Error(`provider ${p.id}: a name or alias cannot be chosen by voice`);
+      }
+    }
     this.log = options.log ?? (() => {});
     this.modelWaitMs = options.modelWaitMs ?? MODEL_WAIT_MS;
     this.sessionIdleMs = options.sessionIdleMs ?? SESSION_IDLE_MS;

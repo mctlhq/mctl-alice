@@ -38,6 +38,8 @@ const SENDING = "(отправ(ля)?|отсыла|отосла|посыла|п�
 const ABOUT_SENDING = new RegExp(`(^| )(запрещаю|запрещено|против|отказываюсь|возражаю)( |$).*${SENDING}( |$)|(^| )${SENDING} (.* )?(мой|этот|мои|эти|свой) (вопрос|текст|слова|запрос|данные)( |$)`);
 /** «Не отправляй», or «не надо», «не хочу» and the like with sending anywhere after it. */
 const REFUSING = new RegExp(`(^| )(не|нельзя) (((это|этого|мой|мои|ничего|никуда|никому) )*|(надо|нужно|хочу|стоит|смей|вздумай) (.* )?)${SENDING}( |$)|(^| )нельзя (.* )?${SENDING}( |$)`);
+/** Telling the skill not to do something with one's words, by any verb: «никому не показывай то, что я сказал». */
+const FORBIDDING = /(^| )(не (\S+ )?(\S*(ай|яй|уй)|говори|покажи|расскажи|сообщи|делись)(те|тесь|ся)?|никому (\S+ )*не|не (\S+ )*никому)( |$)/;
 const ASKING_WORD = "(как|что|чем|чего|о ч[её]м|почему|зачем|когда|где|куда|кто|кому|какой|какая|какое|какие|каким|каких|какую|сколько|ли|стоит|(расскажи|объясни|подскажи|посоветуй|придумай|опиши|составь|сформулируй|покажи|ответь)(те)?)";
 const ASKING = new RegExp(`(^| )${ASKING_WORD}( |$)`);
 /** «Не надо» needs nothing, while «мне надо…» does. */
@@ -58,13 +60,13 @@ const FAREWELL_LAST = new RegExp(FAREWELL.source.replace("( |$)", "$"));
  * does; «а как же приятно…» does not. «Не знаю, как…» and «не понятно, что…»
  * are questions.
  */
-const STATEMENT = new RegExp(`(^| )(?<!(^| )не )(спасибо|благодарю|понял|поняла|понятно|ясно|знаю)( .*?)??(?= а (?!как же )${ASKING_WORD} |$)`, "g");
+const STATEMENT = new RegExp(`(^| )(?<!(^| )не )(спасибо|благодарю|понял|поняла|понятно|ясно|знаю)( .*?)??(?= а (?!как же (мне )?(приятно|хорошо|здорово|полезно|удобно|интересно|рад|рада) )${ASKING_WORD} |$)`, "g");
 
 const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " "));
 
 function looksLikeQuestion(phrase: string): boolean {
   // The skill speaks Russian only, so «please stop the session» is not for a model either.
-  if (!/[а-яё]/.test(phrase) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase)) return false;
+  if (!/[а-яё]/.test(phrase) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase) || FORBIDDING.test(phrase)) return false;
   const leaving = LEAVING.test(phrase);
   if (FAREWELL_LAST.test(phrase) || (leaving && /(^| )(навыка?|отсюда)( |$)/.test(phrase))) return false;
   return asks(phrase) || (!leaving && NEEDING.test(phrase));
@@ -80,7 +82,8 @@ export function parseCommand(raw: string, providers: ProviderRegistry): Command 
     if (pattern.test(kind === "yes" ? said : phrase)) return { kind };
   }
   if (FAREWELL.test(said) && !asks(said)) return { kind: "finish" };
-  const provider = providers.named(CHOICE.exec(phrase)?.[1] ?? "");
+  // As it is first: the name itself may begin with «давай».
+  const provider = providers.named(phrase) ?? providers.named(CHOICE.exec(phrase)?.[1] ?? "");
   if (provider) return { kind: "choose", providerId: provider.id };
   return { kind: looksLikeQuestion(said) ? "question" : LEAVING.test(said) || FAREWELL.test(said) ? "leaving" : "other_phrase" };
 }

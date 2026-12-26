@@ -79,8 +79,10 @@ const INTRO = "Здравствуйте! Это «Пробное интервь�
   + "Задайте вопрос о собеседовании, а потом сравните ответы двух моделей.";
 
 const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const fingerprint = (turn: Turn) =>
-  createHash("sha256").update(JSON.stringify([turn.isPhrase, turn.command, turn.utterance])).digest("hex");
+/** Covers everything a turn says, so a repeated delivery is one that differs in nothing. */
+function fingerprint({ conversationKey: _key, messageId: _id, ...content }: Turn): string {
+  return createHash("sha256").update(JSON.stringify(content)).digest("hex");
+}
 
 export class InterviewSkill {
   private readonly providers: ProviderRegistry;
@@ -200,10 +202,20 @@ export class InterviewSkill {
     if (!session) return;
     session.phase = "closed";
     session.turns.clear();
+    this.forgetAll(session);
+    session.cancel.abort();
+  }
+
+  /** Entering again keeps nothing: neither the model nor who has been named. */
+  private startOver(session: Session): void {
+    session.phase = "choose";
+    this.forgetAll(session);
+  }
+
+  private forgetAll(session: Session): void {
     session.disclosed.clear();
     session.selected = undefined;
     this.forgetQuestion(session);
-    session.cancel.abort();
   }
 
   private mark(key: string): string {
@@ -221,14 +233,16 @@ export class InterviewSkill {
       return { reply: this.bye(), outcome: "too_many_turns" };
     }
     if (!turn.isPhrase) return { reply: this.say(this.hint(session)), outcome: "unsupported_type" };
+    if (turn.dangerous) {
+      return { reply: this.say(`На это я ответить не могу и никуда это не отправила. ${this.hint(session)}`), outcome: "refused" };
+    }
     const command = parseCommand(turn.command, this.providers);
     if (session.inFlight) {
       if (command.kind === "repeat") return session.inFlight.then(({ reply }) => ({ reply, outcome: "answer_awaited" }));
       return { reply: this.say("Модель ещё отвечает. Скажите «повтори», чтобы услышать ответ, или «завершить»."), outcome: "still_answering" };
     }
     if (turn.isNew) {
-      this.forgetQuestion(session);
-      session.phase = "choose";
+      this.startOver(session);
       return { reply: this.say(`${INTRO} ${this.askChoice()}`, this.choiceButtons()), outcome: "started" };
     }
     // A session this process does not know: the stand was restarted. It starts from
@@ -265,9 +279,6 @@ export class InterviewSkill {
     }
     if (session.phase !== "question") return { reply: this.say(this.hint(session)), outcome: "not_understood" };
 
-    if (turn.dangerous) {
-      return { reply: this.say("На это я ответить не могу и никуда это не отправила. Задайте вопрос о собеседовании или скажите «завершить»."), outcome: "refused" };
-    }
     const question = turn.utterance.trim();
     if (!question) return { reply: this.say(this.hint(session)), outcome: "not_understood" };
     if (question.length > QUESTION_LIMIT) {

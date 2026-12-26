@@ -564,6 +564,52 @@ test("«завершить» works out of order, under a taken message id, and b
   assert.equal(s.totals()["demo-b"], undefined);
 });
 
+test("entering again within a session keeps neither the model nor the consent", async (t) => {
+  const a = fake("a", () => ok("ответ"));
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.enter();
+  await s.say(QUESTION, 2);
+  const again = dialogsRequest("", 3);
+  again.session.new = true;
+  await s.post(JSON.stringify(again));
+  for (const [i, phrase] of ["новый вопрос", QUESTION, "повтори", "другой вариант"].entries()) {
+    assert.match((await s.say(phrase, 4 + i)).text, /Выберите/);
+  }
+  assert.equal(a.requests.length, 1);
+});
+
+test("the same message flagged as dangerous is not answered from memory", async (t) => {
+  const a = fake("a", () => ok("ответ"));
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.enter();
+  await s.say(QUESTION, 2);
+  const flagged = async (phrase: string, id: number) => {
+    const body = dialogsRequest(phrase, id);
+    body.request.markup = { dangerous_context: true };
+    return ((await (await s.post(JSON.stringify(body))).json()) as any).response as { text: string; end_session: boolean };
+  };
+  assert.equal((await flagged(QUESTION, 2)).text, "Не разобрала. Повторите, пожалуйста.");
+  for (const [i, phrase] of [QUESTION, "повтори", "другой вариант", "да"].entries()) {
+    assert.match((await flagged(phrase, 3 + i)).text, /^На это я ответить не могу/);
+  }
+  assert.equal(a.requests.length, 1);
+  assert.equal(s.totals()["demo-b"], undefined);
+  assert.equal((await flagged("завершить", 7)).end_session, true);
+});
+
+test("leaving in English ends the session and sends nothing", async (t) => {
+  const a = fake("a", () => ok("ответ"));
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  for (const phrase of ["Finish", "stop", "Exit!", "quit"]) {
+    await s.enter({ session: phrase });
+    assert.equal((await s.say(phrase, 2, { session: phrase })).end_session, true);
+  }
+  assert.equal(a.requests.length, 0);
+});
+
 test("a full stand turns new users away and keeps the conversations it has", async (t) => {
   const a = fake("a", () => ok("ответ"));
   const s = await stand([a, fake("b", () => ok("ответ б"))], { maxSessions: 2 });

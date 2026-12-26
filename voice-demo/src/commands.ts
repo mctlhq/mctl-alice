@@ -38,6 +38,12 @@ const NEEDING = /(^| )(нужно|надо)( |$)/;
 const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|закрой|закрыть|хватит|стоп|прекра|останов|уйти|ухожу|отключ|выключ|до завтра|пока( |$)|спасибо|благодар)/;
 /** Said on parting only, so without a question it ends the conversation, whatever else is said. */
 const FAREWELL = /(^| )(до свидания|до встречи|прощай(те)?|всего (доброго|хорошего))( |$)/;
+/**
+ * At the end of a phrase a farewell is about leaving even next to a question
+ * word: «теперь я понял, как отвечать, до свидания». It may still be a
+ * question about farewells, so the user is asked rather than let go.
+ */
+const FAREWELL_LAST = new RegExp(FAREWELL.source.replace("( |$)", "$"));
 /** «Спасибо, что помогли» has «что» in it and asks nothing. */
 const THANKS = /(^| )(спасибо|благодарю)( (большое|огромное|вам|тебе))* (что|за)( |$)/g;
 
@@ -45,7 +51,7 @@ const asks = (phrase: string) => ASKING.test(phrase.replace(THANKS, " "));
 
 function looksLikeQuestion(phrase: string): boolean {
   const leaving = LEAVING.test(phrase);
-  if (leaving && /(^| )(навыка?|отсюда)( |$)/.test(phrase)) return false;
+  if (FAREWELL_LAST.test(phrase) || (leaving && /(^| )(навыка?|отсюда)( |$)/.test(phrase))) return false;
   return asks(phrase) || (!leaving && (NEEDING.test(phrase) || phrase.split(" ").length > 3));
 }
 
@@ -59,5 +65,5 @@ export function parseCommand(raw: string, providers: ProviderRegistry): Command 
   const choice = CHOICE.exec(phrase);
   const provider = choice && providers.byAlias(choice[1]);
   if (provider) return { kind: "choose", providerId: provider.id };
-  return { kind: looksLikeQuestion(said) ? "question" : LEAVING.test(said) ? "leaving" : "other_phrase" };
+  return { kind: looksLikeQuestion(said) ? "question" : LEAVING.test(said) || FAREWELL.test(said) ? "leaving" : "other_phrase" };
 }

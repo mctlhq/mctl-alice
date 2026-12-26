@@ -90,6 +90,9 @@ const OUTDATED = "Этот запрос уже устарел. Продолжи�
 const INTRO = "Здравствуйте! Это «Пробное интервью», демонстрационная версия. "
   + "Задайте вопрос о собеседовании, а потом сравните ответы двух моделей.";
 
+/** Words, commas and at most a full stop or an exclamation mark at the end. */
+const PLAIN_ANSWER = /^[\p{L}\s,]+[.!]?\s*$/u;
+
 /** What will be heard of an answer: "" when only punctuation is left after markup is removed and the text is cut. */
 function toSpeech(answer: string): string {
   const spoken = shorten(speakable(answer.slice(0, RAW_ANSWER_LIMIT)), ANSWER_LIMIT);
@@ -347,8 +350,9 @@ export class InterviewSkill {
         if (session.phase === "confirm") {
           // «Да» answers the reply just before it. After anything else, a
           // refusal or a hint included, consent is asked for again.
-          // Nor does «да?» agree to anything; only the utterance keeps the mark.
-          const answersConsent = !turn.utterance.includes("?") && session.consent?.asked && session.last.messageId === session.consent.messageId;
+          // The command has lost its punctuation, so the utterance decides:
+          // «да?» or «да…» does not agree to anything.
+          const answersConsent = PLAIN_ANSWER.test(turn.utterance) && session.consent?.asked && session.last.messageId === session.consent.messageId;
           if (!answersConsent) return this.askConsent(session, turn, session.pending!);
           session.disclosed.add(session.pending!.id);
           return this.ask(session, turn, session.pending!, deadlineAt);

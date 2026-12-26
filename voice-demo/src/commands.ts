@@ -139,6 +139,8 @@ const FORGET_THIS = /(^| )(забудь|сотри|удали|убери|отм�
 const NO_CONSENT = /(^| )не (даю|давала?|дам) (\S+ )?(согласи|разрешени)/;
 /** «Как отвечать на собеседовании, я передумал»; «как сказать, что я передумал» asks. */
 const CHANGED_MIND = /(^| )я передумала?$/;
+/** «Как отвечать на собеседовании, не надо», but not «что говорить не надо» or «нужно или не надо». */
+const NO_NEED = /(?<!(^| )(\S+(ть|ти|чь)(ся)?|или))(^| )((уже|больше|лучше) )?не (надо|нужно)$/;
 /** «Стоп, я больше не хочу продолжать». */
 const NO_MORE = /(^| )я (больше )?не (хочу|буду|могу) (больше )?продолжать$/;
 /** Not agreeing «чтобы…» is a refusal even after a word that asks: «как мы договорились, я не согласен, чтобы…». */
@@ -154,7 +156,7 @@ const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " ").repl
 const TELLING = new RegExp(`(^| )(что|если|когда|почему|зачем)( (очень|я|мы|он|она|они|меня|мне|нас|нам))?$|(^| )(попросить|просить|потребовать|сказать|написать|ответить) ${PEOPLE}\\S*$`);
 const tellsAbout = (before: string) => asks(before) && TELLING.test(before) && !/(^| )(если|знаешь|знаете|вот|слушай|слушайте) что( \S+)?$/.test(before);
 
-const WILL = [REFUSING, ABOUT_SENDING, FORBIDDING, NO_CONSENT, NOT_AGREEING, I_FORBID, PLEA, FORGET_THIS, STOP_SENDING, SECRET, CHANGED_MIND, NO_MORE].map((pattern) => new RegExp(pattern, "g"));
+const WILL = [REFUSING, ABOUT_SENDING, FORBIDDING, NO_CONSENT, NOT_AGREEING, I_FORBID, PLEA, FORGET_THIS, STOP_SENDING, SECRET, CHANGED_MIND, NO_MORE, NO_NEED].map((pattern) => new RegExp(pattern, "g"));
 
 /** The user does not want something sent, passed on or explained. */
 function refuses(phrase: string): boolean {
@@ -173,7 +175,8 @@ function refuses(phrase: string): boolean {
   }
   if (NEGATION.test(phrase) && OWN_WORDS.test(phrase)) return true;
   const declined = DECLINING.exec(phrase);
-  return !!declined && !asks(phrase.slice(0, declined.index));
+  // «Писать или не надо, как лучше» weighs it up.
+  return !!declined && !asks(phrase.slice(0, declined.index)) && !/(^| )или$/.test(phrase.slice(0, declined.index));
 }
 
 function looksLikeQuestion(phrase: string): boolean {
@@ -263,5 +266,5 @@ export function understand(phrase: string, utterance: string, providers: Provide
   });
   const after = kinds.includes("question") ? kinds.slice(kinds.indexOf("question") + 1) : [];
   if (after.includes("refuse")) return { kind: "refuse" };
-  return { kind: after.includes("finish") ? "leaving" : "question" };
+  return after.includes("finish") ? { kind: "leaving", surely: true } : { kind: "question" };
 }

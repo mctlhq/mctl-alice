@@ -67,12 +67,12 @@ const NOT_TO = /^((ничего|никому|никуда|это|этого|пр
  * делать» are not imperatives, and «не объясните, как…» asks politely.
  */
 const DO_NOT = new RegExp(NOT_TO.source.replace("\\S+(", "(?!(объясн|подскаж|напомн|науч)|\\S*(ть|ти|чь|шь|ться|тись|чься|шься|ли|лись)( |$))\\S+("));
-/** «Я очень прошу не выносить это…, как мы договаривались»: a plea is an order too, unless something is asked before it. */
+/** «Я очень прошу не выносить это…, как мы договаривались»: a plea is an order too, unless it is only told about. */
 const PLEA = /(^| )(прошу|попрошу|просьба|умоляю|требую) (\S+ ){0,3}не( |$)/;
-/** «Сохрани в тайне, что я рассказал»: secrecy asked of the skill. «Как сохранить это в тайне» asks for advice. */
+/** «Сохрани в тайне, что я рассказал»: secrecy asked of the skill, after a question too. «Как сохранить это в тайне» asks for advice. */
 const SECRET = /(^| )(сохрани|храни|держи|оставь|пусть)(те)? (.* )?(в тайне|втайне|в секрете|при себе|между нами|конфиденциальн\S*)( |$)/;
-/** «Останови отправку» is about the question on its way, not about leaving. */
-const STOP_SENDING = /^(ну |вс[её] |давай )*(заверши|закончи|прекрати|прекращай|останови|хватит|стоп|достаточно)(те)? (\S+ ){0,2}(отправ|переда|пересыл|посыл|запрос|вопрос|ответ|отвеч|модел)/;
+/** «Останови отправку» is about the question on its way, not about leaving; an order wherever it stands. */
+const STOP_SENDING = /(^(ну |вс[её] |давай )*(заверши|закончи|хватит|стоп|достаточно)|(^| )(прекрати|прекращай|останови))(те)? (\S+ ){0,2}(отправ|переда|пересыл|посыл|запрос|вопрос|ответ|отвеч|модел)/;
 /** «Не надо» needs nothing, while «мне надо…» does. */
 const NEEDING = /(^| )(?<!(^| )не )(нужно|надо) /;
 const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|закрой|закрыть|хватит|стоп|прекра|останов|уйти|ухожу|выхожу|отключ|выключ|до завтра|пока( |$)|спасибо|благодар)/;
@@ -127,10 +127,10 @@ const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " ").repl
 function refuses(phrase: string): boolean {
   if (NO.test(phrase) || NOT_AGREEING.test(phrase) || I_FORBID.test(phrase) || FORGET.test(phrase) || (NO_FIRST.test(phrase) && !asks(phrase)) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase) || FORBIDDING.test(phrase)) return true;
   if (DO_NOT.test(phrase) || (NOT_TO.test(phrase) && !asks(phrase))) return true;
-  if (STOP_SENDING.test(phrase)) return true;
-  for (const order of [PLEA.exec(phrase), SECRET.exec(phrase)]) {
-    if (order && !asks(phrase.slice(0, order.index))) return true;
-  }
+  if (STOP_SENDING.test(phrase) || SECRET.test(phrase)) return true;
+  const plea = PLEA.exec(phrase);
+  // «Как отвечать? Прошу не хранить это» pleads, «как сказать, что я прошу не…» does not.
+  if (plea && !/(^| )(что|если|когда|почему|зачем)( \S+)?$/.test(phrase.slice(0, plea.index))) return true;
   if (NEGATION.test(phrase) && OWN_WORDS.test(phrase)) return true;
   const declined = DECLINING.exec(phrase);
   return !!declined && !asks(phrase.slice(0, declined.index));

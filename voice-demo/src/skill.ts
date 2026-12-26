@@ -347,7 +347,8 @@ export class InterviewSkill {
         if (session.phase === "confirm") {
           // «Да» answers the reply just before it. After anything else, a
           // refusal or a hint included, consent is asked for again.
-          const answersConsent = session.consent?.asked && session.last.messageId === session.consent.messageId;
+          // Nor does «да?» agree to anything; only the utterance keeps the mark.
+          const answersConsent = !turn.utterance.includes("?") && session.consent?.asked && session.last.messageId === session.consent.messageId;
           if (!answersConsent) return this.askConsent(session, turn, session.pending!);
           session.disclosed.add(session.pending!.id);
           return this.ask(session, turn, session.pending!, deadlineAt);

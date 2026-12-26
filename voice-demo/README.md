@@ -69,8 +69,9 @@ To add a model, implement `Provider` and add it to the list given to
   nothing. The skill knows what it said, not whether the user listened to the
   end.
 - **What is sent.** Only a phrase that looks like a question: it asks or requests
-  something, or has at least four words. Many phrases end the conversation; one
-  that only sounds like leaving or thanks is not sent to a model.
+  something, or has at least four words. One about leaving or thanks has to ask
+  something whatever its length, and a farewell that asks nothing ends the
+  conversation.
 - **Three seconds.** The wait is counted from the arrival of the request. Dialogs
   allows 4.5 s for the whole exchange. A late answer is dropped; only the fact
   and its cost are recorded, on the same call. While a model is answering, only

@@ -23,27 +23,30 @@ const PHRASES: Array<[Exclude<Command["kind"], "choose" | "question" | "leaving"
   // This sends the question out, so only a plain answer to «Отправить?» counts:
   // «хорошо» or «давай» may be said about something else, and «отправить» alone
   // may be the question said back.
-  ["yes", /^(да|да отправить|(да )?(отправь|отправляй|согласен|согласна))$/],
+  ["yes", /^(да|(да )?(отправь|отправляй|согласен|согласна))$/],
 ];
 /**
  * What may be sent to a model. There is no complete list of ways to say
  * goodbye, thank you or never mind, and one that is missing above must not go
  * out as a question. So a phrase has to look like a question: it asks or
  * requests something, or is at least four words long. One that mentions
- * leaving counts only with a question word or when it is longer still, and not
- * at all when it speaks of the skill itself: «как выйти из навыка».
+ * leaving or thanks has to ask or request, however long it is, and never
+ * counts when it speaks of the skill itself: «как выйти из навыка».
  */
-const ASKING = /(^| )(как|что|чем|чего|о ч[её]м|почему|зачем|когда|где|куда|кто|кому|какой|какая|какое|какие|каким|каких|какую|сколько|ли|стоит)( |$)/;
-const REQUESTING = /(^| )(нужно|надо|расскажи|объясни|подскажи|посоветуй|придумай|опиши|составь|сформулируй|покажи|ответь)(те)?( |$)/;
-const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|закрой|закрыть|хватит|стоп|прекра|останов|уйти|ухожу|отключ|выключ|до свидан|до встреч|до завтра|прощай|всего (доброго|хорошего)|пока( |$)|спасибо|благодар)/;
+const ASKING = /(^| )(как|что|чем|чего|о ч[её]м|почему|зачем|когда|где|куда|кто|кому|какой|какая|какое|какие|каким|каких|какую|сколько|ли|стоит|(расскажи|объясни|подскажи|посоветуй|придумай|опиши|составь|сформулируй|покажи|ответь)(те)?)( |$)/;
+const NEEDING = /(^| )(нужно|надо)( |$)/;
+const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|закрой|закрыть|хватит|стоп|прекра|останов|уйти|ухожу|отключ|выключ|до завтра|пока( |$)|спасибо|благодар)/;
+/** Said on parting only, so without a question it ends the conversation, whatever else is said. */
+const FAREWELL = /(^| )(до свидания|до встречи|прощай(те)?|всего (доброго|хорошего))( |$)/;
+/** «Спасибо, что помогли» has «что» in it and asks nothing. */
+const THANKS = /(^| )(спасибо|благодарю)( (большое|огромное|вам|тебе))* (что|за)( |$)/g;
+
+const asks = (phrase: string) => ASKING.test(phrase.replace(THANKS, " "));
 
 function looksLikeQuestion(phrase: string): boolean {
-  const words = phrase.split(" ").length;
   const leaving = LEAVING.test(phrase);
   if (leaving && /(^| )(навыка?|отсюда)( |$)/.test(phrase)) return false;
-  if (ASKING.test(phrase)) return true;
-  if (leaving) return words > 5;
-  return REQUESTING.test(phrase) || words > 3;
+  return asks(phrase) || (!leaving && (NEEDING.test(phrase) || phrase.split(" ").length > 3));
 }
 
 const CHOICE = /^(?:(?:выбираю|выбери|хочу|давай|пусть будет) )?(?:модель )?(\S+)(?: модель)?$/;
@@ -52,6 +55,7 @@ export function parseCommand(raw: string, providers: ProviderRegistry): Command 
   const said = raw.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
   const phrase = said.replace(/(^| )(пожалуйста|алиса|(большое )?спасибо( большое)?)(?= |$)/g, "").trim();
   for (const [kind, pattern] of PHRASES) if (pattern.test(phrase)) return { kind };
+  if (FAREWELL.test(said) && !asks(said)) return { kind: "finish" };
   const choice = CHOICE.exec(phrase);
   const provider = choice && providers.byAlias(choice[1]);
   if (provider) return { kind: "choose", providerId: provider.id };

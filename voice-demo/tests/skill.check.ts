@@ -553,13 +553,13 @@ test("only «да» sends the question to a provider named in a confirmation", a
   assert.match((await s.say("другой вариант", 4)).text, /сервис В.*Отправить\?/);
   let id = 5;
   // Each one comes right after the question about consent. «Отправить?» may be that question said back.
-  for (const phrase of ["Отправить?", "хорошо", "давай", "ага", "другой вариант", "непонятно"]) {
+  for (const phrase of ["Отправить?", "Да, отправить", "Да?", "Да, отправь?", "хорошо", "давай", "ага", "другой вариант", "непонятно"]) {
     await s.say(phrase, id++);
     assert.equal(c.requests.length, 0, phrase);
     assert.match((await s.say("повтори", id++)).text, /Отправить\?/);
   }
   assert.deepEqual([a.requests.length, b.requests.length, c.requests.length], [1, 1, 0]);
-  assert.match((await s.say("да, отправить", id)).text, /ответ в/);
+  assert.match((await s.say("Да, отправь", id)).text, /ответ в/);
   assert.equal(c.requests.length, 1);
 });
 
@@ -847,19 +847,19 @@ test("goodbyes, thanks and remarks are not sent, and short questions are", async
   const a = fake("a", () => ok("ответ"));
   const s = await stand([a, fake("b", () => ok("ответ б"))]);
   t.after(s.close);
-  for (const phrase of ["Спасибо, до свидания", "Большое спасибо, хватит", "Спасибо, выйти из навыка"]) {
+  for (const phrase of ["Спасибо, до свидания", "Большое спасибо, хватит", "Спасибо, выйти из навыка", "Спасибо большое за помощь, до свидания", "Спасибо, что помогли мне сегодня, всего доброго", "До встречи завтра"]) {
     await s.enter({ session: phrase });
     assert.equal((await s.say(phrase, 2, { session: phrase })).end_session, true, phrase);
   }
   await s.enter();
-  const remarks = ["спасибо", "Спасибо большое!", "до встречи завтра", "всего доброго и спасибо", "ну ладно", "круто", "Алиса", "интересно получилось вчера"];
+  const remarks = ["спасибо", "Спасибо большое!", "Спасибо, что помогли мне сегодня с ответом", "благодарю за очень полезный и подробный совет", "ну ладно", "круто", "Алиса", "интересно получилось вчера"];
   for (const [i, phrase] of remarks.entries()) {
     const reply = await s.say(phrase, 2 + i);
     assert.match(reply.text, /скажите «завершить»/, phrase);
     assert.equal(reply.end_session, false);
   }
   assert.equal(a.requests.length, 0);
-  const questions = ["Как торговаться", "Расскажи о себе", "Почему ушёл?", "Мои слабые стороны на собеседовании"];
+  const questions = ["Как торговаться", "Расскажи о себе", "Почему ушёл?", "Мои слабые стороны на собеседовании", "Спасибо за ответ, а как рассказать о слабостях", "Что сказать вместо до свидания в конце"];
   for (const [i, phrase] of questions.entries()) {
     await s.say(phrase, 20 + 2 * i);
     await s.say("новый вопрос", 21 + 2 * i);

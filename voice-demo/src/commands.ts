@@ -49,6 +49,8 @@ const NEGATION = /(^| )(не (?!знаю|понимаю|понятно|ясно|
 const OWN_WORDS = /(^| )((что|о ч[её]м|как) я (\S+ )?(сказала?|говорила?|говорю|спросила?|спрашивала?|спрашиваю|рассказала?)|(мои|моих|моими) (слова|слов|словами|данные|данных)|(мой|моего) (вопрос|вопроса|текст|текста|голос|голоса))( |$)/;
 const ASKING_WORD = "(как|что|чем|чего|о ч[её]м|почему|зачем|когда|где|куда|кто|кому|какой|какая|какое|какие|каким|каких|какую|сколько|ли|стоит|(расскажи|объясни|подскажи|посоветуй|придумай|опиши|составь|сформулируй|покажи|ответь)(те)?)";
 const ASKING = new RegExp(`(^| )${ASKING_WORD}( |$)`);
+/** «Не надо объяснять, как отвечать» turns the answer down; «почему не надо…» asks, by a word before it. */
+const DECLINING = /(^| )не (надо|нужно|нужны|нужен|нужна|стоит|требуется)( |$)/;
 /** «Не надо» needs nothing, while «мне надо…» does. */
 const NEEDING = /(^| )(?<!(^| )не )(нужно|надо) /;
 const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|закрой|закрыть|хватит|стоп|прекра|останов|уйти|ухожу|отключ|выключ|до завтра|пока( |$)|спасибо|благодар)/;
@@ -75,6 +77,8 @@ function looksLikeQuestion(phrase: string): boolean {
   // The skill speaks Russian only, so «please stop the session» is not for a model either.
   if (!/[а-яё]/.test(phrase) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase) || FORBIDDING.test(phrase)) return false;
   if (NEGATION.test(phrase) && OWN_WORDS.test(phrase)) return false;
+  const declined = DECLINING.exec(phrase);
+  if (declined && !ASKING.test(phrase.slice(0, declined.index))) return false;
   const leaving = LEAVING.test(phrase);
   if (FAREWELL_LAST.test(phrase) || (leaving && /(^| )(навыка?|отсюда)( |$)/.test(phrase))) return false;
   return asks(phrase) || (!leaving && NEEDING.test(phrase));

@@ -58,8 +58,7 @@ const QUESTION = "Как объяснить на собеседовании, п�
 // The webhook secret comes in the address printed at start and stays in the browser.
 const secret = location.hash.slice(1);
 // ended: no more phrases here. live: the server may still hold the conversation.
-// cameBack: the page was restored while a request was under way.
-let session, messageId, ended, live = false, busy = false, cameBack = false;
+let session, messageId, ended, live = false, restarting = false;
 
 function line(text, note, mine) {
   const li = document.createElement("li"), small = document.createElement("small");
@@ -112,9 +111,12 @@ async function leave() {
   return !live;
 }
 
+/** Phrases are not held back while a model answers: leaving has to work at any moment. */
 async function say(phrase) {
-  if (busy || ended) return;
-  busy = true;
+  if (ended) return;
+  const mine = session;
+  // A reply counts only while its conversation is the current one and goes on.
+  const outdated = () => session !== mine || ended;
   if (phrase) line(phrase, "", true);
   const started = performance.now();
   try {
@@ -122,6 +124,7 @@ async function say(phrase) {
     if (res.status === 404) throw new Error("Open the simulator address printed by npm start. / Откройте адрес симулятора, который вывела команда npm start.");
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const { response } = await res.json();
+    if (outdated()) return;
     ended = response.end_session;
     if (ended) live = false;
     line(response.text, `${Math.round(performance.now() - started)} ms${ended ? ", end_session: true" : ""}`);
@@ -134,20 +137,13 @@ async function say(phrase) {
       speechSynthesis.speak(u);
     }
   } catch (error) {
+    if (outdated()) return;
     // Dialogs also ends the session when a reply does not arrive.
     ended = true;
     hints([]);
-    line(String(error.message), await leave() ? "error, session ended / ошибка, сессия завершена" : NOT_ENDED);
-  } finally {
-    free();
+    const left = await leave();
+    if (session === mine) line(String(error.message), left ? "error, session ended / ошибка, сессия завершена" : NOT_ENDED);
   }
-}
-
-function free() {
-  busy = false;
-  if (!cameBack) return;
-  cameBack = false;
-  restart();
 }
 
 function enter() {
@@ -162,29 +158,24 @@ function enter() {
 $("form").onsubmit = (event) => {
   event.preventDefault();
   const phrase = $("phrase").value.trim();
-  if (phrase && !busy && !ended) { $("phrase").value = ""; say(phrase); }
+  if (phrase && !ended) { $("phrase").value = ""; say(phrase); }
 };
 /** Starts a new conversation once the server has dropped the old one. */
 async function restart() {
-  if (busy) return;
-  busy = true;
-  const left = await leave();
-  busy = cameBack = false;
-  // The old conversation stays on the page until the server has dropped it.
-  if (left) return enter();
-  // The user has left it all the same: nothing more may be said in it.
+  if (restarting) return;
+  restarting = true;
+  // The user has left the old one already: nothing more may be said in it.
   ended = true;
   hints([]);
-  line("Не удалось завершить прошлый разговор. / The previous conversation could not be ended.", NOT_ENDED);
+  const left = await leave();
+  restarting = false;
+  if (left) enter();
+  else line("Не удалось завершить прошлый разговор. / The previous conversation could not be ended.", NOT_ENDED);
 }
 $("again").onclick = restart;
 // Leaving the page cannot wait for the answer, so coming back to it checks again.
 addEventListener("pagehide", leave);
-addEventListener("pageshow", (event) => {
-  if (!event.persisted) return;
-  if (busy) cameBack = true;
-  else restart();
-});
+addEventListener("pageshow", (event) => { if (event.persisted) restart(); });
 for (const b of document.querySelectorAll("[data-set-lang]")) b.onclick = () => {
   document.documentElement.lang = document.documentElement.dataset.lang = b.dataset.setLang;
   try { localStorage.setItem("lang", b.dataset.setLang); } catch {}

@@ -88,16 +88,16 @@ const FAREWELL = /(^| )(до свидания|до встречи|прощай(�
  * question about farewells, so the user is asked rather than let go. «Пока» is
  * a farewell only there or before a wish, elsewhere it means «while». «До
  * завтра» is one only on its own: «что подготовить до завтра» sounds the same
- * as a question with a goodbye after it, unless it was typed: see `takenBack`.
+ * as a question with a goodbye after it, unless it was typed: see `understand`.
  * The same goes for a
  * farewell with nothing asked before it, and for any other one that is not the
  * thing asked about: «до свидания, берегите себя», but not «как сказать до
  * свидания рекрутеру».
  */
 const WISH = "(всем|удачи|счастливо|спасибо|береги|берегите|увидимся|созвонимся|всего ((вам|тебе|всем) )?(доброго|хорошего)|(хорош|добр|приятн|удачн|отличн|прекрасн)(ого|его|ей|ой|ых|их) ((вам|тебе|всем) )?(дня|вечера|утра|отдыха|ночи|недели|выходных|\\S+$)|до (свидания|встречи|завтра))";
-const FAREWELL_LAST = new RegExp(`${FAREWELL.source.replace("(?= |$)", "$")}|(^| )(пока($| ${WISH}( |$))|до (скорого|связи)$)`);
+const FAREWELL_LAST = new RegExp(`${FAREWELL.source.replace("(?= |$)", "$")}|(^| )(пока$|(пока|до завтра|до скорого|до связи) ${WISH}( |$)|до (скорого|связи)$)`);
 /** «Ладно, пока», «пока, хорошего дня» on their own end the conversation; «пока хорошего предложения нет» does not. */
-const GOODBYE = new RegExp(`^(ну |ладно |хорошо |вс[её] |спасибо )*(пока( ${WISH}( |$).*)?|(всем )?пока|до завтра|до скорого|до связи|увидимся|счастливо)$`);
+const GOODBYE = new RegExp(`^(ну |ладно |хорошо |вс[её] |спасибо )*((всем )?пока|(пока|до завтра|до скорого|до связи) ${WISH}( |$).*|до завтра|до скорого|до связи|увидимся|счастливо)$`);
 /**
  * What makes a farewell the thing asked about, by what follows it: whom it is
  * said to, or where. No list of wishes is complete, so anything else, «береги
@@ -133,6 +133,8 @@ const FORGET = /^(ну |вс[её] |лучше |нет |тогда |я пере�
 const FORGET_THIS = /(^| )(забудь|сотри|удали|убери|отмени)(те)? (\S+ ){0,3}(вопрос|запрос|разговор|текст|слова|данные|это|вс[её])( |$)/;
 /** «Я не даю согласия на отправку», after a question too. */
 const NO_CONSENT = /(^| )не (даю|давала?|дам) (\S+ )?(согласи|разрешени)/;
+/** «Как отвечать на собеседовании, я передумал»; «как сказать, что я передумал» asks. */
+const CHANGED_MIND = /(^| )я передумала?$/;
 /** Not agreeing «чтобы…» is a refusal even after a word that asks: «как мы договорились, я не согласен, чтобы…». */
 const NOT_AGREEING = /(^| )не (согласен|согласна|разрешаю|позволяю|хочу|желаю) чтобы( |$)/;
 
@@ -146,7 +148,7 @@ const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " ").repl
 const TELLING = new RegExp(`(^| )(что|если|когда|почему|зачем)( (очень|я|мы|он|она|они|меня|мне|нас|нам))?$|(^| )(попросить|просить|потребовать|сказать|написать|ответить) ${PEOPLE}\\S*$`);
 const tellsAbout = (before: string) => asks(before) && TELLING.test(before) && !/(^| )(если|знаешь|знаете|вот|слушай|слушайте) что( \S+)?$/.test(before);
 
-const WILL = [REFUSING, ABOUT_SENDING, FORBIDDING, NO_CONSENT, NOT_AGREEING, I_FORBID, PLEA, FORGET_THIS, STOP_SENDING, SECRET].map((pattern) => new RegExp(pattern, "g"));
+const WILL = [REFUSING, ABOUT_SENDING, FORBIDDING, NO_CONSENT, NOT_AGREEING, I_FORBID, PLEA, FORGET_THIS, STOP_SENDING, SECRET, CHANGED_MIND].map((pattern) => new RegExp(pattern, "g"));
 
 /** The user does not want something sent, passed on or explained. */
 function refuses(phrase: string): boolean {
@@ -155,8 +157,12 @@ function refuses(phrase: string): boolean {
   // «Как сказать, что я не хочу, чтобы меня переводили» only tells about it.
   // «Как отвечать? Прошу не хранить это» and «если я прошу не хранить это, как…» do not.
   for (const pattern of WILL) {
-    for (const will of phrase.matchAll(pattern)) {
+    // From every place, not only after the last match: one that is told about
+    // may run on over the user's own.
+    pattern.lastIndex = 0;
+    for (let will = pattern.exec(phrase); will; will = pattern.exec(phrase)) {
       if (!tellsAbout(phrase.slice(0, will.index))) return true;
+      pattern.lastIndex = will.index + 1;
     }
   }
   if (NEGATION.test(phrase) && OWN_WORDS.test(phrase)) return true;
@@ -220,16 +226,21 @@ export function parseCommand(raw: string, providers: ProviderRegistry): Command 
   return { kind: looksLikeQuestion(said) ? "question" : LEAVING.test(said) || FAREWELL.test(said) ? "leaving" : "other_phrase" };
 }
 
+const QUOTED = /«[^»]*»|"[^"]*"|“[^”]*”|„[^“”]*[“”]/g;
+
 /**
- * What a typed question is followed by: «как отвечать? до завтра.» The phrase
- * itself has no punctuation, so there a goodbye may sound like a part of the
- * question; the utterance may have some, and then every sentence after the
- * question is understood on its own.
+ * The phrase has no punctuation; a typed utterance may have some, and then it
+ * says more. What stands in quotes is only told about: «как сказать „не
+ * отправляйте резюме“». Every sentence after a question counts on its own, so
+ * «как отвечать? до завтра.» is not sent, though it sounds like one question.
  */
-export function takenBack(utterance: string, providers: ProviderRegistry): "refuse" | "leaving" | undefined {
-  if (utterance.length > PHRASE_LIMIT) return undefined;
-  const kinds = utterance.split(/[.?!…]+/).filter((sentence) => /\p{L}/u.test(sentence)).map((sentence) => parseCommand(sentence, providers).kind);
-  const after = kinds.slice(kinds.indexOf("question") + 1);
-  if (!kinds.includes("question")) return undefined;
-  return after.includes("refuse") ? "refuse" : after.includes("finish") ? "leaving" : undefined;
+export function understand(phrase: string, utterance: string, providers: ProviderRegistry): Command {
+  const command = parseCommand(phrase, providers);
+  if (utterance.length > PHRASE_LIMIT || !["question", "refuse", "leaving"].includes(command.kind)) return command;
+  const own = utterance.replace(QUOTED, " ");
+  if (command.kind !== "question" && (own === utterance || parseCommand(own, providers).kind !== "question")) return command;
+  const kinds = own.split(/[.?!…]+/).filter((sentence) => /\p{L}/u.test(sentence)).map((sentence) => parseCommand(sentence, providers).kind);
+  const after = kinds.includes("question") ? kinds.slice(kinds.indexOf("question") + 1) : [];
+  if (after.includes("refuse")) return { kind: "refuse" };
+  return { kind: after.includes("finish") ? "leaving" : "question" };
 }

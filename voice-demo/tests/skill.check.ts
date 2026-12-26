@@ -522,7 +522,7 @@ test("only «да» sends the question to a provider named in a confirmation", a
   await s.enter();
   await s.say(QUESTION, 2);
   await s.say("другой вариант", 3);
-  for (const [i, phrase] of ["другой вариант", "другой вариант", "помощь", "непонятно", "повтори"].entries()) await s.say(phrase, 4 + i);
+  for (const [i, phrase] of ["другой вариант", "хорошо", "давай", "ага", "повтори"].entries()) await s.say(phrase, 4 + i);
   // «Повтори» repeats the question about consent; it does not go back to B.
   assert.match((await s.say("повтори", 8)).text, /Отправить\?/);
   assert.deepEqual([a.requests.length, b.requests.length, c.requests.length], [1, 1, 0]);
@@ -816,8 +816,15 @@ test("the word ping said by a user is an ordinary phrase", async (t) => {
   const s = await stand(demoProviders());
   t.after(s.close);
   await s.enter();
-  await s.say("завершить", 2);
-  assert.equal((await s.say("ping", 3)).end_session, true);
+  // Even in the form of the availability check, within a conversation it is a turn of that conversation.
+  const entry = dialogsRequest("ping", 2);
+  Object.assign(entry.request, { command: "", markup: { dangerous_context: true } });
+  entry.session.new = true;
+  assert.match(((await (await s.post(JSON.stringify(entry))).json()) as any).response.text, /^На это я ответить не могу/);
+  assert.match((await s.say(QUESTION, 3)).text, /Выберите/);
+  await s.say("завершить", 4);
+  assert.equal((await s.say("ping", 5)).end_session, true);
+  assert.notEqual(await s.ping({ session: "demo-session-1" }), "pong");
 });
 
 test("a reused message id after leaving still ends the session", async (t) => {

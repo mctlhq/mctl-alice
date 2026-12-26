@@ -120,19 +120,19 @@ export class InterviewSkill {
 
   /** `receivedAt` is when the request arrived, so a slow body does not extend the wait. */
   handle(turn: Turn, receivedAt = Date.now()): Promise<Reply> {
-    // The Dialogs availability check: original_utterance is "ping", command is
-    // empty. It belongs to no conversation, so it is answered before any limit.
-    // A user who says the word sends it as a command too.
-    if (turn.isPhrase && turn.command === "" && turn.utterance === "ping") {
-      this.recordOutside(turn, "ping");
-      return Promise.resolve(this.say("pong"));
-    }
     this.expire(receivedAt);
     if (this.ended.has(this.mark(turn.conversationKey))) {
       this.recordOutside(turn, "after_end");
       return Promise.resolve(this.bye());
     }
     let session = this.sessions.get(turn.conversationKey);
+    // The Dialogs availability check: original_utterance is "ping", command is
+    // empty. It belongs to no conversation, so it opens none and no limit
+    // applies. Within a conversation the same request is a turn like any other.
+    if (!session && !turn.dangerous && turn.isPhrase && turn.command === "" && turn.utterance === "ping") {
+      this.recordOutside(turn, "ping");
+      return Promise.resolve(this.say("pong"));
+    }
     // Leaving works at any moment: during a call, out of order, or under a
     // message id that is already taken.
     if (parseCommand(turn.command, this.providers).kind === "finish") {

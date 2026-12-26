@@ -64,9 +64,10 @@ To add a model, implement `Provider` and add it to the list given to
 
 - **Disclosure.** The recipients are named when the model is chosen, before the
   user has asked anything. They count as named once that reply has been handed
-  over. A provider that has not been named yet is named first
-  and called only after «да»; any other phrase sends nothing. The skill knows what it said, not whether the user
-  listened to the end.
+  over. A provider that has not been named yet is named first and called only
+  after a plain yes («да», «отправь», «согласен»); any other phrase sends
+  nothing. The skill knows what it said, not whether the user listened to the
+  end.
 - **Three seconds.** The wait is counted from the arrival of the request. Dialogs
   allows 4.5 s for the whole exchange. A late answer is dropped; only the fact
   and its cost are recorded, on the same call. While a model is

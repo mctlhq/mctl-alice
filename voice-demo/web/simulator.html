@@ -176,7 +176,10 @@ $("form").onsubmit = (event) => {
 async function restart() {
   if (restarting) return;
   restarting = true;
-  // The user has left the old one already: nothing more may be said in it.
+  // The user has left the old one already: nothing more may be said in it, and
+  // an answer still on its way is not wanted. Whether the server has dropped it
+  // is another matter: `live` stays true until it confirms, the page says so,
+  // and the button tries again.
   ended = true;
   hints([]);
   const left = await leave();

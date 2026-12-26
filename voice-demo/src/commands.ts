@@ -232,14 +232,17 @@ export function parseCommand(raw: string, providers: ProviderRegistry): Command 
   // As it is first: the name itself may begin with «давай».
   const provider = providers.named(phrase) ?? providers.named(CHOICE.exec(phrase)?.[1] ?? "");
   if (provider) return { kind: "choose", providerId: provider.id };
-  // Without the thanks too: «нет, спасибо».
-  if (refuses(said) || NO.test(phrase)) return { kind: "refuse" };
+  // Without the thanks too: «нет, спасибо», «как отвечать, не надо, спасибо».
+  if (refuses(said) || refuses(phrase)) return { kind: "refuse" };
   if (looksLikeQuestion(said)) return { kind: "question" };
   if (!LEAVING.test(said) && !FAREWELL.test(said)) return { kind: "other_phrase" };
   return I_AM_LEAVING.test(said) || ORDER_TO_STOP.test(said) || FAREWELL.test(said) ? { kind: "leaving", surely: true } : { kind: "leaving" };
 }
 
 const QUOTED = /«[^»]*»|"[^"]*"|“[^”]*”|„[^“”]*[“”]/g;
+/** A capital may be all that begins a typed sentence: «как отвечать на собеседовании До завтра». Names do so too, hence the list. */
+const SENTENCE_END = /[.?!…]+|(?<=\p{Ll})\s+(?=(?:До|Пока|Прощай|Прощайте|Всего|Всем|Увидимся|Я|Не|Нет|Стоп|Хватит|Вс[её]|Отмена|Забудь|Удали|Останови|Прошу)\s)/u;
+
 /** What introduces a quote: «как сказать рекрутеру „…“», «что ответить на „…“». Anything between makes the quote the user's own words. */
 const QUOTING = new RegExp(`(^|[\\s,])(((с|по|рас)?каза(ть|л|ли)|говорить|говорят|ответить|отвечать|написать|писать|попросить)(\\s+${PEOPLE}\\S*)?|фраз\\S*|слов\\S*|вопрос\\S*|на)[\\s:]*$`, "iu");
 
@@ -258,7 +261,7 @@ export function understand(phrase: string, utterance: string, providers: Provide
   if (utterance.length > PHRASE_LIMIT || !["question", "refuse", "leaving"].includes(command.kind)) return command;
   const own = withoutQuotes(utterance);
   if (command.kind !== "question" && (own === utterance || parseCommand(own, providers).kind !== "question")) return command;
-  const sentences = own.split(/[.?!…]+/).filter((sentence) => /\p{L}/u.test(sentence));
+  const sentences = own.split(SENTENCE_END).filter((sentence) => /\p{L}/u.test(sentence));
   const kinds = sentences.map((sentence) => {
     const said = parseCommand(sentence, providers);
     // «Спасибо!» after a question is no goodbye, «стоп, я устал» is.

@@ -40,6 +40,13 @@ const ABOUT_SENDING = new RegExp(`(^| )(запрещаю|запрещено|пр
 const REFUSING = new RegExp(`(^| )(не|нельзя) (((это|этого|мой|мои|ничего|никуда|никому) )*|(надо|нужно|хочу|стоит|смей|вздумай) (.* )?)${SENDING}( |$)|(^| )нельзя (.* )?${SENDING}( |$)`);
 /** Telling the skill not to do something with one's words, by any verb: «никому не показывай то, что я сказал». */
 const FORBIDDING = /(^| )(не (\S+ )?(\S*(ай|яй|уй)|говори|покажи|расскажи|сообщи|делись)(те|тесь|ся)?|никому (\S+ )*не|не (\S+ )*никому)( |$)/;
+/**
+ * No list of such verbs is complete, so a negation next to the user's own words
+ * forbids too, whatever the verb: «то, что я сказал, никуда не пиши». Not
+ * knowing or understanding something forbids nothing.
+ */
+const NEGATION = /(^| )(не (?!знаю|понимаю|понятно|ясно|уверена?( |$))|нельзя( |$)|никому( |$)|никуда( |$))/;
+const OWN_WORDS = /(^| )((что|о ч[её]м|как) я (\S+ )?(сказала?|говорила?|говорю|спросила?|спрашивала?|спрашиваю|рассказала?)|(мои|моих|моими) (слова|слов|словами|данные|данных)|(мой|моего) (вопрос|вопроса|текст|текста|голос|голоса))( |$)/;
 const ASKING_WORD = "(как|что|чем|чего|о ч[её]м|почему|зачем|когда|где|куда|кто|кому|какой|какая|какое|какие|каким|каких|какую|сколько|ли|стоит|(расскажи|объясни|подскажи|посоветуй|придумай|опиши|составь|сформулируй|покажи|ответь)(те)?)";
 const ASKING = new RegExp(`(^| )${ASKING_WORD}( |$)`);
 /** «Не надо» needs nothing, while «мне надо…» does. */
@@ -67,6 +74,7 @@ const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " "));
 function looksLikeQuestion(phrase: string): boolean {
   // The skill speaks Russian only, so «please stop the session» is not for a model either.
   if (!/[а-яё]/.test(phrase) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase) || FORBIDDING.test(phrase)) return false;
+  if (NEGATION.test(phrase) && OWN_WORDS.test(phrase)) return false;
   const leaving = LEAVING.test(phrase);
   if (FAREWELL_LAST.test(phrase) || (leaving && /(^| )(навыка?|отсюда)( |$)/.test(phrase))) return false;
   return asks(phrase) || (!leaving && NEEDING.test(phrase));

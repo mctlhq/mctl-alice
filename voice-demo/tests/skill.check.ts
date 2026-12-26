@@ -1,0 +1,331 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { SCENARIO, dialogsRequest, playScenario } from "../src/exchange.ts";
+import { logLine } from "../src/log.ts";
+import { demoProviders } from "../src/providers/demo.ts";
+import { QUESTION, deferred, fake, ok, stand, until } from "./support.ts";
+import type { ProviderResult } from "../src/providers/types.ts";
+
+test("the full scenario matches the saved example and ends the session", async () => {
+  const played = await playScenario();
+  const saved = JSON.parse(await readFile(new URL("../examples/full-exchange.json", import.meta.url), "utf8"));
+  assert.deepEqual(played, saved);
+  assert.equal(played.length, SCENARIO.length);
+  assert.deepEqual(played.map((e) => e.response.response.end_session), [false, false, false, false, true]);
+  assert.match(played[2].response.response.text, /^Демонстрационный ответ модели А\./);
+  assert.match(played[3].response.response.text, /^Демонстрационный ответ модели Б\./);
+});
+
+test("the provider gets the ids, the model, the deadline and the question; model B gets the same question", async (t) => {
+  const a = fake("a", () => ok("ответ а"));
+  const b = fake("b", () => ok("ответ б"));
+  const s = await stand([a, b]);
+  t.after(s.close);
+  await s.enter();
+  const before = Date.now();
+  await s.say(QUESTION, 2);
+  await s.say("Другой вариант", 3);
+  const [first] = a.requests;
+  const [second] = b.requests;
+  assert.equal(first.text, QUESTION);
+  assert.equal(second.text, QUESTION);
+  assert.equal(first.model, "demo-a");
+  assert.equal(second.model, "demo-b");
+  assert.equal(first.sessionId, second.sessionId);
+  assert.notEqual(first.turnId, second.turnId);
+  assert.ok(first.deadlineAt - before > 2_500 && first.deadlineAt - before <= 3_100);
+  // Yandex identifiers stay in the skill.
+  assert.doesNotMatch(JSON.stringify([first, second]), /demo-session-1|demo-application-1/);
+});
+
+test("the recipient of each model is named in a reply before the first call to it", async (t) => {
+  const order: string[] = [];
+  const a = fake("a", () => { order.push("call a"); return ok("ответ а"); });
+  const b = fake("b", () => { order.push("call b"); return ok("ответ б"); });
+  const s = await stand([a, b]);
+  t.after(s.close);
+  await s.say("", 0);
+  const chosen = await s.say("модель а", 1);
+  assert.deepEqual(order, []);
+  assert.ok(chosen.text.includes(a.recipient) && chosen.text.includes(b.recipient));
+  const answered = await s.say(QUESTION, 2);
+  assert.deepEqual(order, ["call a"]);
+  assert.ok(answered.text.includes(b.recipient));
+  await s.say("другой вариант", 3);
+  assert.deepEqual(order, ["call a", "call b"]);
+});
+
+test("a third provider needs no change in the skill and is not called before consent", async (t) => {
+  const a = fake("a", () => ok("ответ а"));
+  const b = fake("b", () => ({ status: "unavailable", text: "", durationMs: 1 }));
+  const c = { ...fake("a", () => ok("ответ в")), id: "demo-c", name: "модель В", nameTo: "модели В", recipient: "сервис В", aliases: ["в", "третья"] };
+  const s = await stand([a, b, c]);
+  t.after(s.close);
+  await s.enter();
+  await s.say(QUESTION, 2);
+  await s.say("другой вариант", 3); // B is down, so its reply does not name C.
+  const asked = await s.say("другой вариант", 4);
+  assert.match(asked.text, /Получатель: сервис В\. Отправить\?/);
+  assert.equal(c.requests.length, 0);
+  assert.match((await s.say("да", 5)).text, /ответ в/);
+  assert.equal(c.requests.length, 1);
+});
+
+test("two users at the same time do not get each other's answers", async (t) => {
+  const gates = new Map<string, ReturnType<typeof deferred<ProviderResult>>>();
+  const a = fake("a", (r) => { const gate = deferred<ProviderResult>(); gates.set(r.text, gate); return gate.promise; });
+  const b = fake("b", (r) => ok(`второе мнение для ${r.text}`));
+  const s = await stand([a, b]);
+  t.after(s.close);
+  // The same session id on purpose: the user's device is part of the key.
+  const anna = { session: "same", application: "app-anna" };
+  const boris = { session: "same", application: "app-boris" };
+  await Promise.all([s.enter(anna), s.enter(boris)]);
+  const forAnna = s.say("вопрос анны", 2, anna);
+  const forBoris = s.say("вопрос бориса", 2, boris);
+  await until(() => gates.size === 2);
+  // Answered in the reverse order.
+  gates.get("вопрос бориса")!.resolve(ok("ответ борису"));
+  gates.get("вопрос анны")!.resolve(ok("ответ анне"));
+  const [annaHeard, borisHeard] = await Promise.all([forAnna, forBoris]);
+  assert.match(annaHeard.text, /ответ анне/);
+  assert.doesNotMatch(annaHeard.text, /борис/);
+  assert.match(borisHeard.text, /ответ борису/);
+  assert.doesNotMatch(borisHeard.text, /анн/);
+  assert.notEqual(a.requests[0].sessionId, a.requests[1].sessionId);
+
+  // One leaving does not affect the other.
+  assert.equal((await s.say("завершить", 3, anna)).end_session, true);
+  assert.match((await s.say("другой вариант", 3, boris)).text, /второе мнение для вопрос бориса/);
+});
+
+test("a repeated delivery during and after the call gets the same reply and one call", async (t) => {
+  const gate = deferred<ProviderResult>();
+  const a = fake("a", () => gate.promise);
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.enter();
+  const first = s.say(QUESTION, 2);
+  await until(() => a.requests.length === 1);
+  const during = s.say(QUESTION, 2);
+  await until(() => s.lines.some((l) => l.includes("duplicate")));
+  gate.resolve(ok("единственный ответ"));
+  const replies = [...await Promise.all([first, during]), await s.say(QUESTION, 2)];
+  assert.match(replies[0].text, /единственный ответ/);
+  assert.deepEqual(replies[1], replies[0]);
+  assert.deepEqual(replies[2], replies[0]);
+  assert.equal(a.requests.length, 1);
+  assert.equal(s.totals()["demo-a"].calls, 1);
+
+  // The same holds for the second model and for an old message id.
+  await s.say("другой вариант", 3);
+  await s.say("другой вариант", 3);
+  assert.deepEqual(await s.say(QUESTION, 2), replies[0]);
+  assert.equal(s.totals()["demo-a"].calls, 1);
+  assert.equal(s.totals()["demo-b"].calls, 1);
+});
+
+test("a reused message id with another phrase is neither answered with the old reply nor sent out", async (t) => {
+  const a = fake("a", () => ok("ответ"));
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.enter();
+  await s.say(QUESTION, 2);
+  assert.match((await s.say("совсем другой вопрос", 2)).text, /Не разобрала/);
+  assert.equal(a.requests.length, 1);
+});
+
+for (const [name, ask] of [
+  ["reports that it is unavailable", () => ({ status: "unavailable", text: "", durationMs: 1 })],
+  ["rejects", () => Promise.reject(new Error(`UPSTREAM_DETAIL ${QUESTION}`))],
+  ["throws", () => { throw new Error(`UPSTREAM_DETAIL ${QUESTION}`); }],
+  ["answers with nothing", () => ok("  ")],
+] as Array<[string, () => ProviderResult | Promise<ProviderResult>]>) {
+  test(`a model that ${name} leaves the user with a retry and the other model`, async (t) => {
+    const s = await stand([fake("a", ask), fake("b", () => ok("ответ б"))]);
+    t.after(s.close);
+    await s.enter();
+    const reply = await s.say(QUESTION, 2);
+    assert.equal(reply.text, "Модель А сейчас недоступна. Скажите «повтори» или «другой вариант».");
+    assert.equal(reply.end_session, false);
+    assert.match((await s.say("другой вариант", 3)).text, /ответ б/);
+    assert.equal(s.totals()["demo-a"].unavailable, 1);
+    assert.doesNotMatch(s.lines.join("\n"), /собеседовании|UPSTREAM_DETAIL/);
+  });
+}
+
+test("the wait stops at three seconds and the late answer is never spoken, with the real limits", { timeout: 15_000 }, async (t) => {
+  const s = await stand(demoProviders({ a: "slow" }));
+  t.after(s.close);
+  await s.enter();
+  const started = performance.now();
+  const reply = await s.say(QUESTION, 2);
+  const took = performance.now() - started;
+  assert.ok(took >= 2_900 && took < 4_000, `took ${Math.round(took)} ms`);
+  assert.equal(reply.text, "Модель А не успела ответить. Скажите «повтори» или «другой вариант».");
+  await until(() => s.totals()["demo-a"].late === 1, 3_000);
+  const next = await s.say("помощь", 3);
+  assert.doesNotMatch(next.text, /Начните с причины/);
+  const { calls, timeout, ok: answered, late, cost } = s.totals()["demo-a"];
+  assert.deepEqual({ calls, timeout, answered, late }, { calls: 1, timeout: 1, answered: 0, late: 1 });
+  assert.deepEqual(cost, { known: {}, unknownCalls: 1 });
+});
+
+test("a late answer adds its cost to the same call, and a retry is a separate call", async (t) => {
+  const gates = [deferred<ProviderResult>(), deferred<ProviderResult>()];
+  let n = 0;
+  const a = fake("a", () => gates[n++].promise);
+  const s = await stand([a, fake("b", () => ok("ответ б"))], { modelWaitMs: 60 });
+  t.after(s.close);
+  await s.enter();
+  await s.say(QUESTION, 2);
+  assert.equal(a.requests[0].signal.aborted, true);
+  const retry = s.say("повтори", 3);
+  await until(() => a.requests.length === 2);
+  // The first call's answer arrives while the second is being waited for.
+  gates[0].resolve(ok("опоздавший ответ", { amount: 2, currency: "USD" }));
+  gates[1].resolve(ok("свежий ответ", { amount: 3, currency: "USD" }));
+  const heard = await retry;
+  assert.match(heard.text, /свежий ответ/);
+  assert.doesNotMatch(heard.text, /опоздавший/);
+  assert.doesNotMatch((await s.say("повтори", 4)).text, /опоздавший/);
+  const totals = s.totals()["demo-a"];
+  assert.equal(totals.calls, 2);
+  assert.equal(totals.late, 1);
+  assert.deepEqual(totals.cost, { known: { USD: 5 }, unknownCalls: 0 });
+});
+
+test("finishing removes the context, also while a model is still answering", async (t) => {
+  const gate = deferred<ProviderResult>();
+  const a = fake("a", () => gate.promise);
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.enter();
+  const pending = s.say(QUESTION, 2);
+  await until(() => a.requests.length === 1);
+  assert.deepEqual(s.skill.inspect(), [{ phase: "asked", holdsText: true }]);
+  const bye = await s.say("завершить", 3);
+  assert.equal(bye.end_session, true);
+  assert.equal(a.requests[0].signal.aborted, true);
+  gate.resolve(ok("ответ после выхода"));
+  const dropped = await pending;
+  assert.equal(dropped.end_session, true);
+  assert.doesNotMatch(dropped.text, /после выхода/);
+  assert.deepEqual(s.skill.inspect(), [{ phase: "closed", holdsText: false }]);
+
+  // Neither a repeated "finish" nor a replayed question reopens the session.
+  assert.deepEqual(await s.say("завершить", 3), bye);
+  assert.equal((await s.say(QUESTION, 2)).end_session, true);
+  assert.equal((await s.say("другой вариант", 4)).end_session, true);
+  assert.equal(a.requests.length, 1);
+});
+
+test("an idle session is forgotten", async (t) => {
+  const s = await stand([fake("a", () => ok("ответ")), fake("b", () => ok("ответ б"))], { sessionIdleMs: 40 });
+  t.after(s.close);
+  await s.enter();
+  await s.say(QUESTION, 2);
+  await sleep(60);
+  s.skill.expire();
+  assert.deepEqual(s.skill.inspect(), []);
+  assert.match((await s.say("другой вариант", 3)).text, /Начнём сначала/);
+});
+
+test("only a question asked in its turn is sent to a model", async (t) => {
+  const a = fake("a", () => ok("ответ"));
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.say("", 0);
+  await s.say(QUESTION, 1); // No model chosen yet.
+  await s.say("модель а", 2);
+  await s.say("да", 3);
+  await s.say("помощь", 4);
+  await s.say("я".repeat(501), 5);
+  const flagged = dialogsRequest("опасная фраза", 6);
+  flagged.request.markup = { dangerous_context: true };
+  await s.post(JSON.stringify(flagged));
+  assert.equal(a.requests.length, 0);
+  await s.say("как закончить рассказ о себе", 7); // Contains a command word, but is a question.
+  assert.equal(a.requests.length, 1);
+  await s.say("спасибо это было полезно", 8); // Not a new question.
+  assert.equal(a.requests.length, 1);
+});
+
+test("a model answer is reduced to plain speech within the length limit", async (t) => {
+  const s = await stand([
+    fake("a", () => ok(`<speaker audio="x.opus"> **Начало** sil <[5000]> <[ p a ]> ${"Длинное предложение. ".repeat(200)}`)),
+    fake("b", () => ok("ответ б")),
+  ]);
+  t.after(s.close);
+  await s.enter();
+  const { text, tts } = await s.say(QUESTION, 2);
+  assert.ok(text.length <= 1024);
+  assert.equal(tts, text);
+  assert.doesNotMatch(text, /[<>*[\]]|speaker|sil|5000/);
+  assert.match(text, /Начало Длинное предложение\./);
+  assert.match(text, /Скажите «другой вариант»/);
+});
+
+test("the log and the counters hold no phrases, answers, identifiers or tokens", async (t) => {
+  const TOKEN = "y0_AgAAAAsecret-token";
+  const s = await stand([
+    fake("a", () => ok("тайный ответ", { amount: 1, currency: "USD" })),
+    fake("b", () => { throw new Error(`${TOKEN} тайный ответ`); }),
+  ]);
+  t.after(s.close);
+  const ids = { session: "yandex-session-id", application: "yandex-application-id" };
+  const secretive = async (utterance: string, messageId: number) => {
+    const body = dialogsRequest(utterance, messageId, ids);
+    body.session.user = { user_id: "yandex-user-id", access_token: TOKEN };
+    await s.post(JSON.stringify(body));
+  };
+  for (const [i, phrase] of ["", "модель а", `мой секрет ${TOKEN}`, "другой вариант", "завершить"].entries()) await secretive(phrase, i);
+  await s.post(`{"broken": "${TOKEN}`);
+  const stats = await (await fetch(`${s.base}/stats`)).text();
+  const written = s.lines.join("\n") + stats;
+  assert.doesNotMatch(written, /[а-яё]/i);
+  assert.doesNotMatch(written, /y0_|secret|yandex-|"invalid"/);
+  const allowed = new Set(["ts", "event", "session", "turn", "provider", "outcome", "duration_ms", "cost"]);
+  for (const line of s.lines) for (const key of Object.keys(JSON.parse(line))) assert.ok(allowed.has(key), key);
+  // Five turns, two calls and the rejected body.
+  assert.equal(s.lines.length, 8);
+});
+
+test("the availability check, help and the summary answer without a model", async (t) => {
+  const a = fake("a", () => ok("ответ"));
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  const ping = dialogsRequest("ping", 0, { session: "ping-session" });
+  ping.request.command = ""; // As in the Dialogs documentation.
+  assert.equal(((await (await s.post(JSON.stringify(ping))).json()) as any).response.text, "pong");
+  await s.enter();
+  const help = await s.say("Помощь", 2);
+  const summary = await s.say("Что ты умеешь?", 3);
+  for (const command of ["Модель А", "Другой вариант", "Повтори", "Новый вопрос", "Завершить"]) {
+    assert.ok(help.text.toLowerCase().includes(`«${command.toLowerCase()}»`), command);
+  }
+  assert.match(summary.text, /помогаю подготовиться/);
+  assert.equal(a.requests.length, 0);
+});
+
+test("the log refuses a value outside its vocabulary and drops an unknown field", () => {
+  const record = { event: "turn", outcome: "мой секрет", provider: "y0_AgAAAAsecret-token", session: "yandex-session-id", text: QUESTION };
+  const { ts, ...written } = JSON.parse(logLine(record));
+  assert.deepEqual(written, { event: "turn", session: "invalid", provider: "invalid", outcome: "invalid" });
+  assert.equal(new Date(ts).toISOString(), ts);
+});
+
+test("a malformed request is refused without touching a session", async (t) => {
+  const s = await stand(demoProviders());
+  t.after(s.close);
+  const noApplication = dialogsRequest("", 0);
+  delete noApplication.session.application;
+  const badId = dialogsRequest("", 0);
+  badId.session.message_id = "0";
+  for (const body of ["", "[]", "null", "{}", JSON.stringify(noApplication), JSON.stringify(badId), `"${"x".repeat(70_000)}"`]) {
+    assert.equal((await s.post(body)).status, 400);
+  }
+  assert.deepEqual(s.skill.inspect(), []);
+});

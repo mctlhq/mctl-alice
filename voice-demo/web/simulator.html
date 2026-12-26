@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<title>Voice demo stand</title>
+<style>
+:root{color-scheme:light dark;--bg:#fbfaf7;--ink:#1d1c1a;--soft:#66625b;--line:#dcd8cf;--card:#fff;--accent:#1f5c4d;--on:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#171614;--ink:#f0ede6;--soft:#aaa59b;--line:#38352f;--card:#201f1c;--accent:#7cc7b2;--on:#10231e}}
+:root:not([data-lang="ru"]) .l.ru,:root[data-lang="ru"] .l.en{display:none}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:720px;padding:28px 20px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+h1{font-size:26px;margin:0 0 6px}
+p{margin:0 0 14px;color:var(--soft)}
+a{color:var(--accent)}
+nav{display:flex;flex-wrap:wrap;gap:6px 18px;margin-bottom:20px;font-size:15px}
+#talk{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+#talk li{padding:12px 0;border-bottom:1px solid var(--line)}
+#talk .me{color:var(--soft)}
+#talk small{color:var(--soft);display:block}
+form{display:flex;gap:10px;margin:18px 0 10px}
+input{flex:1;min-width:0;font:inherit;color:inherit;background:var(--card);border:1px solid var(--soft);border-radius:8px;padding:11px 13px}
+button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 14px;cursor:pointer}
+form button{background:var(--accent);color:var(--on);border-color:transparent}
+button:disabled{opacity:.5}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+#hints{display:flex;flex-wrap:wrap;gap:8px;min-height:44px}
+label{color:var(--soft)}
+</style>
+<script>
+(() => {
+  let lang = new URLSearchParams(location.search).get("lang");
+  try { lang ??= localStorage.getItem("lang"); } catch {}
+  if (lang === "ru") { document.documentElement.dataset.lang = "ru"; document.documentElement.lang = "ru"; }
+})();
+</script>
+</head>
+<body>
+<h1><span class="l en">Voice demo stand</span><span class="l ru">Стенд голосового навыка</span></h1>
+<p><span class="l en">Type what you would say to the Station. The page sends the same requests as Yandex Dialogs to this computer only. Both models are simulated.</span><span class="l ru">Печатайте то, что сказали бы Станции. Страница шлёт такие же запросы, как Яндекс Диалоги, только на этот компьютер. Обе модели имитированы.</span></p>
+<nav>
+  <a href="/pilot"><span class="l en">Pilot page draft</span><span class="l ru">Черновик страницы пилота</span></a>
+  <a href="/report"><span class="l en">Report</span><span class="l ru">Отчёт</span></a>
+  <a href="/stats"><span class="l en">Counters</span><span class="l ru">Счётчики</span></a>
+  <button type="button" data-set-lang="en" lang="en">English</button>
+  <button type="button" data-set-lang="ru" lang="ru">Русский</button>
+</nav>
+<ol id="talk" aria-live="polite"></ol>
+<form id="form"><input id="phrase" aria-label="Phrase / Фраза" autocomplete="off" lang="ru" maxlength="1000"><button><span class="l en">Say</span><span class="l ru">Сказать</span></button></form>
+<div id="hints"></div>
+<p><label><input type="checkbox" id="aloud" style="flex:none"> <span class="l en">Read replies aloud with this browser's voice</span><span class="l ru">Читать ответы вслух голосом браузера</span></label>
+<button type="button" id="again"><span class="l en">Enter the skill again</span><span class="l ru">Войти в навык заново</span></button></p>
+<script>
+const $ = (id) => document.getElementById(id);
+const QUESTION = "Как объяснить на собеседовании, почему я сменил профессию?";
+let session, messageId, ended, busy = false;
+
+function line(text, note, mine) {
+  const li = document.createElement("li"), small = document.createElement("small");
+  if (mine) li.className = "me";
+  small.textContent = note;
+  li.append(text, small);
+  $("talk").append(li);
+  li.scrollIntoView({ block: "nearest" });
+}
+
+function hints(titles) {
+  $("hints").replaceChildren(...titles.map((title) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = title;
+    b.onclick = () => say(title);
+    return b;
+  }));
+}
+
+async function say(phrase) {
+  if (busy || ended) return;
+  busy = true;
+  if (phrase) line(phrase, "", true);
+  const started = performance.now();
+  try {
+    const res = await fetch("/dialogs/demo", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        session: { new: messageId === 0, message_id: messageId, session_id: session, skill_id: "demo-skill", application: { application_id: "browser-simulator" } },
+        request: { type: "SimpleUtterance", command: phrase.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, "").trim(), original_utterance: phrase },
+        version: "1.0",
+      }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const { response } = await res.json();
+    messageId++;
+    ended = response.end_session;
+    line(response.text, `${Math.round(performance.now() - started)} ms${ended ? ", end_session: true" : ""}`);
+    const asksQuestion = response.text.endsWith("Задайте вопрос о собеседовании.");
+    hints([...(asksQuestion ? [QUESTION] : []), ...response.buttons.map((b) => b.title)]);
+    if ($("aloud").checked) {
+      const u = new SpeechSynthesisUtterance(response.tts);
+      u.lang = "ru-RU";
+      speechSynthesis.cancel();
+      speechSynthesis.speak(u);
+    }
+  } catch (error) {
+    line(String(error.message), "error");
+  } finally {
+    busy = false;
+  }
+}
+
+function enter() {
+  session = crypto.randomUUID();
+  messageId = 0;
+  ended = false;
+  $("talk").replaceChildren();
+  say("");
+}
+
+$("form").onsubmit = (event) => {
+  event.preventDefault();
+  const phrase = $("phrase").value.trim();
+  if (phrase && !busy && !ended) { $("phrase").value = ""; say(phrase); }
+};
+$("again").onclick = () => { if (!busy) enter(); };
+for (const b of document.querySelectorAll("[data-set-lang]")) b.onclick = () => {
+  document.documentElement.lang = document.documentElement.dataset.lang = b.dataset.setLang;
+  try { localStorage.setItem("lang", b.dataset.setLang); } catch {}
+};
+enter();
+</script>
+</body>
+</html>

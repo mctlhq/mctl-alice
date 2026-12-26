@@ -84,6 +84,8 @@ const NO = /^(нет|нет (нет|не надо|не нужно|не хочу|
 
 /** «Нет, я передумал», «да нет, не стоит»: a no at the beginning, unless something is asked after it. */
 const NO_FIRST = /^(ну |да |лучше |ой )*нет( |$)/;
+/** «Я запрещаю отправку»: whoever says it means the skill, whatever is forbidden. */
+const I_FORBID = /(^| )(запрещаю|возражаю)( |$)/;
 /** Not agreeing «чтобы…» is a refusal even after a word that asks: «как мы договорились, я не согласен, чтобы…». */
 const NOT_AGREEING = /(^| )не (согласен|согласна|разрешаю|позволяю|хочу|желаю) чтобы( |$)/;
 
@@ -91,7 +93,7 @@ const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " ").repl
 
 /** The user does not want something sent, passed on or explained. */
 function refuses(phrase: string): boolean {
-  if (NO.test(phrase) || NOT_AGREEING.test(phrase) || (NO_FIRST.test(phrase) && !asks(phrase)) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase) || FORBIDDING.test(phrase)) return true;
+  if (NO.test(phrase) || NOT_AGREEING.test(phrase) || I_FORBID.test(phrase) || (NO_FIRST.test(phrase) && !asks(phrase)) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase) || FORBIDDING.test(phrase)) return true;
   if (NEGATION.test(phrase) && OWN_WORDS.test(phrase)) return true;
   const declined = DECLINING.exec(phrase);
   return !!declined && !asks(phrase.slice(0, declined.index));
@@ -113,7 +115,7 @@ const CHOICE = /^(?:(?:выбираю|выбери|хочу|давай|пуст�
 const withoutAddress = (raw: string) => normalise(raw).replace(/(^| )(пожалуйста|алиса)(?= |$)/g, "").trim();
 
 const UNHEARD = /(^| )не (поняла?|расслышала?|услышала?|слышу|слышно|понятно|ясно)( |$)/;
-const AGAINST = /(^| )(нет|ни|не|никогда|никому|никуда|нельзя|против|передума\S*|оставь|забудь|удали|сотри|отмен\S*)( |$)/;
+const AGAINST = /(^| )(нет|ни|не|никогда|никому|никуда|нельзя|против|отказываюсь|передума\S*|оставь|забудь|удали|сотри|отмен\S*)( |$)/;
 
 /**
  * Whether an answer to «Отправить?» turns it down. Any negation does, wherever

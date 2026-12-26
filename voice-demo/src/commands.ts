@@ -2,7 +2,7 @@ import { normalise, type ProviderRegistry } from "./providers/registry.ts";
 
 export type Command =
   | { kind: "finish" | "other" | "newQuestion" | "help" | "abilities" | "yes" | "refuse" | "other_phrase" }
-  /** `unsure`: something typed after it was not understood. */
+  /** `unsure`: something typed around it may be a refusal. */
   | { kind: "question"; unsure?: true }
   /** `surely`: «я ухожу, потому что…» and not just «спасибо». */
   | { kind: "leaving"; surely?: true }
@@ -248,7 +248,7 @@ const QUOTED = /«[^»]*»|"[^"]*"|“[^”]*”|„[^“”]*[“”]/g;
  * A capital may be all that begins a typed sentence: «как отвечать на собеседовании До завтра». Names do so too, hence the list.
  * A comma is enough before «не хочу»: «как отвечать, не хочу» against «как отвечать не хочу».
  */
-const SENTENCE_END = /[.?!…]+|,\s*(?=(?:(?:уже|больше|лучше) )?не (?:надо|нужно|хочу|буду|стоит)(?:,? (?:[Сс]пасибо|[Пп]ожалуйста|[Аа]лиса))*\s*(?:[.!…]|$))|(?<=\p{Ll})\s+(?=(?:До|Пока|Прощай|Прощайте|Всего|Всем|Увидимся|Я|Не|Нет|Стоп|Хватит|Вс[её]|Отмена|Забудь|Удали|Останови|Прошу)\s)/u;
+const SENTENCE_END = /[.?!…]+|,\s*(?=(?:(?:уже|больше|лучше) )?не (?:надо|нужно|хочу|буду|стоит)(?:,? (?:[Сс]пасибо|[Пп]ожалуйста|[Аа]лиса))*\s*(?:[.!…]|$))|(?<=\p{Ll})\s+(?=(?:До|Пока|Прощай|Прощайте|Всего|Всем|Увидимся|Я|Не|Нет|Стоп|Хватит|Вс[её]|Отмена|Забудь|Удали|Останови|Прошу|Это|Мы|Пусть|Оставь|Оставим|Сохрани|Храни|Никому|Ничего|Между|Только|Лучше|Давай|Спасибо)\s)/u;
 
 /** What introduces a quote: «как сказать рекрутеру „…“», «что ответить на „…“». Anything between makes the quote the user's own words. */
 const QUOTING = new RegExp(`(^|[\\s,])(((с|по|рас)?каза(ть|л|ли)|говорить|говорят|ответить|отвечать|написать|писать|попросить)(\\s+${PEOPLE}\\S*)?|фраз\\S*|слов\\S*|вопрос\\S*|на)[\\s:]*$`, "iu");
@@ -279,5 +279,8 @@ export function understand(phrase: string, utterance: string, providers: Provide
   if (after.includes("finish")) return { kind: "leaving", surely: true };
   // «Как отвечать? Это только для нас двоих.» may be a refusal of any wording,
   // or say more about the question, so the user is asked.
-  return after.includes("other_phrase") ? { kind: "question", unsure: true } : { kind: "question" };
+  // So does a refusal before it, unless it is a plain no to something else.
+  const before = sentences.slice(0, Math.max(0, kinds.indexOf("question")));
+  const refusedBefore = before.some((sentence, i) => kinds[i] === "refuse" && !NO.test(withoutAddress(sentence)));
+  return refusedBefore || after.includes("other_phrase") ? { kind: "question", unsure: true } : { kind: "question" };
 }

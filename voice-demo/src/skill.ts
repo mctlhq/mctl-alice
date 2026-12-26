@@ -54,6 +54,8 @@ interface Session {
    * request for consent, delivered again, was about another question.
    */
   consent?: { messageId: number; asked: boolean };
+  /** The message that led to the latest «Отправить?»; unlike `consent` it outlives an interjection. */
+  consentId: number;
   question?: string;
   /** The message that asked it. */
   questionId: number;
@@ -237,12 +239,12 @@ export class InterviewSkill {
     session.consent = undefined;
     const said = understand(turn.command, turn.utterance, this.providers);
     // Only what was said after the question is about it: an old refusal that is
-    // delivered again must not take back a newer question.
-    const aboutIt = session.question !== undefined && turn.messageId >= session.questionId;
+    // delivered again must not take back a newer question, nor must the question itself.
+    const aboutIt = session.question !== undefined && turn.messageId >= session.questionId && turn.utterance.trim() !== session.question;
     if (aboutIt && ["question", "leaving", "other_phrase"].includes(said.kind)) session.doubted = true;
-    // Under the id of «Отправить?» it may be the answer to that, and there most
-    // of what is not a yes is a no.
-    const declined = session.phase === "confirm" && turn.messageId === session.last?.messageId && turnsDown(turn.command, said.kind);
+    // Under the id of «Отправить?» or a later one it may be the answer to that,
+    // and there most of what is not a yes is a no.
+    const declined = session.phase === "confirm" && turn.messageId >= session.consentId && turnsDown(turn.command, said.kind);
     if (aboutIt && (declined || said.kind === "refuse" || (said.kind === "leaving" && said.surely))) {
       this.takeBack(session);
       // The latest reply may be the answer to that question. It is not kept
@@ -292,7 +294,7 @@ export class InterviewSkill {
 
   private open(key: string, now: number): Session {
     const session: Session = {
-      key, ref: randomUUID(), phase: "choose", touchedAt: now, latestMessageId: -1, entryMessageId: -1, missed: false, doubted: false, questionId: -1,
+      key, ref: randomUUID(), phase: "choose", touchedAt: now, latestMessageId: -1, entryMessageId: -1, missed: false, doubted: false, questionId: -1, consentId: -1,
       answeredBy: new Set(), disclosed: new Set(), cancel: new AbortController(),
     };
     this.sessions.set(key, session);
@@ -555,6 +557,7 @@ export class InterviewSkill {
     session.phase = "confirm";
     session.pending = provider;
     session.consent = { messageId: turn.messageId, asked: false };
+    session.consentId = turn.messageId;
     return { reply: this.say(`${this.recipientOf(provider, "Вопрос")} Отправить?`, ["Да", "Нет", "Завершить"]), outcome: "consent_asked" };
   }
 

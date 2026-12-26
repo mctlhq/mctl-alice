@@ -880,7 +880,7 @@ test("goodbyes, thanks and remarks are not sent, and short questions are", async
 
   // What is typed after a question may say more about it or refuse in words the
   // skill does not know, so it asks.
-  for (const phrase of ["Как быть? Меня не взяли на работу.", "Как быть? Не взяли на работу.", "Как отвечать на собеседовании? Это только для нас двоих."]) {
+  for (const phrase of ["Как быть? Меня не взяли на работу.", "Как быть? Не взяли на работу.", "Как отвечать на собеседовании? Это только для нас двоих.", "Как отвечать на собеседовании Это только для нас двоих", "Это строго конфиденциально. Как отвечать на собеседовании"]) {
     const before: number = a.requests.length;
     assert.match((await s.say(phrase, id++)).text, /Отправить\?/, phrase);
     assert.equal(a.requests.length, before, phrase);
@@ -918,6 +918,15 @@ test("«да» is consent only right after the question about it", async (t) => 
   assert.match((await s.say("да", 4, gap)).text, /не дошла/);
   assert.match((await s.say("да", 5, gap)).text, /Задайте вопрос/);
   assert.equal(a.requests.length, 1);
+
+  // The question itself, delivered again under the id that led to «Отправить?», is no answer to it.
+  const again = { session: "again" };
+  await s.say("", 0, again);
+  await s.skill.handle(parseTurn(dialogsRequest("Модель А", 1, again))!);
+  assert.match((await s.say(QUESTION, 2, again)).text, /Отправить\?/);
+  await s.say("помощь", 3, again);
+  assert.match((await s.say(QUESTION, 2, again)).text, /устарел/);
+  assert.match((await s.say("повтори", 4, again)).text, /Отправить\?/);
 
   // Surely leaving takes the question back, so nothing is left to agree to.
   const leaving = { session: "leaving" };
@@ -1060,6 +1069,18 @@ test("a refusal takes the question back even under a message id that is taken or
   assert.match((await s.say("Пожалуй, не сейчас", 3, unclear)).text, /Не разобрала/);
   assert.match((await s.say("повтори", 4, unclear)).text, /Задайте вопрос/);
   assert.match((await s.say("да", 5, unclear)).text, /Задайте вопрос/);
+  // So it is after something harmless, while the question itself delivered again is not.
+  const later = { session: "later" };
+  await s.enter(later);
+  await s.say(QUESTION, 2, later);
+  await s.say("Это только для нас двоих", 3, later);
+  assert.match((await s.say("другой вариант", 4, later)).text, /Отправить\?/);
+  await s.say("помощь", 5, later);
+  assert.match((await s.say(QUESTION, 2, later)).text, /устарел/);
+  assert.match((await s.say("повтори", 6, later)).text, /Отправить\?/);
+  await s.say("помощь", 7, later);
+  assert.match((await s.say("Пожалуй, не сейчас", 6, later)).text, /устарел/);
+  assert.match((await s.say("повтори", 8, later)).text, /Задайте вопрос/);
   // A refusal of an older question, delivered again, leaves the new one alone.
   const old = { session: "old" };
   await s.enter(old);

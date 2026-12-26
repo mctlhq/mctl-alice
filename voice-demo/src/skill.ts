@@ -53,7 +53,11 @@ interface Session {
   /** The last reply with a model answer, for «повтори»; empty after a failure. */
   lastAnswer?: Reply;
   answeredBy: Set<string>;
-  /** Providers the user has been told about in an earlier reply. */
+  /**
+   * Providers named in a reply that was handed over, see `delivered`. Whether
+   * the speaker then played it cannot be observed; Dialogs ends the session
+   * when a reply does not reach it in time.
+   */
   disclosed: Set<string>;
   cancel: AbortController;
 }
@@ -166,6 +170,17 @@ export class InterviewSkill {
     return reply;
   }
 
+  /**
+   * The reply to this turn has been handed over to the connection. Only now do
+   * the recipients it names count as named; after a lost reply the skill asks
+   * for consent instead of sending the question.
+   */
+  delivered(turn: Turn, reply: Reply): void {
+    const session = this.sessions.get(turn.conversationKey);
+    if (!session?.turns.has(turn.messageId)) return;
+    for (const id of reply.names ?? []) session.disclosed.add(id);
+  }
+
   /** Aggregates only: no texts, no users, no sessions. */
   stats(): object {
     return { turns: Object.fromEntries(this.outcomes), providers: this.ledger.totals() };
@@ -201,18 +216,18 @@ export class InterviewSkill {
     if (this.ended.size > MAX_ENDED) this.ended.delete(this.ended.values().next().value!);
     if (!session) return;
     session.phase = "closed";
-    session.turns.clear();
     this.forgetAll(session);
     session.cancel.abort();
   }
 
-  /** Entering again keeps nothing: neither the model nor who has been named. */
+  /** Entering again keeps nothing: neither the replies, nor the model, nor who has been named. */
   private startOver(session: Session): void {
     session.phase = "choose";
     this.forgetAll(session);
   }
 
   private forgetAll(session: Session): void {
+    session.turns.clear();
     session.disclosed.clear();
     session.selected = undefined;
     this.forgetQuestion(session);
@@ -293,10 +308,10 @@ export class InterviewSkill {
     session.phase = "question";
     this.forgetQuestion(session);
     const next = this.providers.next(provider.id, new Set());
-    const text = `Выбрана ${provider.name}. ${this.disclose(session, provider, "Ваш вопрос")}`
-      + (next ? ` Если потом скажете «другой вариант», ${this.disclose(session, next, "этот же вопрос", false)}` : "")
+    const text = `Выбрана ${provider.name}. ${this.recipientOf(provider, "Ваш вопрос")}`
+      + (next ? ` Если потом скажете «другой вариант», ${this.recipientOf(next, "этот же вопрос", false)}` : "")
       + " Задайте вопрос о собеседовании.";
-    return { reply: this.say(text, ["Завершить"]), outcome: "model_chosen" };
+    return { reply: { ...this.say(text, ["Завершить"]), names: [provider.id, ...(next ? [next.id] : [])] }, outcome: "model_chosen" };
   }
 
   private newQuestion(session: Session): Outcome {
@@ -304,7 +319,7 @@ export class InterviewSkill {
     session.phase = "question";
     this.forgetQuestion(session);
     return {
-      reply: this.say(`Задайте новый вопрос. ${this.disclose(session, session.selected, "Он")}`, ["Завершить"]),
+      reply: { ...this.say(`Задайте новый вопрос. ${this.recipientOf(session.selected, "Он")}`, ["Завершить"]), names: [session.selected.id] },
       outcome: "new_question",
     };
   }
@@ -384,10 +399,13 @@ export class InterviewSkill {
     const next = this.providers.next(provider.id, session.answeredBy);
     const head = provider.demo ? `Демонстрационный ответ ${provider.nameTo}.` : `Отвечает нейросеть, ${provider.name}.`;
     const tail = next
-      ? `Скажите «другой вариант», и ${this.disclose(session, next, "этот же вопрос", false)} Или скажите «завершить».`
+      ? `Скажите «другой вариант», и ${this.recipientOf(next, "этот же вопрос", false)} Или скажите «завершить».`
       : "Скажите «новый вопрос» или «завершить».";
     // The limits on names and on the answer keep the whole reply under TEXT_LIMIT.
-    const reply = this.say(`${head} ${spoken} ${tail}`, [next ? "Другой вариант" : "Новый вопрос", "Завершить"]);
+    const reply: Reply = {
+      ...this.say(`${head} ${spoken} ${tail}`, [next ? "Другой вариант" : "Новый вопрос", "Завершить"]),
+      names: next ? [next.id] : [],
+    };
     session.lastAnswer = reply;
     return { reply, outcome: "model_ok" };
   }
@@ -402,12 +420,6 @@ export class InterviewSkill {
 
   private isClosed(session: Session): boolean {
     return session.phase === "closed";
-  }
-
-  /** Names the recipient and remembers that the user has been told. */
-  private disclose(session: Session, provider: Provider, subject: string, capital = true): string {
-    session.disclosed.add(provider.id);
-    return this.recipientOf(provider, subject, capital);
   }
 
   /** The registry bounds these names, so no reply that contains them is cut. */

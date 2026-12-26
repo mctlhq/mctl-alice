@@ -21,6 +21,8 @@ export interface Reply {
   text: string;
   endSession: boolean;
   buttons: string[];
+  /** Providers this reply names as recipients. They count as named once the reply has been handed over. */
+  names?: string[];
 }
 
 const isObject = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);

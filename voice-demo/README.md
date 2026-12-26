@@ -63,7 +63,8 @@ To add a model, implement `Provider` and add it to the list given to
 ## Behaviour worth knowing
 
 - **Disclosure.** The recipients are named when the model is chosen, before the
-  user has asked anything. A provider that has not been named yet is named first
+  user has asked anything. They count as named once that reply has been handed
+  over. A provider that has not been named yet is named first
   and called only after «да»; any other phrase sends nothing. The skill knows what it said, not whether the user
   listened to the end.
 - **Three seconds.** The wait is counted from the arrival of the request. Dialogs

@@ -61,6 +61,25 @@ test("the recipient of each model is named in a reply before the first call to i
   assert.deepEqual(order, ["call a", "call b"]);
 });
 
+test("a recipient named in a reply that was lost does not count as named", async (t) => {
+  const a = fake("a", () => ok("ответ а"));
+  const b = fake("b", () => ok("ответ б"));
+  const s = await stand([a, b]);
+  t.after(s.close);
+  await s.say("", 0);
+  const choose = parseTurn(dialogsRequest("Модель А", 1))!;
+  await s.skill.handle(choose); // Processed, but the reply is never handed over.
+  assert.match((await s.say(QUESTION, 2)).text, /Получатель: .*сервис А.*Отправить\?/);
+  assert.equal(a.requests.length, 0);
+  assert.match((await s.say("да", 3)).text, /ответ а/);
+
+  // The same message delivered again brings the lost reply, and then it counts.
+  await s.say("", 0, { session: "again" });
+  await s.skill.handle(parseTurn(dialogsRequest("Модель А", 1, { session: "again" }))!);
+  await s.say("Модель А", 1, { session: "again" });
+  assert.match((await s.say(QUESTION, 2, { session: "again" })).text, /ответ а/);
+});
+
 test("a third provider needs no change in the skill and is not called before consent", async (t) => {
   const a = fake("a", () => ok("ответ а"));
   const b = fake("b", () => ({ status: "unavailable", text: "", durationMs: 1 }));
@@ -495,13 +514,12 @@ test("«повтори» while the model is still answering waits for the same c
   await s.enter();
   const first = s.say(QUESTION, 2);
   await until(() => a.requests.length === 1);
-  const again = s.say("повтори", 3);
-  // Answered at once and only after «повтори» was received, so the model is still busy when that arrives.
-  assert.match((await s.say("помощь", 4)).text, /^Модель ещё отвечает/);
+  // Handed over directly: two HTTP requests at once could arrive in either order.
+  const again = s.skill.handle(parseTurn(dialogsRequest("повтори", 3))!);
   gate.resolve(ok("единственный ответ"));
   const [one, two] = await Promise.all([first, again]);
   assert.match(one.text, /единственный ответ/);
-  assert.deepEqual(two, one);
+  assert.equal(two.text, one.text);
   assert.deepEqual(await s.say("повтори", 5), one);
   assert.equal(a.requests.length, 1);
   assert.equal(s.totals()["demo-a"].calls, 1);
@@ -576,6 +594,7 @@ test("entering again within a session keeps neither the model nor the consent", 
   for (const [i, phrase] of ["новый вопрос", QUESTION, "повтори", "другой вариант"].entries()) {
     assert.match((await s.say(phrase, 4 + i)).text, /Выберите/);
   }
+  assert.match((await s.say(QUESTION, 2)).text, /устарел/); // The old answer is gone too.
   assert.equal(a.requests.length, 1);
 });
 

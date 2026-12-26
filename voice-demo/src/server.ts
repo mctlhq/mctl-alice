@@ -82,7 +82,9 @@ export function createServer(skill: InterviewSkill, log: LogSink, secret: string
       if (req.method === "POST" && timingSafeEqual(sha256(path), expected)) {
         const turn = parseTurn(await readJson(req));
         if (!turn) throw new BadRequest();
-        return send(res, 200, "application/json", JSON.stringify(renderReply(await skill.handle(turn, receivedAt))));
+        const reply = await skill.handle(turn, receivedAt);
+        res.once("finish", () => skill.delivered(turn, reply));
+        return send(res, 200, "application/json", JSON.stringify(renderReply(reply)));
       }
       if (req.method === "GET" && path === "/stats") {
         return send(res, 200, "application/json", JSON.stringify(skill.stats(), null, 2));

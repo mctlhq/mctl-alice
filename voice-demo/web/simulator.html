@@ -77,23 +77,36 @@ function hints(titles) {
   }));
 }
 
+function send(phrase, options) {
+  // Taken before sending: if the reply is lost, the server may still have used this id.
+  const id = messageId++;
+  return fetch(`/dialogs/${secret}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      session: { new: id === 0, message_id: id, session_id: session, skill_id: "demo-skill", application: { application_id: "browser-simulator" } },
+      request: { type: "SimpleUtterance", command: phrase.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, "").trim(), original_utterance: phrase },
+      version: "1.0",
+    }),
+    ...options,
+  });
+}
+
+/** Ends the conversation on the server, so nothing said in it stays there. */
+function leave() {
+  if (ended) return;
+  ended = true;
+  hints([]);
+  send("завершить", { keepalive: true }).catch(() => {}); // If this is lost too, the server forgets after ten minutes.
+}
+
 async function say(phrase) {
   if (busy || ended) return;
   busy = true;
   if (phrase) line(phrase, "", true);
   const started = performance.now();
-  // Taken before sending: if the reply is lost, the server may still have used this id.
-  const id = messageId++;
   try {
-    const res = await fetch(`/dialogs/${secret}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        session: { new: id === 0, message_id: id, session_id: session, skill_id: "demo-skill", application: { application_id: "browser-simulator" } },
-        request: { type: "SimpleUtterance", command: phrase.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, "").trim(), original_utterance: phrase },
-        version: "1.0",
-      }),
-    });
+    const res = await send(phrase);
     if (res.status === 404) throw new Error("Open the simulator address printed by npm start. / Откройте адрес симулятора, который вывела команда npm start.");
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const { response } = await res.json();
@@ -108,7 +121,9 @@ async function say(phrase) {
       speechSynthesis.speak(u);
     }
   } catch (error) {
-    line(String(error.message), "error");
+    // Dialogs also ends the session when a reply does not arrive.
+    line(String(error.message), "error, session ended / ошибка, сессия завершена");
+    leave();
   } finally {
     busy = false;
   }
@@ -127,7 +142,9 @@ $("form").onsubmit = (event) => {
   const phrase = $("phrase").value.trim();
   if (phrase && !busy && !ended) { $("phrase").value = ""; say(phrase); }
 };
-$("again").onclick = () => { if (!busy) enter(); };
+$("again").onclick = () => { if (!busy) { leave(); enter(); } };
+addEventListener("pagehide", leave);
+addEventListener("pageshow", (event) => { if (event.persisted) enter(); });
 for (const b of document.querySelectorAll("[data-set-lang]")) b.onclick = () => {
   document.documentElement.lang = document.documentElement.dataset.lang = b.dataset.setLang;
   try { localStorage.setItem("lang", b.dataset.setLang); } catch {}

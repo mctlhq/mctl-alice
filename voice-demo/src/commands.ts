@@ -36,7 +36,8 @@ const PHRASES: Array<[Exclude<Command["kind"], "choose" | "question" | "leaving"
 const SENDING = "(отправ(ля)?|отсыла|отосла|посыла|посла|пересыла|пересла|переда(ва)?)(й|йте|ть|ь|ьте|ить|ли|ляли)";
 /** «Не отправляй», or «не надо», «не хочу» and the like with sending anywhere after it. */
 const REFUSING = new RegExp(`(^| )(не|нельзя) (((это|этого|мой|мои|ничего|никуда|никому) )*|(надо|нужно|хочу|стоит|смей|вздумай) (.* )?)${SENDING}( |$)|(^| )нельзя (.* )?${SENDING}( |$)`);
-const ASKING = /(^| )(как|что|чем|чего|о ч[её]м|почему|зачем|когда|где|куда|кто|кому|какой|какая|какое|какие|каким|каких|какую|сколько|ли|стоит|(расскажи|объясни|подскажи|посоветуй|придумай|опиши|составь|сформулируй|покажи|ответь)(те)?)( |$)/;
+const ASKING_WORD = "(как|что|чем|чего|о ч[её]м|почему|зачем|когда|где|куда|кто|кому|какой|какая|какое|какие|каким|каких|какую|сколько|ли|стоит|(расскажи|объясни|подскажи|посоветуй|придумай|опиши|составь|сформулируй|покажи|ответь)(те)?)";
+const ASKING = new RegExp(`(^| )${ASKING_WORD}( |$)`);
 /** «Не надо» needs nothing, while «мне надо…» does. */
 const NEEDING = /(^| )(?<!(^| )не )(нужно|надо) /;
 const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|закрой|закрыть|хватит|стоп|прекра|останов|уйти|ухожу|отключ|выключ|до завтра|пока( |$)|спасибо|благодар)/;
@@ -50,10 +51,11 @@ const FAREWELL = /(^| )(до свидания|до встречи|прощай(�
 const FAREWELL_LAST = new RegExp(FAREWELL.source.replace("( |$)", "$"));
 /**
  * Thanks, or having understood something, runs to the end of the phrase or to
- * «а»: «спасибо, теперь я понял, как отвечать» asks nothing, «спасибо за
- * ответ, а как…» does. «Не знаю, как…» is a question.
+ * «а» with a question right after it. «Спасибо, теперь я понял, как отвечать»
+ * and «спасибо, а то я не знал, как…» ask nothing, «спасибо за ответ, а как…»
+ * does. «Не знаю, как…» is a question.
  */
-const STATEMENT = /(^| )(спасибо|благодарю|понял|поняла|понятно|ясно|(?<!(^| )не )знаю)( .*?)??(?= а |$)/g;
+const STATEMENT = new RegExp(`(^| )(спасибо|благодарю|понял|поняла|понятно|ясно|(?<!(^| )не )знаю)( .*?)??(?= а ${ASKING_WORD} |$)`, "g");
 
 const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " "));
 
@@ -65,19 +67,27 @@ function looksLikeQuestion(phrase: string): boolean {
   return asks(phrase) || (!leaving && NEEDING.test(phrase));
 }
 
-const CHOICE = /^(?:(?:выбираю|выбери|хочу|давай|пусть будет) )?(?:модель )?(\S+)(?: модель)?$/;
+const CHOICE = /^(?:(?:выбираю|выбери|хочу|давай|пусть будет) )?(.+)$/;
+const MODEL = /^модель | модель$/g;
+
+/** As Dialogs sends a command: lower case, words only, one space between them. */
+const normalise = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** By an alias or by the full name, which is what the buttons say. */
+function findProvider(phrase: string, providers: ProviderRegistry) {
+  const chosen = (CHOICE.exec(phrase)?.[1] ?? "").replace(MODEL, "");
+  return chosen ? providers.byAlias(chosen) ?? providers.list.find((p) => normalise(p.name).replace(MODEL, "") === chosen) : undefined;
+}
 
 export function parseCommand(raw: string, providers: ProviderRegistry): Command {
-  const said = raw.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ")
-    .replace(/(^| )(пожалуйста|алиса)(?= |$)/g, "").trim();
+  const said = normalise(raw).replace(/(^| )(пожалуйста|алиса)(?= |$)/g, "").trim();
   const phrase = said.replace(/(^| )(большое )?спасибо( большое)?(?= |$)/g, "").trim();
   for (const [kind, pattern] of PHRASES) {
     // «Спасибо, да» may well mean «спасибо, не надо», so thanks make no consent.
     if (pattern.test(kind === "yes" ? said : phrase)) return { kind };
   }
   if (FAREWELL.test(said) && !asks(said)) return { kind: "finish" };
-  const choice = CHOICE.exec(phrase);
-  const provider = choice && providers.byAlias(choice[1]);
+  const provider = findProvider(phrase, providers);
   if (provider) return { kind: "choose", providerId: provider.id };
   return { kind: looksLikeQuestion(said) ? "question" : LEAVING.test(said) || FAREWELL.test(said) ? "leaving" : "other_phrase" };
 }

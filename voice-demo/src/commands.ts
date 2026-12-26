@@ -30,7 +30,8 @@ const PHRASES: Array<[Exclude<Command["kind"], "choose" | "refuse" | "question" 
  * goodbye, thank you or never mind, and one that is missing above must not go
  * out as a question. So a phrase is sent only if it asks or requests
  * something. How long it is proves nothing: «не отправляй этот текст моделям»
- * is five words. A phrase that refuses, speaks of leaving the skill or ends
+ * is five words. A question told as a story, «меня спросили, почему я ушёл»,
+ * does ask: it is what people come to rehearse. A phrase that refuses, speaks of leaving the skill or ends
  * with a farewell is never sent, whatever other words it has.
  */
 const SENDING = "(отправ(ля)?|отсыла|отосла|посыла|посла|пересыла|пересла|переда(ва)?)(й|йте|ть|ь|ьте|ить|ли|ляли)";
@@ -64,11 +65,13 @@ const FAREWELL = /(^| )(до свидания|до встречи|прощай(�
  * At the end of a phrase a farewell is about leaving even next to a question
  * word: «теперь я понял, как отвечать, до свидания». It may still be a
  * question about farewells, so the user is asked rather than let go. «Пока» is
- * a farewell only there, elsewhere it means «while». Wishes may follow it:
- * «до свидания, всем удачи». The same
- * goes for a farewell with nothing asked before it.
+ * a farewell only there, elsewhere it means «while». The same goes for a
+ * farewell with nothing asked before it, and for any other one that is not the
+ * thing asked about: «до свидания, берегите себя», but not «как сказать до
+ * свидания рекрутеру».
  */
-const FAREWELL_LAST = new RegExp(`${FAREWELL.source.replace("( |$)", "$")}|(^| )пока$|${FAREWELL.source.replace("( |$)", "")}( (всем|вам|тебе|удачи|счастливо|пока|спасибо|и|хорошего|доброго|дня|вечера))+$`);
+const FAREWELL_LAST = new RegExp(`${FAREWELL.source.replace("( |$)", "$")}|(^| )пока$`);
+const ABOUT_FAREWELL = /(^| )(сказать|говорить|ответить|отвечать|писать|написать|сказали?|говорят|слова|фраза|фразу|на|после|вместо)$/;
 /**
  * Thanks, or having understood something, runs to the end of the phrase or to
  * «а» with a question right after it. «Спасибо, теперь я понял, как отвечать»
@@ -108,7 +111,10 @@ function looksLikeQuestion(phrase: string): boolean {
   if (!/[а-яё]/.test(phrase) || ORDER_TO_STOP.test(phrase) || I_AM_LEAVING.test(phrase)) return false;
   const leaving = LEAVING.test(phrase);
   const farewell = FAREWELL.exec(phrase);
-  if (farewell && !asks(phrase.slice(0, farewell.index))) return false;
+  if (farewell) {
+    const before = phrase.slice(0, farewell.index);
+    if (!asks(before) || !ABOUT_FAREWELL.test(before)) return false;
+  }
   if (FAREWELL_LAST.test(phrase) || (leaving && /(^| )(навыка?|отсюда)( |$)/.test(phrase))) return false;
   return asks(phrase) || (!leaving && NEEDING.test(phrase));
 }

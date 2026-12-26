@@ -45,10 +45,14 @@ const FAREWELL = /(^| )(до свидания|до встречи|прощай(�
  * question about farewells, so the user is asked rather than let go.
  */
 const FAREWELL_LAST = new RegExp(FAREWELL.source.replace("( |$)", "$"));
-/** Thanks for something run to the end of the phrase or to «а»: «спасибо за ответ, а как…». */
-const THANKS = /(^| )(спасибо|благодарю)( (большое|огромное|вам|тебе))* (что|за) .*?(?= а |$)/g;
+/**
+ * Thanks, or having understood something, runs to the end of the phrase or to
+ * «а»: «спасибо, теперь я понял, как отвечать» asks nothing, «спасибо за
+ * ответ, а как…» does. «Не знаю, как…» is a question.
+ */
+const STATEMENT = /(^| )(спасибо|благодарю|понял|поняла|понятно|ясно|(?<!не )знаю)( .*?)??(?= а |$)/g;
 
-const asks = (phrase: string) => ASKING.test(phrase.replace(THANKS, " "));
+const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " "));
 
 function looksLikeQuestion(phrase: string): boolean {
   // The skill speaks Russian only, so «please stop the session» is not for a model either.
@@ -64,7 +68,10 @@ export function parseCommand(raw: string, providers: ProviderRegistry): Command 
   const said = raw.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ")
     .replace(/(^| )(пожалуйста|алиса)(?= |$)/g, "").trim();
   const phrase = said.replace(/(^| )(большое )?спасибо( большое)?(?= |$)/g, "").trim();
-  for (const [kind, pattern] of PHRASES) if (pattern.test(phrase)) return { kind };
+  for (const [kind, pattern] of PHRASES) {
+    // «Спасибо, да» may well mean «спасибо, не надо», so thanks make no consent.
+    if (pattern.test(kind === "yes" ? said : phrase)) return { kind };
+  }
   if (FAREWELL.test(said) && !asks(said)) return { kind: "finish" };
   const choice = CHOICE.exec(phrase);
   const provider = choice && providers.byAlias(choice[1]);

@@ -30,17 +30,26 @@ interface Session {
   phase: Phase;
   touchedAt: number;
   latestMessageId: number;
-  /** Replies by message id, so a repeated delivery gets the same reply without a second call. */
+  /**
+   * Replies by message id, so a repeated delivery gets the same reply without
+   * a second call. This holds until the session expires, ten minutes after its
+   * last request; Dialogs itself gives up on an exchange after 4.5 seconds. A
+   * whole conversation sent again after that is a new conversation: whoever
+   * knows the webhook secret can start one at any time, so remembering old
+   * ids for longer would prevent nothing.
+   */
   turns: Map<number, StoredTurn>;
   selected?: Provider;
   /** The provider waiting for the user's «да» in the confirm phase. */
   pending?: Provider;
   question?: string;
   lastAsked?: Provider;
-  /** The call the user is waiting for; «повтори» joins it instead of starting another. */
+  /**
+   * The model call in progress, at most one per session. Until it ends, only
+   * «завершить» changes the conversation, so an answer always meets the state
+   * it was asked in.
+   */
   inFlight?: Promise<Outcome>;
-  /** Grows whenever the conversation moves on, so an answer to an earlier step can be told apart. */
-  step: number;
   /** The last reply with a model answer, for «повтори»; empty after a failure. */
   lastAnswer?: Reply;
   answeredBy: Set<string>;
@@ -93,6 +102,12 @@ export class InterviewSkill {
 
   /** `receivedAt` is when the request arrived, so a slow body does not extend the wait. */
   handle(turn: Turn, receivedAt = Date.now()): Promise<Reply> {
+    // The Dialogs availability check: original_utterance is "ping", command is
+    // empty. It belongs to no conversation, so it is answered before any limit.
+    if (turn.isPhrase && turn.utterance.trim().toLowerCase() === "ping") {
+      this.recordOutside(turn, "ping");
+      return Promise.resolve(this.say("pong"));
+    }
     this.expire(receivedAt);
     let session = this.sessions.get(turn.conversationKey);
     const known = session?.turns.get(turn.messageId);
@@ -117,8 +132,7 @@ export class InterviewSkill {
     if (!session && this.sessions.size >= this.maxSessions) {
       // Dropping another session would cut off its user or, once it is closed,
       // let its old requests start the conversation again.
-      this.count("busy");
-      this.log(logLine({ event: "turn", turn: turn.messageId, outcome: "busy" }));
+      this.recordOutside(turn, "busy");
       return Promise.resolve({ text: BUSY, endSession: true, buttons: [] });
     }
     session ??= this.open(turn.conversationKey, receivedAt);
@@ -150,7 +164,7 @@ export class InterviewSkill {
 
   private open(key: string, now: number): Session {
     const session: Session = {
-      ref: randomUUID(), phase: "choose", step: 0, touchedAt: now, latestMessageId: -1, turns: new Map(),
+      ref: randomUUID(), phase: "choose", touchedAt: now, latestMessageId: -1, turns: new Map(),
       answeredBy: new Set(), disclosed: new Set(), cancel: new AbortController(),
     };
     this.sessions.set(key, session);
@@ -178,22 +192,22 @@ export class InterviewSkill {
   }
 
   private forgetQuestion(session: Session): void {
-    session.step++;
-    session.inFlight = undefined;
     session.pending = session.question = session.lastAsked = session.lastAnswer = undefined;
     session.answeredBy.clear();
   }
 
   private async respond(session: Session, turn: Turn, deadlineAt: number): Promise<Outcome> {
     if (!turn.isPhrase) return { reply: this.say(this.hint(session)), outcome: "unsupported_type" };
-    // The Dialogs availability check: original_utterance is "ping", command is empty.
-    if (turn.utterance.trim().toLowerCase() === "ping") return { reply: this.say("pong"), outcome: "ping" };
+    const command = parseCommand(turn.command, this.providers);
+    if (session.inFlight && command.kind !== "finish") {
+      if (command.kind === "repeat") return session.inFlight.then(({ reply }) => ({ reply, outcome: "answer_awaited" }));
+      return { reply: this.say("Модель ещё отвечает. Скажите «повтори», чтобы услышать ответ, или «завершить»."), outcome: "still_answering" };
+    }
     if (turn.isNew) {
       this.forgetQuestion(session);
       session.phase = "choose";
       return { reply: this.say(`${INTRO} ${this.askChoice()}`, this.choiceButtons()), outcome: "started" };
     }
-    const command = parseCommand(turn.command, this.providers);
     if (command.kind === "finish") return this.close(session);
     // A session this process does not know: restarted, or idle for too long.
     // It starts from the beginning whatever was said, so replayed requests of
@@ -278,7 +292,6 @@ export class InterviewSkill {
   private repeat(session: Session, turn: Turn, deadlineAt: number): Outcome | Promise<Outcome> {
     if (session.phase === "confirm") return this.askConsent(session, session.pending!);
     if (session.lastAnswer) return { reply: session.lastAnswer, outcome: "answer_repeated" };
-    if (session.inFlight) return session.inFlight.then(({ reply }) => ({ reply, outcome: "answer_awaited" }));
     if (session.question === undefined || !session.lastAsked) return { reply: this.say(this.hint(session)), outcome: "not_understood" };
     return this.ask(session, turn, session.lastAsked, deadlineAt);
   }
@@ -293,12 +306,8 @@ export class InterviewSkill {
     session.pending = undefined;
     session.lastAsked = provider;
     session.lastAnswer = undefined;
-    const step = ++session.step;
-    const answer = this.call(session, turn, provider, deadlineAt, step).finally(() => {
-      if (session.step === step) session.inFlight = undefined;
-    });
-    session.inFlight = answer;
-    return answer;
+    session.inFlight = this.call(session, turn, provider, deadlineAt).finally(() => { session.inFlight = undefined; });
+    return session.inFlight;
   }
 
   /** Naming the recipient here is a question: only «да» counts as consent. */
@@ -309,7 +318,7 @@ export class InterviewSkill {
   }
 
   /** Makes one model call. A turn gets here at most once: a repeated delivery is answered in `handle`. */
-  private async call(session: Session, turn: Turn, provider: Provider, deadlineAt: number, step: number): Promise<Outcome> {
+  private async call(session: Session, turn: Turn, provider: Provider, deadlineAt: number): Promise<Outcome> {
     const turnId = `${session.ref}:${turn.messageId}`;
     const counted = this.ledger.begin(provider.id);
     const call = await callWithDeadline(
@@ -331,8 +340,6 @@ export class InterviewSkill {
 
     // The user may have ended the session while the model was thinking.
     if (status === "cancelled" || this.isClosed(session)) return { reply: this.bye(), outcome: "answer_dropped" };
-    // Or moved on to another question or model: this answer must not be heard.
-    if (session.step !== step) return { reply: this.say(OUTDATED), outcome: "answer_superseded" };
 
     if (status !== "ok") {
       const next = this.providers.next(provider.id, session.answeredBy);
@@ -398,6 +405,12 @@ export class InterviewSkill {
   private record(session: Session, turn: Turn, outcome: string, durationMs = 0): void {
     this.count(outcome);
     this.log(logLine({ event: "turn", session: session.ref, turn: turn.messageId, outcome, duration_ms: durationMs }));
+  }
+
+  /** For a turn that has no session. */
+  private recordOutside(turn: Turn, outcome: string): void {
+    this.count(outcome);
+    this.log(logLine({ event: "turn", turn: turn.messageId, outcome }));
   }
 
   private count(outcome: string): void {

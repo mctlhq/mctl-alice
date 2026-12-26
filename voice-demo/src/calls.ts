@@ -135,7 +135,7 @@ export function callWithDeadline(
         finish(status, text, cost);
       },
       // The error itself is not kept: its message may quote the request.
-      () => { if (!settled) finish("unavailable"); },
+      () => finish(Date.now() >= request.deadlineAt ? "timeout" : "unavailable"),
     );
   });
 }

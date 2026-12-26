@@ -67,14 +67,16 @@ To add a model, implement `Provider` and add it to the list given to
   listened to the end.
 - **Three seconds.** The wait is counted from the arrival of the request. Dialogs
   allows 4.5 s for the whole exchange. A late answer is dropped; only the fact
-  and its cost are recorded, on the same call. An answer to a question the user
-  has already moved on from is dropped too.
+  and its cost are recorded, on the same call. While a model is
+  answering, only «завершить» changes the conversation and «повтори» waits for
+  the same answer, so a session never has two calls at once.
 - **Webhook secret.** Dialogs requests are not signed, so the last segment of the
   webhook address is a secret, new on every start. Open the simulator by the
   address `npm start` prints: it carries the secret after `#`.
 - **Repeated delivery.** A request with the same user, session and message id gets
   the same reply and makes no second call. The same message id with another
-  phrase is refused.
+  phrase is refused. This works until the session is deleted, ten minutes after
+  its last request.
 - **Finishing.** The question, the answers and the choice are deleted, pending
   calls are aborted, and later requests in that session only get the farewell.
   An idle session is deleted after ten minutes. With 1,000 sessions open the

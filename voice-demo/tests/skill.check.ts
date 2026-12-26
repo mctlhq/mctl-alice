@@ -363,19 +363,25 @@ test("the longest allowed recipients are named in full, and longer ones are refu
   assert.throws(() => new ProviderRegistry([a, long("b", RECIPIENT_LIMIT + 1)]), /recipient/);
 });
 
-test("an answer to a question the user has moved on from is not returned", async (t) => {
+test("while a model is answering nothing but leaving changes the conversation or starts a call", async (t) => {
   const gate = deferred<ProviderResult>();
-  const a = fake("a", () => gate.promise);
-  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  const a = fake("a", () => ok("ответ а"));
+  const b = fake("b", () => gate.promise);
+  const c = { ...fake("a", () => ok("ответ в")), id: "demo-c", name: "модель В", nameTo: "модели В", recipient: "сервис В", aliases: ["в"] };
+  const s = await stand([a, b, c]);
   t.after(s.close);
   await s.enter();
-  const pending = s.say(QUESTION, 2);
-  await until(() => a.requests.length === 1);
-  await s.say("новый вопрос", 3);
-  gate.resolve(ok("ответ на старый вопрос"));
-  assert.equal((await pending).text, "Этот запрос уже устарел. Продолжим с последнего шага.");
-  assert.doesNotMatch((await s.say("повтори", 4)).text, /старый вопрос/);
-  assert.equal(s.totals()["demo-a"].calls, 1);
+  await s.say(QUESTION, 2);
+  const pending = s.say("другой вариант", 3);
+  await until(() => b.requests.length === 1);
+  for (const [i, phrase] of ["другой вариант", "другой вариант", "новый вопрос", "модель А", "да", "другой вопрос о себе"].entries()) {
+    assert.match((await s.say(phrase, 4 + i)).text, /^Модель ещё отвечает/);
+  }
+  gate.resolve({ status: "unavailable", text: "", durationMs: 1 });
+  assert.match((await pending).text, /Модель Б сейчас недоступна/);
+  // C has never been named, so it is asked about, not called.
+  assert.match((await s.say("другой вариант", 10)).text, /Получатель: сервис В\. Отправить\?/);
+  assert.deepEqual([a.requests.length, b.requests.length, c.requests.length], [1, 1, 0]);
 });
 
 test("a caller without the webhook secret cannot reach a conversation", async (t) => {
@@ -406,6 +412,19 @@ test("an answer that blocks the thread past the deadline is late, not accepted",
   await until(() => s.totals()["demo-a"].late === 1);
   const { timeout, ok: answered, cost } = s.totals()["demo-a"];
   assert.deepEqual({ timeout, answered, cost }, { timeout: 1, answered: 0, cost: { known: { USD: 1 }, unknownCalls: 0 } });
+});
+
+test("a failure that blocks the thread past the deadline is a timeout", async (t) => {
+  const a = fake("a", () => {
+    const end = Date.now() + 120;
+    while (Date.now() < end);
+    throw new Error("too late");
+  });
+  const s = await stand([a, fake("b", () => ok("ответ б"))], { modelWaitMs: 50 });
+  t.after(s.close);
+  await s.enter();
+  assert.match((await s.say(QUESTION, 2)).text, /не успела ответить/);
+  assert.deepEqual([s.totals()["demo-a"].timeout, s.totals()["demo-a"].unavailable], [1, 0]);
 });
 
 test("an answer with nothing to say aloud counts as unavailable", async (t) => {
@@ -446,8 +465,8 @@ test("«повтори» while the model is still answering waits for the same c
   const first = s.say(QUESTION, 2);
   await until(() => a.requests.length === 1);
   const again = s.say("повтори", 3);
-  const help = await s.say("помощь", 4); // Does not move the conversation on.
-  assert.match(help.text, /«завершить»/i);
+  // Answered at once and only after «повтори» was received, so the model is still busy when that arrives.
+  assert.match((await s.say("помощь", 4)).text, /^Модель ещё отвечает/);
   gate.resolve(ok("единственный ответ"));
   const [one, two] = await Promise.all([first, again]);
   assert.match(one.text, /единственный ответ/);
@@ -462,7 +481,7 @@ test("a safety flag that cannot be read is refused, not taken as safe", async (t
   const s = await stand([a, fake("b", () => ok("ответ б"))]);
   t.after(s.close);
   await s.enter();
-  for (const markup of [{ dangerous_context: "true" }, { dangerous_context: 1 }, { dangerous_context: null }, "dangerous", []]) {
+  for (const markup of [{ dangerous_context: "true" }, { dangerous_context: 1 }, { dangerous_context: null }, "dangerous", [], null]) {
     const body = dialogsRequest(QUESTION, 2);
     body.request.markup = markup;
     assert.equal((await s.post(JSON.stringify(body))).status, 400);
@@ -501,6 +520,7 @@ test("a full stand turns new users away and keeps the conversations it has", asy
   }
   assert.equal(a.requests.length, 1);
   assert.match((await s.say(QUESTION, 2, { session: "active" })).text, /ответ/);
+  assert.equal((await s.say("ping", 0, { session: "probe" })).text, "pong");
 });
 
 test("replayed requests of a forgotten conversation do not lead to a call", async (t) => {

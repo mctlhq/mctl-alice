@@ -39,7 +39,7 @@ export function parseTurn(body: unknown): Turn | null {
   if (typeof session.new !== "boolean" || typeof request.type !== "string") return null;
   // The safety flag is present only when it applies. One that cannot be read
   // is a malformed request, not a safe phrase.
-  const markup = request.markup ?? {};
+  const markup = request.markup === undefined ? {} : request.markup;
   if (!isObject(markup) || !["boolean", "undefined"].includes(typeof markup.dangerous_context)) return null;
   const isPhrase = request.type === "SimpleUtterance";
   if (isPhrase && (typeof request.command !== "string" || typeof request.original_utterance !== "string")) return null;

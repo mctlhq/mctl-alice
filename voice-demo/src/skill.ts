@@ -332,8 +332,11 @@ export class InterviewSkill {
     }
     if (session.missed && session.selected && ["question", "other", "repeat", "yes"].includes(command.kind)) {
       session.missed = false; // The user is told now.
+      // What was missed may have been «новый вопрос», so the old one goes too.
+      this.forgetQuestion(session);
+      session.phase = "question";
       return {
-        reply: this.say(`Предыдущая реплика до меня не дошла, поэтому я ничего не отправила. Сейчас выбрана ${session.selected.name}. Повторите, пожалуйста.`),
+        reply: this.say(`Предыдущая реплика до меня не дошла, поэтому я ничего не отправила. Сейчас выбрана ${session.selected.name}. Задайте вопрос заново или выберите модель.`),
         outcome: "gap",
       };
     }

@@ -44,6 +44,8 @@ interface Session {
    */
   last?: StoredTurn;
   selected?: Provider;
+  /** A message number was skipped and the user has not been told yet, nor chosen a model since. */
+  missed: boolean;
   /** The provider waiting for the user's «да» in the confirm phase. */
   pending?: Provider;
   /**
@@ -191,13 +193,13 @@ export class InterviewSkill {
     session.touchedAt = receivedAt;
     // Dialogs numbers messages one by one. After a gap something said earlier is
     // still on its way or lost, for example the choice of another model.
-    const gap = turn.messageId > session.latestMessageId + 1;
+    if (turn.messageId > session.latestMessageId + 1) session.missed = true;
     session.latestMessageId = Math.max(session.latestMessageId, turn.messageId);
     if (newEntry) session.entryMessageId = turn.messageId;
 
     const started = performance.now();
     const current = session;
-    const reply = this.respond(current, turn, receivedAt + this.modelWaitMs, gap).then(({ reply, outcome }) => {
+    const reply = this.respond(current, turn, receivedAt + this.modelWaitMs).then(({ reply, outcome }) => {
       this.record(current, turn, outcome, Math.round(performance.now() - started));
       return reply;
     });
@@ -253,7 +255,7 @@ export class InterviewSkill {
 
   private open(key: string, now: number): Session {
     const session: Session = {
-      key, ref: randomUUID(), phase: "choose", touchedAt: now, latestMessageId: -1, entryMessageId: -1,
+      key, ref: randomUUID(), phase: "choose", touchedAt: now, latestMessageId: -1, entryMessageId: -1, missed: false,
       answeredBy: new Set(), disclosed: new Set(), cancel: new AbortController(),
     };
     this.sessions.set(key, session);
@@ -285,6 +287,7 @@ export class InterviewSkill {
     session.cancel.abort();
     session.cancel = new AbortController();
     session.inFlight = undefined;
+    session.missed = false;
     session.phase = "choose";
     this.forgetAll(session);
   }
@@ -305,7 +308,7 @@ export class InterviewSkill {
     session.answeredBy.clear();
   }
 
-  private async respond(session: Session, turn: Turn, deadlineAt: number, gap: boolean): Promise<Outcome> {
+  private async respond(session: Session, turn: Turn, deadlineAt: number): Promise<Outcome> {
     // Before anything that may refuse the turn, so that a refused entry does
     // not continue the old conversation.
     if (turn.isNew) this.startOver(session);
@@ -327,7 +330,8 @@ export class InterviewSkill {
     if (!session.last) {
       return { reply: this.say(`Начнём сначала: прежний разговор не сохранился. ${this.askChoice()}`, this.choiceButtons()), outcome: "context_lost" };
     }
-    if (gap && session.selected && ["question", "other", "repeat", "yes"].includes(command.kind)) {
+    if (session.missed && session.selected && ["question", "other", "repeat", "yes"].includes(command.kind)) {
+      session.missed = false; // The user is told now.
       return {
         reply: this.say(`Предыдущая реплика до меня не дошла, поэтому я ничего не отправила. Сейчас выбрана ${session.selected.name}. Повторите, пожалуйста.`),
         outcome: "gap",
@@ -392,6 +396,7 @@ export class InterviewSkill {
   }
 
   private choose(session: Session, provider: Provider): Outcome {
+    session.missed = false;
     session.selected = provider;
     session.phase = "question";
     this.forgetQuestion(session);

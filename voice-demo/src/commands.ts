@@ -50,7 +50,7 @@ const OWN_WORDS = /(^| )((что|о ч[её]м|как) я (\S+ )?(сказала
 const ASKING_WORD = "(как|что|чем|чего|о ч[её]м|почему|зачем|когда|где|куда|кто|кому|какой|какая|какое|какие|каким|каких|какую|сколько|ли|стоит|(расскажи|объясни|подскажи|посоветуй|придумай|опиши|составь|сформулируй|покажи|ответь)(те)?)";
 const ASKING = new RegExp(`(^| )${ASKING_WORD}( |$)`);
 /** «Не надо объяснять, как отвечать» turns the answer down; «почему не надо…» asks, by a word before it. */
-const DECLINING = /(^| )не (надо|нужно|нужны|нужен|нужна|стоит|требуется|(хочу|желаю|буду) (это |ничего |больше )*(знать|узнавать|слышать|слушать|спрашивать|обсуждать))( |$)/;
+const DECLINING = /(^| )не (надо|нужно|нужны|нужен|нужна|стоит|требуется|(хочу|желаю|буду) (это |ничего |больше )*(чтобы|знать|узнавать|слышать|слушать|спрашивать|обсуждать))( |$)/;
 /** An order to stop is for the skill, whatever is added to it: «закрой этот разговор, я уже решил, что отвечать». */
 const ORDER_TO_STOP = /^(ну |вс[её] |давай )*(закрой|заверши|закончи|прекрати|останови|выключи|отключи|хватит|стоп|достаточно)(те|сь|тесь)?( |$)/;
 /** «Не надо» needs nothing, while «мне надо…» does. */
@@ -61,7 +61,8 @@ const FAREWELL = /(^| )(до свидания|до встречи|прощай(�
 /**
  * At the end of a phrase a farewell is about leaving even next to a question
  * word: «теперь я понял, как отвечать, до свидания». It may still be a
- * question about farewells, so the user is asked rather than let go.
+ * question about farewells, so the user is asked rather than let go. The same
+ * goes for a farewell with nothing asked before it.
  */
 const FAREWELL_LAST = new RegExp(FAREWELL.source.replace("( |$)", "$"));
 /**
@@ -71,7 +72,7 @@ const FAREWELL_LAST = new RegExp(FAREWELL.source.replace("( |$)", "$"));
  * does; «а как же приятно…» does not. «Не знаю, как…» and «не понятно, что…»
  * are questions.
  */
-const STATEMENT = new RegExp(`(^| )(?<!(^| )не )(спасибо|благодарю|понял|поняла|понятно|ясно|знаю)( .*?)??(?= а (?!как же (мне )?(приятно|хорошо|здорово|полезно|удобно|интересно|рад|рада) )${ASKING_WORD} |$)`, "g");
+const STATEMENT = new RegExp(`(^| )(?<!(^| )не )(спасибо|благодарю|понял|поняла|понятно|ясно|знаю|(решила?|придумала?)(?= (что|как) ))( .*?)??(?= а (?!как же (мне )?(приятно|хорошо|здорово|полезно|удобно|интересно|рад|рада) )${ASKING_WORD} |$)`, "g");
 
 const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " "));
 
@@ -83,6 +84,8 @@ function looksLikeQuestion(phrase: string): boolean {
   const declined = DECLINING.exec(phrase);
   if (declined && !ASKING.test(phrase.slice(0, declined.index))) return false;
   const leaving = LEAVING.test(phrase);
+  const farewell = FAREWELL.exec(phrase);
+  if (farewell && !ASKING.test(phrase.slice(0, farewell.index))) return false;
   if (FAREWELL_LAST.test(phrase) || (leaving && /(^| )(навыка?|отсюда)( |$)/.test(phrase))) return false;
   return asks(phrase) || (!leaving && NEEDING.test(phrase));
 }

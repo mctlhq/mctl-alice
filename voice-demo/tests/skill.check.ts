@@ -812,7 +812,7 @@ test("leaving in English, politely or with punctuation ends the session and send
   t.after(s.close);
   for (const phrase of [
     "Finish", "stop", "Exit!", "quit", "завершить,навык", "Завершить, пожалуйста!", "Алиса, хватит", "Выйти из навыка", "Выход из навыка",
-    "Всё, давай закончим", "Я хочу закончить", "Закончить на этом", "Закрой навык", "Завершите сеанс", "Пока", "До свидания",
+    "Всё, давай закончим", "Я хочу закончить", "Закончить на этом", "Закрой навык", "Завершите сеанс", "Мне надо выйти из навыка", "Мне уже пора закончить разговор", "Пока", "До свидания",
   ]) {
     await s.enter({ session: phrase });
     assert.equal((await s.say(phrase, 2, { session: phrase })).end_session, true);
@@ -825,12 +825,12 @@ test("an unknown way of leaving is asked about, and a question that mentions it 
   const s = await stand([a, fake("b", () => ok("ответ б"))]);
   t.after(s.close);
   await s.enter();
-  for (const [i, phrase] of ["выключи этот навык", "мне надоело хватит уже", "отключись"].entries()) {
+  for (const [i, phrase] of ["выключи этот навык", "мне надоело хватит уже", "отключись", "мне надо отключить тебя", "слушай я сейчас ухожу по делам отключи навык"].entries()) {
     assert.match((await s.say(phrase, 2 + i)).text, /скажите «завершить»/, phrase);
   }
   assert.equal(a.requests.length, 0);
   assert.deepEqual(s.skill.inspect(), [{ phase: "question", holdsText: false }]);
-  const questions = ["Как закончить рассказ о себе", "Почему я решил уйти из компании", "Стоит ли завершить рассказ вопросом", "Расскажи про мой уход и завершение проекта в прошлом году"];
+  const questions = ["Как закончить рассказ о себе", "Почему я решил уйти из компании", "Стоит ли завершить рассказ вопросом", "Мне надо объяснить почему я решил уйти", "Расскажи про мой уход и завершение проекта в прошлом году"];
   for (const [i, phrase] of questions.entries()) {
     await s.say(phrase, 10 + 2 * i);
     await s.say("новый вопрос", 11 + 2 * i);
@@ -874,8 +874,13 @@ test("«да» is consent only right after the question about it", async (t) => 
     assert.doesNotMatch((await s.say(phrase, 3 + 2 * i)).text, /Отправить\?/, phrase);
     assert.match((await s.say("да", 4 + 2 * i)).text, /Отправить\?/, phrase);
   }
+  // So are the replies outside the conversation: an old message, and another phrase under a taken id.
+  assert.match((await s.say(QUESTION, 2)).text, /устарел/);
+  assert.match((await s.say("да", 11)).text, /Отправить\?/);
+  assert.match((await s.say("другая фраза", 11)).text, /Не разобрала/);
+  assert.match((await s.say("да", 12)).text, /Отправить\?/);
   assert.equal(a.requests.length, 0);
-  assert.match((await s.say("да", 11)).text, /ответ а/);
+  assert.match((await s.say("да", 13)).text, /ответ а/);
 });
 
 test("a full stand turns new users away and keeps the conversations it has", async (t) => {

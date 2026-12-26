@@ -11,7 +11,7 @@ export type Command =
  * question.
  */
 const PHRASES: Array<[Exclude<Command["kind"], "choose" | "question" | "leaving" | "other_phrase">, RegExp]> = [
-  ["finish", new RegExp("^(ну )?(вс[её] )?((давай(те)?|я хочу|хочу|можно|пора) )?("
+  ["finish", new RegExp("^(ну )?(вс[её] )?((давай(те)?|(я )?хочу|можно|(мне )?(уже )?(пора|надо|нужно)) )?("
     + "(заверш|законч)(и|ить|ай|айте|им|ите)|выйти|выйди|выход|выходи|выходим|закрой|закрыть|прекрати|прекратить|останови|остановись"
     + ")( на этом)?( (из |этот |эту |это )?(навыка?|разговора?|интервью|тренировк[уи]|репетици[юи]|диалога?|сесси[юи]|сеанса?|работу)?)?$"
     + "|^(ну |вс[её] )?(хватит|достаточно|стоп|пока|до свидания|finish|stop|exit|quit)$")],
@@ -29,13 +29,18 @@ const PHRASES: Array<[Exclude<Command["kind"], "choose" | "question" | "leaving"
  * goodbye, thank you or never mind, and one that is missing above must not go
  * out as a question. So a phrase has to look like a question: it asks or
  * requests something, or is at least four words long. One that mentions
- * leaving without asking anything has to be longer still.
+ * leaving counts only with a question word or when it is longer still, and not
+ * at all when it speaks of the skill itself: «мне надо выйти из навыка».
  */
-const ASKING = /(^| )(как|что|чем|чего|о ч[её]м|почему|зачем|когда|где|куда|кто|кому|какой|какая|какое|какие|каким|каких|какую|сколько|ли|стоит|нужно|надо|расскажи|объясни|подскажи|посоветуй|придумай|опиши|составь|сформулируй|покажи|ответь)(те)?( |$)/;
+const ASKING = /(^| )(как|что|чем|чего|о ч[её]м|почему|зачем|когда|где|куда|кто|кому|какой|какая|какое|какие|каким|каких|какую|сколько|ли|стоит)( |$)/;
+const REQUESTING = /(^| )(нужно|надо|расскажи|объясни|подскажи|посоветуй|придумай|опиши|составь|сформулируй|покажи|ответь)(те)?( |$)/;
 const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|закрой|закрыть|хватит|стоп|прекра|останов|уйти|ухожу|отключ|выключ|до свидан|до встреч|до завтра|прощай|всего (доброго|хорошего)|пока( |$)|спасибо|благодар)/;
 
 function looksLikeQuestion(phrase: string): boolean {
-  return ASKING.test(phrase) || phrase.split(" ").length > (LEAVING.test(phrase) ? 5 : 3);
+  const words = phrase.split(" ").length;
+  if (ASKING.test(phrase)) return true;
+  if (LEAVING.test(phrase)) return words > 5 && !/(^| )(навыка?|отсюда)( |$)/.test(phrase);
+  return REQUESTING.test(phrase) || words > 3;
 }
 
 const CHOICE = /^(?:(?:выбираю|выбери|хочу|давай|пусть будет) )?(?:модель )?(\S+)(?: модель)?$/;

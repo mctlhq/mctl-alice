@@ -159,8 +159,7 @@ export class InterviewSkill {
         this.record(session, turn, "duplicate");
         return known.reply;
       }
-      this.record(session, turn, "conflict");
-      return Promise.resolve(this.say("Не разобрала. Повторите, пожалуйста."));
+      return Promise.resolve(this.interject(session, turn, "conflict", "Не разобрала. Повторите, пожалуйста."));
     }
     // The latest message itself was handled above, unless an entry has replaced
     // it since. An overtaken message is out of date, except an entry not seen before:
@@ -168,8 +167,7 @@ export class InterviewSkill {
     // must not, or it would wipe the conversation it began.
     const newEntry = turn.isNew && turn.messageId > (session?.entryMessageId ?? -1);
     if (session && turn.messageId <= session.latestMessageId && !newEntry) {
-      this.record(session, turn, "stale");
-      return Promise.resolve(this.say(OUTDATED));
+      return Promise.resolve(this.interject(session, turn, "stale", OUTDATED));
     }
     if (!session && this.sessions.size >= this.maxSessions) {
       // Dropping another session would cut off its user. The reply ends this
@@ -195,6 +193,16 @@ export class InterviewSkill {
       void reply.then((ready) => { stored.ready = ready; });
     }
     return reply;
+  }
+
+  /**
+   * A reply outside the course of the conversation. It may be the last thing
+   * the user hears, so a «да» after it is not consent.
+   */
+  private interject(session: Session, turn: Turn, outcome: string, text: string): Reply {
+    session.consent = undefined;
+    this.record(session, turn, outcome);
+    return this.say(text);
   }
 
   /**

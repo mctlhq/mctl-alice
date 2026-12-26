@@ -794,6 +794,13 @@ test("a full stand turns new users away and keeps the conversations it has", asy
   assert.equal(a.requests.length, 1);
   assert.match((await s.say(QUESTION, 2, { session: "active" })).text, /ответ/);
   assert.equal(await s.ping({ session: "probe" }), "pong");
+  // Once there is room, a user who was turned away has to enter anew: the old requests stay ended.
+  await s.say("завершить", 3, { session: "active" });
+  for (const [i, phrase] of ["", "Модель А", QUESTION].entries()) {
+    assert.equal((await s.say(phrase, i, { session: "extra-0" })).end_session, true);
+  }
+  assert.equal(a.requests.length, 2);
+  assert.match((await s.enter({ session: "anew" })).text, /Выбрана модель А/);
 });
 
 test("replayed requests of a forgotten conversation do not lead to a call", async (t) => {

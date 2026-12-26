@@ -157,8 +157,10 @@ export class InterviewSkill {
       return Promise.resolve(this.say(OUTDATED));
     }
     if (!session && this.sessions.size >= this.maxSessions) {
-      // Dropping another session would cut off its user.
+      // Dropping another session would cut off its user. The reply ends this
+      // one, so it is marked like any other that ended.
       this.recordOutside(turn, "busy");
+      this.end(turn.conversationKey, undefined);
       return Promise.resolve({ text: BUSY, endSession: true, buttons: [] });
     }
     session ??= this.open(turn.conversationKey, receivedAt);

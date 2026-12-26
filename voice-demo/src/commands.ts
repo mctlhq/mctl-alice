@@ -33,9 +33,12 @@ const PHRASES: Array<[Exclude<Command["kind"], "choose" | "question" | "leaving"
  * is five words. A phrase that refuses, speaks of leaving the skill or ends
  * with a farewell is never sent, whatever other words it has.
  */
-const REFUSING = /(^| )(не|нельзя) (надо |нужно |смей |хочу |вздумай |стоит )?((это |этого |мой |мои |ничего |никуда |никому )*)(отправля|отсыла|посыла|пересыла|передава)(й|йте|ть)( |$)/;
+const SENDING = "(отправ(ля)?|отсыла|отосла|посыла|посла|пересыла|пересла|переда(ва)?)(й|йте|ть|ь|ьте|ить|ли|ляли)";
+/** «Не отправляй», or «не надо», «не хочу» and the like with sending anywhere after it. */
+const REFUSING = new RegExp(`(^| )(не|нельзя) (((это|этого|мой|мои|ничего|никуда|никому) )*|(надо|нужно|хочу|стоит|смей|вздумай) (.* )?)${SENDING}( |$)|(^| )нельзя (.* )?${SENDING}( |$)`);
 const ASKING = /(^| )(как|что|чем|чего|о ч[её]м|почему|зачем|когда|где|куда|кто|кому|какой|какая|какое|какие|каким|каких|какую|сколько|ли|стоит|(расскажи|объясни|подскажи|посоветуй|придумай|опиши|составь|сформулируй|покажи|ответь)(те)?)( |$)/;
-const NEEDING = /(^| )(нужно|надо)( |$)/;
+/** «Не надо» needs nothing, while «мне надо…» does. */
+const NEEDING = /(^| )(?<!(^| )не )(нужно|надо) /;
 const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|закрой|закрыть|хватит|стоп|прекра|останов|уйти|ухожу|отключ|выключ|до завтра|пока( |$)|спасибо|благодар)/;
 /** Said on parting only, so without a question it ends the conversation, whatever else is said. */
 const FAREWELL = /(^| )(до свидания|до встречи|прощай(те)?|всего (доброго|хорошего))( |$)/;
@@ -50,7 +53,7 @@ const FAREWELL_LAST = new RegExp(FAREWELL.source.replace("( |$)", "$"));
  * «а»: «спасибо, теперь я понял, как отвечать» asks nothing, «спасибо за
  * ответ, а как…» does. «Не знаю, как…» is a question.
  */
-const STATEMENT = /(^| )(спасибо|благодарю|понял|поняла|понятно|ясно|(?<!не )знаю)( .*?)??(?= а |$)/g;
+const STATEMENT = /(^| )(спасибо|благодарю|понял|поняла|понятно|ясно|(?<!(^| )не )знаю)( .*?)??(?= а |$)/g;
 
 const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " "));
 

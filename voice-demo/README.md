@@ -79,7 +79,8 @@ To add a model, implement `Provider` and add it to the list given to
   the same reply and makes no second call. The same message id with another
   phrase is refused.
 - **Finishing.** The question, the answers and the choice are deleted and pending
-  calls are aborted. The same happens after ten idle minutes or 100 turns. Only a
+  calls are aborted. The question is also emptied in the request a provider still
+  holds; a provider must not keep its own copy. The same happens after ten idle minutes or 100 turns. Only a
   keyed hash of the session id stays, so that old requests sent again get the
   farewell and reach no model; the last 100,000 are remembered, until the stand
   stops. With 1,000 sessions open the

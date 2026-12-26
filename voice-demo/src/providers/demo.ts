@@ -43,10 +43,11 @@ function demoProvider(
       const done = (status: ProviderResult["status"], text: string): ProviderResult =>
         ({ status, text, durationMs: Math.round(performance.now() - started) });
       if (mode === "down") return done("unavailable", "");
+      const answer = CAREER_CHANGE.test(request.text) ? script.career : script.other;
       // The slow mode ignores the abort signal on purpose: a real provider may
       // finish, and charge for, a call the skill has already given up on.
       await sleep(mode === "slow" ? request.deadlineAt - Date.now() + 1_500 : latencyMs, undefined, { ref: false });
-      return done("ok", CAREER_CHANGE.test(request.text) ? script.career : script.other);
+      return done("ok", answer);
     },
   };
 }

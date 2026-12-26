@@ -3,6 +3,8 @@ import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { SCENARIO, dialogsRequest, playScenario } from "../src/exchange.ts";
 import { CallLedger } from "../src/calls.ts";
 import { parseTurn } from "../src/dialogs.ts";
@@ -10,7 +12,7 @@ import { logLine } from "../src/log.ts";
 import { demoProviders } from "../src/providers/demo.ts";
 import { NAME_LIMIT, ProviderRegistry, RECIPIENT_LIMIT } from "../src/providers/registry.ts";
 import { QUESTION, deferred, fake, ok, stand, until } from "./support.ts";
-import type { ProviderResult } from "../src/providers/types.ts";
+import type { ProviderRequest, ProviderResult } from "../src/providers/types.ts";
 
 test("the full scenario matches the saved example and ends the session", async () => {
   const played = await playScenario();
@@ -125,6 +127,48 @@ test("a reply delivered after a newer message does not name anyone any more", as
   assert.match((await s.say("другой вариант", 5)).text, /Отправить\?/);
   assert.equal(b.requests.length, 0);
   assert.match((await s.say("да", 6)).text, /ответ б/);
+});
+
+test("a different reply under the same message id does not count as the question about consent", async (t) => {
+  const a = fake("a", () => ok("ответ а"));
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  const lost = (phrase: string, id: number) => s.skill.handle(parseTurn(dialogsRequest(phrase, id))!);
+  await s.say("", 0);
+  await lost("Модель А", 1);
+  await lost(QUESTION, 2); // Asks for consent; the reply is lost.
+  assert.match((await s.say("другая фраза", 2)).text, /Не разобрала/); // Delivered instead of it.
+  assert.match((await s.say("да", 3)).text, /Отправить\?/);
+  assert.equal(a.requests.length, 0);
+});
+
+test("after leaving, nothing holds the question while the model is still working", async (t) => {
+  const gate = deferred<ProviderResult>();
+  let held: ProviderRequest | undefined;
+  const a = fake("a", (request) => { held = request; return gate.promise; });
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.enter();
+  setFlagsFromString("--expose-gc");
+  const collect = runInNewContext("gc") as () => void;
+  const ask = (): WeakRef<object> => {
+    const turn = parseTurn(dialogsRequest(QUESTION, 2))!;
+    void s.skill.handle(turn);
+    return new WeakRef(turn);
+  };
+  const turn = ask();
+  a.requests.length = 0; // The test's own copy of the question.
+  assert.equal(held?.text, QUESTION);
+  await s.say("завершить", 3);
+  assert.equal(held?.text, "");
+  for (let i = 0; i < 20 && turn.deref(); i++) {
+    await sleep(5);
+    collect();
+  }
+  assert.equal(turn.deref(), undefined);
+  // The answer is still counted when it comes.
+  gate.resolve(ok("поздно", { amount: 1, currency: "USD" }));
+  await until(() => s.totals()["demo-a"].late === 1);
 });
 
 test("entering again during a call aborts it and keeps nothing of it", async (t) => {

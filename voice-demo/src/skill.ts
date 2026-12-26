@@ -25,6 +25,8 @@ type Phase = "choose" | "question" | "confirm" | "asked" | "closed";
 interface StoredTurn {
   fingerprint: string;
   reply: Promise<Reply>;
+  /** The reply itself once it is ready; tells it from any other reply under the same message id. */
+  ready?: Reply;
 }
 
 interface Session {
@@ -168,7 +170,11 @@ export class InterviewSkill {
       this.record(current, turn, outcome, Math.round(performance.now() - started));
       return reply;
     });
-    if (!this.isClosed(current)) current.turns.set(turn.messageId, { fingerprint: print, reply });
+    if (!this.isClosed(current)) {
+      const stored: StoredTurn = { fingerprint: print, reply };
+      current.turns.set(turn.messageId, stored);
+      void reply.then((ready) => { stored.ready = ready; });
+    }
     return reply;
   }
 
@@ -184,9 +190,12 @@ export class InterviewSkill {
    */
   delivered(turn: Turn, reply: Reply): void {
     const session = this.sessions.get(turn.conversationKey);
+    // Another reply under the same id, such as «Не разобрала», says nothing
+    // about the one that was asked for.
+    if (!session || session.turns.get(turn.messageId)?.ready !== reply) return;
     // Once a newer message is here, the user spoke without this reply. Counting
     // it late could turn a question about consent into consent.
-    if (!session?.turns.has(turn.messageId) || turn.messageId !== session.latestMessageId) return;
+    if (turn.messageId !== session.latestMessageId) return;
     for (const id of reply.names ?? []) session.disclosed.add(id);
     if (session.consent?.messageId === turn.messageId) session.consent.asked = true;
   }
@@ -389,16 +398,20 @@ export class InterviewSkill {
 
   /** Makes one model call. A turn gets here at most once: a repeated delivery is answered in `handle`. */
   private async call(session: Session, turn: Turn, provider: Provider, deadlineAt: number): Promise<Outcome> {
-    const turnId = `${session.ref}:${turn.messageId}`;
+    // The callback for a late answer may live long after the user has left, so
+    // it must not hold the turn, which contains the question.
+    const { ref } = session;
+    const { messageId } = turn;
+    const turnId = `${ref}:${messageId}`;
     const counted = this.ledger.begin(provider.id);
     const call = await callWithDeadline(
       provider,
-      { sessionId: session.ref, turnId, model: provider.id, deadlineAt, text: session.question! },
+      { sessionId: ref, turnId, model: provider.id, deadlineAt, text: session.question! },
       session.cancel.signal,
       (late, durationMs) => {
         // The text is gone already; only the fact and the cost are kept.
         counted.late(late.cost);
-        this.log(logLine({ event: "late", session: session.ref, turn: turn.messageId, provider: provider.id, outcome: late.status, duration_ms: durationMs, cost: late.cost ? "known" : "unknown" }));
+        this.log(logLine({ event: "late", session: ref, turn: messageId, provider: provider.id, outcome: late.status, duration_ms: durationMs, cost: late.cost ? "known" : "unknown" }));
       },
     );
     // What will be heard decides: after markup is removed and the text is cut,
@@ -406,7 +419,7 @@ export class InterviewSkill {
     const spoken = shorten(speakable(call.text.slice(0, RAW_ANSWER_LIMIT)), ANSWER_LIMIT);
     const status = call.status === "ok" && !/[\p{L}\p{N}]/u.test(spoken) ? "unavailable" : call.status;
     counted.settle(status, call.cost);
-    this.log(logLine({ event: "call", session: session.ref, turn: turn.messageId, provider: provider.id, outcome: status, duration_ms: call.durationMs, cost: call.cost ? "known" : "unknown" }));
+    this.log(logLine({ event: "call", session: ref, turn: messageId, provider: provider.id, outcome: status, duration_ms: call.durationMs, cost: call.cost ? "known" : "unknown" }));
 
     // The user left or entered again while the model was thinking. After a new
     // entry the session lives on, so the old request must not end it.

@@ -19,7 +19,7 @@ const [baseA, baseB] = demoProviders();
 /** A provider with the names of demo model A or B and a scripted behaviour. */
 export function fake(which: "a" | "b", ask: (request: ProviderRequest) => Promise<ProviderResult> | ProviderResult): FakeProvider {
   const requests: ProviderRequest[] = [];
-  return { ...(which === "a" ? baseA : baseB), requests, ask: async (request) => { requests.push(request); return ask(request); } };
+  return { ...(which === "a" ? baseA : baseB), requests, ask: async (request) => { requests.push({ ...request }); return ask(request); } };
 }
 
 export const ok = (text: string, cost?: ProviderResult["cost"]): ProviderResult => ({ status: "ok", text, durationMs: 1, cost });

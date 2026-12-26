@@ -91,6 +91,10 @@ export interface CallOutcome {
  * whether or not the provider honours the abort signal. An answer that comes
  * afterwards is reported to `onLate` without its text and is otherwise
  * dropped.
+ *
+ * The request object is the only holder of the question here. Its text is
+ * emptied when the wait ends, so a provider that is still working keeps a
+ * request without the question.
  */
 export function callWithDeadline(
   provider: Provider,
@@ -101,23 +105,25 @@ export function callWithDeadline(
   const started = performance.now();
   const elapsed = () => Math.round(performance.now() - started);
   const abort = new AbortController();
+  const sent: ProviderRequest = Object.assign(request, { signal: abort.signal });
   return new Promise((resolve) => {
     let settled = false;
     const finish = (status: CallStatus, text = "", cost?: Cost): void => {
       if (settled) return;
       settled = true;
+      sent.text = "";
       clearTimeout(timer);
       cancel.removeEventListener("abort", onCancel);
       resolve({ status, text, durationMs: elapsed(), cost });
       if (status === "timeout" || status === "cancelled") abort.abort();
     };
     const onCancel = () => finish("cancelled");
-    const timer = setTimeout(() => finish("timeout"), Math.max(0, request.deadlineAt - Date.now()));
+    const timer = setTimeout(() => finish("timeout"), Math.max(0, sent.deadlineAt - Date.now()));
     cancel.addEventListener("abort", onCancel);
     if (cancel.aborted) return onCancel();
 
     // The async wrapper turns a synchronous throw into a rejection.
-    (async () => provider.ask({ ...request, signal: abort.signal }))().then(
+    (async () => provider.ask(sent))().then(
       (result: ProviderResult | undefined) => {
         // Providers are plugins: whatever they return, this handler must not throw.
         const text = result?.status === "ok" && typeof result.text === "string" ? result.text : "";
@@ -125,7 +131,7 @@ export function callWithDeadline(
         const cost = isCost(result?.cost) ? result.cost : undefined;
         // A provider that blocks the thread holds the timer back too, so the
         // clock decides, not whichever callback happens to run first.
-        if (!settled && Date.now() >= request.deadlineAt) finish("timeout");
+        if (!settled && Date.now() >= sent.deadlineAt) finish("timeout");
         if (settled) {
           const durationMs = elapsed();
           // After the caller has seen the timeout and settled the call.
@@ -137,7 +143,7 @@ export function callWithDeadline(
       // The error itself is not kept: its message may quote the request.
       // After the wait it is not a late answer either: usually the provider has
       // just obeyed the abort signal.
-      () => finish(Date.now() >= request.deadlineAt ? "timeout" : "unavailable"),
+      () => finish(Date.now() >= sent.deadlineAt ? "timeout" : "unavailable"),
     );
   });
 }

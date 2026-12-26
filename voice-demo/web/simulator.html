@@ -58,7 +58,8 @@ const QUESTION = "Как объяснить на собеседовании, п�
 // The webhook secret comes in the address printed at start and stays in the browser.
 const secret = location.hash.slice(1);
 // ended: no more phrases here. live: the server may still hold the conversation.
-let session, messageId, ended, live = false, busy = false;
+// cameBack: the page was restored while a request was under way.
+let session, messageId, ended, live = false, busy = false, cameBack = false;
 
 function line(text, note, mine) {
   const li = document.createElement("li"), small = document.createElement("small");
@@ -138,8 +139,15 @@ async function say(phrase) {
     hints([]);
     line(String(error.message), await leave() ? "error, session ended / ошибка, сессия завершена" : NOT_ENDED);
   } finally {
-    busy = false;
+    free();
   }
+}
+
+function free() {
+  busy = false;
+  if (!cameBack) return;
+  cameBack = false;
+  restart();
 }
 
 function enter() {
@@ -161,7 +169,7 @@ async function restart() {
   if (busy) return;
   busy = true;
   const left = await leave();
-  busy = false;
+  busy = cameBack = false;
   // The old conversation stays on the page until the server has dropped it.
   if (left) enter();
   else line("Не удалось завершить прошлый разговор. / The previous conversation could not be ended.", NOT_ENDED);
@@ -169,7 +177,11 @@ async function restart() {
 $("again").onclick = restart;
 // Leaving the page cannot wait for the answer, so coming back to it checks again.
 addEventListener("pagehide", leave);
-addEventListener("pageshow", (event) => { if (event.persisted) restart(); });
+addEventListener("pageshow", (event) => {
+  if (!event.persisted) return;
+  if (busy) cameBack = true;
+  else restart();
+});
 for (const b of document.querySelectorAll("[data-set-lang]")) b.onclick = () => {
   document.documentElement.lang = document.documentElement.dataset.lang = b.dataset.setLang;
   try { localStorage.setItem("lang", b.dataset.setLang); } catch {}

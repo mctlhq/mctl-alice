@@ -13,7 +13,10 @@ export interface ProviderRequest {
   model: string;
   /** Epoch milliseconds after which the answer will not be spoken. */
   deadlineAt: number;
-  /** The user's question. Never log it. */
+  /**
+   * The user's question. Never log it. The skill empties this field when it
+   * stops waiting, so read it at once and keep no copy longer than needed.
+   */
   text: string;
   /** Aborted at the deadline and when the user ends the session. */
   signal: AbortSignal;

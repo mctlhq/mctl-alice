@@ -67,6 +67,8 @@ const NOT_TO = /^((ничего|никому|никуда|это|этого|пр
  * делать» are not imperatives, and «не объясните, как…» asks politely.
  */
 const DO_NOT = new RegExp(NOT_TO.source.replace("\\S+(", "(?!(объясн|подскаж|напомн|науч)|\\S*(ть|ти|чь|шь|ться|тись|чься|шься|ли|лись)( |$))\\S+("));
+/** «Я очень прошу не выносить это…, как мы договаривались»: a plea is an order too, unless something is asked before it. */
+const PLEA = /(^| )(прошу|попрошу|просьба|умоляю|требую) (\S+ ){0,3}не( |$)/;
 /** «Не надо» needs nothing, while «мне надо…» does. */
 const NEEDING = /(^| )(?<!(^| )не )(нужно|надо) /;
 const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|закрой|закрыть|хватит|стоп|прекра|останов|уйти|ухожу|выхожу|отключ|выключ|до завтра|пока( |$)|спасибо|благодар)/;
@@ -81,10 +83,15 @@ const FAREWELL = /(^| )(до свидания|до встречи|прощай(�
  * a farewell only there, elsewhere it means «while». The same goes for a
  * farewell with nothing asked before it, and for any other one that is not the
  * thing asked about: «до свидания, берегите себя», but not «как сказать до
- * свидания рекрутеру». Wishes after it make it a farewell even then.
+ * свидания рекрутеру».
  */
 const FAREWELL_LAST = new RegExp(`${FAREWELL.source.replace("(?= |$)", "$")}|(^| )пока$`);
-const WISHES = /(^| )(\S+(йте|ите|ьте|имся|емся)|(хорошего|доброго|приятного|отличного|удачного|прекрасного|всего|до)|всем|удачи|счастливо|пока|спасибо)( |$)/;
+/**
+ * What makes a farewell the thing asked about, by what follows it: whom it is
+ * said to, or where. No list of wishes is complete, so anything else, «береги
+ * себя» or «хорошего дня», makes it a farewell to the skill.
+ */
+const SAID_TO = /^ (рекрутер|работодател|начальни|руководител|директор|коллег|интервьюер|собеседни|команд|эйчар|кадрови|(в|на|по|при|после|перед|если|когда|или)( |$))/;
 const ABOUT_FAREWELL = /(^| )(как (\S+ ){0,2}(сказать|говорить|написать|писать)|слова|фраза|фразу|на|после|вместо)$/;
 /**
  * Thanks, or having understood something, runs to the end of the phrase or to
@@ -96,7 +103,7 @@ const ABOUT_FAREWELL = /(^| )(как (\S+ ){0,2}(сказать|говорить
 const STATEMENT = new RegExp(`(^| )(?<!(^| )не )(спасибо|благодарю|понял|поняла|понятно|ясно|знаю|(решила?|придумала?|помню|понимаю|представляю|слышала?|читала?|вспомнила?|выучила?|записала?|запомнила?|умею)(?=( (теперь|уже|сейчас|наконец( то)?|точно|вполне|очень|хорошо|прекрасно|отлично|вс[её]|и|так))* ${ASKING_WORD} )|уже (вс[её] )?(объяснил[аи]?|рассказал[аи]?|подсказал[аи]?|сказал[аи]?|ответил[аи]?|помог(л[аи])?|выяснила?|узнала?|разобралась|разобрался|нашла|наш[её]л))( .*?)??(?= а (?!как же (мне )?(приятно|хорошо|здорово|полезно|удобно|интересно|рад|рада) )${ASKING_WORD} |$)`, "g");
 
 /** «Я ухожу, потому что мне пора»: conjunctions with «что» and «как» in them ask nothing. */
-const CONJUNCTION = /(^| )(потому что|оттого что|так что|тем что|то что|того что|тому что|так как|тогда как|(после|до) того как|(перед|с) тем как|как и|как обычно|как всегда|как говорится|прежде чем|как только|как будто|что бы ни)(?= |$)/g;
+const CONJUNCTION = /(^| )(потому что|оттого что|так что|тем что|то что|того что|тому что|так как|тогда как|(после|до) того как|(перед|с) тем как|как и|как обычно|как (мы )?догов\S+|как (я )?(просила?|обещал[аи]?|обещано)|как всегда|как говорится|прежде чем|как только|как будто|что бы ни)(?= |$)/g;
 
 /** A plain no, to «Отправить?» above all. */
 const NO = /^(нет|нет (нет|не надо|не нужно|не хочу|не отправляй)|не надо|не нужно|не хочу|не согласен|не согласна|не буду|отмена|отмени|отменить|передумала?|я передумала?)$/;
@@ -116,6 +123,8 @@ const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " ").repl
 function refuses(phrase: string): boolean {
   if (NO.test(phrase) || NOT_AGREEING.test(phrase) || I_FORBID.test(phrase) || FORGET.test(phrase) || (NO_FIRST.test(phrase) && !asks(phrase)) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase) || FORBIDDING.test(phrase)) return true;
   if (DO_NOT.test(phrase) || (NOT_TO.test(phrase) && !asks(phrase))) return true;
+  const plea = PLEA.exec(phrase);
+  if (plea && !asks(phrase.slice(0, plea.index))) return true;
   if (NEGATION.test(phrase) && OWN_WORDS.test(phrase)) return true;
   const declined = DECLINING.exec(phrase);
   return !!declined && !asks(phrase.slice(0, declined.index));
@@ -128,7 +137,7 @@ function looksLikeQuestion(phrase: string): boolean {
   for (const farewell of phrase.matchAll(new RegExp(FAREWELL, "g"))) {
     const before = phrase.slice(0, farewell.index);
     const after = phrase.slice(farewell.index + farewell[0].length);
-    if (!asks(before) || !ABOUT_FAREWELL.test(before) || WISHES.test(after)) return false;
+    if (!asks(before) || !ABOUT_FAREWELL.test(before) || !SAID_TO.test(after)) return false;
   }
   if (FAREWELL_LAST.test(phrase) || (leaving && /(^| )(навыка?|отсюда)( |$)/.test(phrase))) return false;
   return asks(phrase) || (!leaving && NEEDING.test(phrase));

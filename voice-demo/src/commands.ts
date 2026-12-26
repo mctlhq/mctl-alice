@@ -74,7 +74,7 @@ const FAREWELL_LAST = new RegExp(FAREWELL.source.replace("( |$)", "$"));
  * does; «а как же приятно…» does not. «Не знаю, как…» and «не понятно, что…»
  * are questions.
  */
-const STATEMENT = new RegExp(`(^| )(?<!(^| )не )(спасибо|благодарю|понял|поняла|понятно|ясно|знаю|(решила?|придумала?|помню|понимаю|представляю|слышала?|читала?|вспомнила?|выучила?|умею)(?= (что|как|какой|какие|какую|чем) )|уже (вс[её] )?(объяснил[аи]?|рассказал[аи]?|подсказал[аи]?|сказал[аи]?|ответил[аи]?|помог(л[аи])?|выяснила?|узнала?|разобралась|разобрался|нашла|наш[её]л))( .*?)??(?= а (?!как же (мне )?(приятно|хорошо|здорово|полезно|удобно|интересно|рад|рада) )${ASKING_WORD} |$)`, "g");
+const STATEMENT = new RegExp(`(^| )(?<!(^| )не )(спасибо|благодарю|понял|поняла|понятно|ясно|знаю|(решила?|придумала?|помню|понимаю|представляю|слышала?|читала?|вспомнила?|выучила?|умею)(?= ${ASKING_WORD} )|уже (вс[её] )?(объяснил[аи]?|рассказал[аи]?|подсказал[аи]?|сказал[аи]?|ответил[аи]?|помог(л[аи])?|выяснила?|узнала?|разобралась|разобрался|нашла|наш[её]л))( .*?)??(?= а (?!как же (мне )?(приятно|хорошо|здорово|полезно|удобно|интересно|рад|рада) )${ASKING_WORD} |$)`, "g");
 
 /** «Я ухожу, потому что мне пора»: conjunctions with «что» and «как» in them ask nothing. */
 const CONJUNCTION = /(^| )(потому что|оттого что|так что|тем что|то что|того что|тому что|так как|тогда как|(после|до) того как|(перед|с) тем как|как и|как обычно|как всегда|как говорится|прежде чем|как только|как будто|что бы ни)(?= |$)/g;
@@ -113,7 +113,7 @@ const CHOICE = /^(?:(?:выбираю|выбери|хочу|давай|пуст�
 const withoutAddress = (raw: string) => normalise(raw).replace(/(^| )(пожалуйста|алиса)(?= |$)/g, "").trim();
 
 const UNHEARD = /(^| )не (поняла?|расслышала?|услышала?|слышу|слышно|понятно|ясно)( |$)/;
-const AGAINST = /(^| )(нет|ни|не|никогда|никому|никуда|нельзя|передума\S*|оставь|забудь|удали|сотри|отмен\S*)( |$)/;
+const AGAINST = /(^| )(нет|ни|не|никогда|никому|никуда|нельзя|против|передума\S*|оставь|забудь|удали|сотри|отмен\S*)( |$)/;
 
 /**
  * Whether an answer to «Отправить?» turns it down. Any negation does, wherever
@@ -123,11 +123,12 @@ const AGAINST = /(^| )(нет|ни|не|никогда|никому|никуда
  */
 export function turnsDown(raw: string, kind: Command["kind"]): boolean {
   const said = withoutAddress(raw);
-  // «Я не понял, не отправляй» says both; the no counts.
-  if (AGAINST.test(said.replace(UNHEARD, " "))) return true;
-  if (UNHEARD.test(said)) return false;
   const isCommand = !["question", "leaving", "other_phrase", "refuse"].includes(kind);
-  return (!isCommand && said.split(" ").length > 2);
+  // «Я не понял, я против» says both, so what is said besides decides.
+  const rest = said.replace(UNHEARD, " ").trim();
+  if (AGAINST.test(rest)) return true;
+  if (UNHEARD.test(said) && /(^| )(повтори|повторите|ещ[её] раз)( |$)/.test(rest)) return false;
+  return !isCommand && rest.split(/ +/).length > 2;
 }
 
 export function parseCommand(raw: string, providers: ProviderRegistry): Command {

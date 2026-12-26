@@ -184,7 +184,9 @@ export class InterviewSkill {
    */
   delivered(turn: Turn, reply: Reply): void {
     const session = this.sessions.get(turn.conversationKey);
-    if (!session?.turns.has(turn.messageId)) return;
+    // Once a newer message is here, the user spoke without this reply. Counting
+    // it late could turn a question about consent into consent.
+    if (!session?.turns.has(turn.messageId) || turn.messageId !== session.latestMessageId) return;
     for (const id of reply.names ?? []) session.disclosed.add(id);
     if (session.consent?.messageId === turn.messageId) session.consent.asked = true;
   }

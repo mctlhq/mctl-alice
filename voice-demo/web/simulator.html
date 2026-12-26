@@ -97,11 +97,17 @@ function send(phrase, options) {
 /** Ends the conversation on the server, so nothing said in it stays there. False when that could not be confirmed. */
 async function leave() {
   if (!live) return true;
+  // Another call may end this conversation first and a new one begin; a late
+  // answer about the old one says nothing about the new one.
+  const leaving = session;
+  let left = false;
   try {
     const res = await send("завершить", { keepalive: true });
     // 404: the stand was restarted, and with it every conversation is gone.
-    if (res.status === 404 || (res.ok && (await res.json()).response.end_session)) live = false;
+    if (res.status === 404 || (res.ok && (await res.json()).response.end_session)) left = true;
   } catch {} // Still live, so the caller reports it and can try again.
+  if (session !== leaving) return true;
+  if (left) live = false;
   return !live;
 }
 

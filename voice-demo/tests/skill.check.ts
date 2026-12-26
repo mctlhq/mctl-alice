@@ -109,6 +109,24 @@ test("consent asked for an earlier question does not cover a new one", async (t)
   assert.deepEqual(a.requests.map((r) => r.text), ["второй вопрос"]);
 });
 
+test("a reply delivered after a newer message does not name anyone any more", async (t) => {
+  const a = fake("a", () => ok("ответ а"));
+  const b = fake("b", () => ok("ответ б"));
+  const s = await stand([a, b]);
+  t.after(s.close);
+  await s.say("", 0);
+  const choose = parseTurn(dialogsRequest("Модель А", 1))!;
+  const chosen = await s.skill.handle(choose); // Names both models, but is stuck on the way.
+  await s.say(QUESTION, 2);
+  // The answer that names model B is lost as well.
+  await s.skill.handle(parseTurn(dialogsRequest("да", 3))!);
+  assert.match((await s.say("другой вариант", 4)).text, /сервис Б.*Отправить\?/);
+  s.skill.delivered(choose, chosen);
+  assert.match((await s.say("другой вариант", 5)).text, /Отправить\?/);
+  assert.equal(b.requests.length, 0);
+  assert.match((await s.say("да", 6)).text, /ответ б/);
+});
+
 test("entering again during a call aborts it and keeps nothing of it", async (t) => {
   const gate = deferred<ProviderResult>();
   const a = fake("a", () => gate.promise);

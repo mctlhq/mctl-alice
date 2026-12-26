@@ -66,7 +66,8 @@ To add a model, implement `Provider` and add it to the list given to
   user has asked anything. They count as named once that reply has been handed
   over. A provider that has not been named yet is named first and called only
   after a plain yes («да», «отправь», «согласен»); any other phrase sends
-  nothing. The skill knows what it said, not whether the user listened to the
+  nothing. «Нет», «не отправляй» and the like make the skill forget the
+  question. The skill knows what it said, not whether the user listened to the
   end.
 - **What is sent.** Only a phrase that asks or requests something, by a question
   word or a verb such as «расскажи». Its length does not matter. A refusal
@@ -80,8 +81,9 @@ To add a model, implement `Provider` and add it to the list given to
 - **Three seconds.** The wait is counted from the arrival of the request. Dialogs
   allows 4.5 s for the whole exchange. A late answer is dropped; only the fact
   and its cost are recorded, on the same call. While a model is answering, only
-  leaving or entering again changes the conversation, and both abort the call;
-  «повтори» waits for the same answer. After a timeout the provider is told to
+  leaving, entering again, a refusal, «новый вопрос» or another model changes the
+  conversation, and each of them aborts the call; «повтори» waits for the same
+  answer. After a timeout the provider is told to
   stop; «повтори» then makes a new call, counted separately, even if the provider
   has not stopped yet.
 - **Webhook secret.** Dialogs requests are not signed, so the last segment of the

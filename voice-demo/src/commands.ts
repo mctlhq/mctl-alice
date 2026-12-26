@@ -1,7 +1,7 @@
 import { normalise, type ProviderRegistry } from "./providers/registry.ts";
 
 export type Command =
-  | { kind: "finish" | "other" | "repeat" | "newQuestion" | "help" | "abilities" | "yes" | "question" | "leaving" | "other_phrase" }
+  | { kind: "finish" | "other" | "repeat" | "newQuestion" | "help" | "abilities" | "yes" | "refuse" | "question" | "leaving" | "other_phrase" }
   | { kind: "choose"; providerId: string };
 
 /**
@@ -10,7 +10,7 @@ export type Command =
  * Russian, but leaving also works in English: it must never be sent out as a
  * question.
  */
-const PHRASES: Array<[Exclude<Command["kind"], "choose" | "question" | "leaving" | "other_phrase">, RegExp]> = [
+const PHRASES: Array<[Exclude<Command["kind"], "choose" | "refuse" | "question" | "leaving" | "other_phrase">, RegExp]> = [
   ["finish", new RegExp("^(ну )?(вс[её] )?((давай(те)?|(я )?хочу|можно|(мне )?(уже )?(пора|надо|нужно)) )?("
     + "(заверш|законч)(и|ить|ай|айте|им|ите)|выйти|выйди|выход|выходи|выходим|закрой|закрыть|прекрати|прекратить|останови|остановись"
     + ")( на этом)?( (из |этот |эту |это )?(навыка?|разговора?|интервью|тренировк[уи]|репетици[юи]|диалога?|сесси[юи]|сеанса?|работу)?)?$"
@@ -75,20 +75,27 @@ const FAREWELL_LAST = new RegExp(FAREWELL.source.replace("( |$)", "$"));
 const STATEMENT = new RegExp(`(^| )(?<!(^| )не )(спасибо|благодарю|понял|поняла|понятно|ясно|знаю|(решила?|придумала?)(?= (что|как) ))( .*?)??(?= а (?!как же (мне )?(приятно|хорошо|здорово|полезно|удобно|интересно|рад|рада) )${ASKING_WORD} |$)`, "g");
 
 /** «Я ухожу, потому что мне пора»: conjunctions with «что» and «как» in them ask nothing. */
-const CONJUNCTION = /(^| )(потому что|оттого что|так что|тем что|то что|того что|тому что|так как|тогда как|(после|до) того как|(перед|с) тем как|прежде чем|как только|как будто|что бы ни)(?= |$)/g;
+const CONJUNCTION = /(^| )(потому что|оттого что|так что|тем что|то что|того что|тому что|так как|тогда как|(после|до) того как|(перед|с) тем как|как и|как обычно|как всегда|как говорится|прежде чем|как только|как будто|что бы ни)(?= |$)/g;
+
+/** A plain no, to «Отправить?» above all. */
+const NO = /^(нет|нет (нет|не надо|не нужно|не хочу|не отправляй)|не надо|не нужно|не хочу|не согласен|не согласна|не буду|отмена|отмени|отменить|передумала?|я передумала?)$/;
 
 const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " ").replace(CONJUNCTION, " "));
 
+/** The user does not want something sent, passed on or explained. */
+function refuses(phrase: string): boolean {
+  if (NO.test(phrase) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase) || FORBIDDING.test(phrase)) return true;
+  if (NEGATION.test(phrase) && OWN_WORDS.test(phrase)) return true;
+  const declined = DECLINING.exec(phrase);
+  return !!declined && !asks(phrase.slice(0, declined.index));
+}
+
 function looksLikeQuestion(phrase: string): boolean {
   // The skill speaks Russian only, so «please stop the session» is not for a model either.
-  if (!/[а-яё]/.test(phrase) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase) || FORBIDDING.test(phrase)) return false;
-  if (NEGATION.test(phrase) && OWN_WORDS.test(phrase)) return false;
-  if (ORDER_TO_STOP.test(phrase)) return false;
-  const declined = DECLINING.exec(phrase);
-  if (declined && !ASKING.test(phrase.slice(0, declined.index))) return false;
+  if (!/[а-яё]/.test(phrase) || ORDER_TO_STOP.test(phrase)) return false;
   const leaving = LEAVING.test(phrase);
   const farewell = FAREWELL.exec(phrase);
-  if (farewell && !ASKING.test(phrase.slice(0, farewell.index))) return false;
+  if (farewell && !asks(phrase.slice(0, farewell.index))) return false;
   if (FAREWELL_LAST.test(phrase) || (leaving && /(^| )(навыка?|отсюда)( |$)/.test(phrase))) return false;
   return asks(phrase) || (!leaving && NEEDING.test(phrase));
 }
@@ -106,5 +113,6 @@ export function parseCommand(raw: string, providers: ProviderRegistry): Command 
   // As it is first: the name itself may begin with «давай».
   const provider = providers.named(phrase) ?? providers.named(CHOICE.exec(phrase)?.[1] ?? "");
   if (provider) return { kind: "choose", providerId: provider.id };
+  if (refuses(said)) return { kind: "refuse" };
   return { kind: looksLikeQuestion(said) ? "question" : LEAVING.test(said) || FAREWELL.test(said) ? "leaving" : "other_phrase" };
 }

@@ -332,7 +332,7 @@ test("a late answer adds its cost to the same call, and a retry is a separate ca
   const gates = [deferred<ProviderResult>(), deferred<ProviderResult>()];
   let n = 0;
   const a = fake("a", () => gates[n++].promise);
-  const s = await stand([a, fake("b", () => ok("ответ б"))], { modelWaitMs: 60 });
+  const s = await stand([a, fake("b", () => ok("ответ б"))], { modelWaitMs: 400 });
   t.after(s.close);
   await s.enter();
   await s.say(QUESTION, 2);
@@ -378,12 +378,14 @@ test("finishing removes the context, also while a model is still answering", asy
 });
 
 test("an idle session is forgotten", async (t) => {
-  const s = await stand([fake("a", () => ok("ответ")), fake("b", () => ok("ответ б"))], { sessionIdleMs: 40 });
+  const s = await stand([fake("a", () => ok("ответ")), fake("b", () => ok("ответ б"))], { sessionIdleMs: 60_000 });
   t.after(s.close);
   await s.enter();
   await s.say(QUESTION, 2);
-  await sleep(60);
-  s.skill.expire();
+  // By the clock given, not the real one: a slow computer must not end it early.
+  s.skill.expire(Date.now() + 50_000);
+  assert.equal(s.skill.inspect().length, 1);
+  s.skill.expire(Date.now() + 60_000);
   assert.deepEqual(s.skill.inspect(), []);
   // Sent again from the very beginning, it still reaches no model.
   for (const [i, phrase] of ["", "Модель А", QUESTION, "другой вариант"].entries()) {
@@ -582,7 +584,7 @@ test("the longest allowed recipients are named in full, and longer ones are refu
   assert.throws(() => new ProviderRegistry([a, long("b", RECIPIENT_LIMIT + 1)]), /recipient/);
 });
 
-test("while a model is answering nothing but leaving changes the conversation or starts a call", async (t) => {
+test("while a model is answering no phrase starts another call", async (t) => {
   const gate = deferred<ProviderResult>();
   const a = fake("a", () => ok("ответ а"));
   const b = fake("b", () => gate.promise);
@@ -593,7 +595,7 @@ test("while a model is answering nothing but leaving changes the conversation or
   await s.say(QUESTION, 2);
   const pending = s.say("другой вариант", 3);
   await until(() => b.requests.length === 1);
-  for (const [i, phrase] of ["другой вариант", "другой вариант", "новый вопрос", "модель А", "да", "другой вопрос о себе"].entries()) {
+  for (const [i, phrase] of ["другой вариант", "другой вариант", "помощь", "ну ладно", "да", "как рассказать о себе"].entries()) {
     assert.match((await s.say(phrase, 4 + i)).text, /^Модель ещё отвечает/);
   }
   gate.resolve({ status: "unavailable", text: "", durationMs: 1 });
@@ -620,11 +622,11 @@ test("a caller without the webhook secret cannot reach a conversation", async (t
 
 test("an answer that blocks the thread past the deadline is late, not accepted", async (t) => {
   const a = fake("a", () => {
-    const end = Date.now() + 120;
+    const end = Date.now() + 500;
     while (Date.now() < end); // Holds back the deadline timer as well.
     return ok("ответ после срока", { amount: 1, currency: "USD" });
   });
-  const s = await stand([a, fake("b", () => ok("ответ б"))], { modelWaitMs: 50 });
+  const s = await stand([a, fake("b", () => ok("ответ б"))], { modelWaitMs: 400 });
   t.after(s.close);
   await s.enter();
   assert.match((await s.say(QUESTION, 2)).text, /не успела ответить/);
@@ -635,7 +637,7 @@ test("an answer that blocks the thread past the deadline is late, not accepted",
 
 test("a late answer with nothing to say aloud is logged as unavailable too", async (t) => {
   const gate = deferred<ProviderResult>();
-  const s = await stand([fake("a", () => gate.promise), fake("b", () => ok("ответ б"))], { modelWaitMs: 30 });
+  const s = await stand([fake("a", () => gate.promise), fake("b", () => ok("ответ б"))], { modelWaitMs: 400 });
   t.after(s.close);
   await s.enter();
   await s.say(QUESTION, 2);
@@ -647,11 +649,11 @@ test("a late answer with nothing to say aloud is logged as unavailable too", asy
 
 test("a failure that blocks the thread past the deadline is a timeout", async (t) => {
   const a = fake("a", () => {
-    const end = Date.now() + 120;
+    const end = Date.now() + 500;
     while (Date.now() < end);
     throw new Error("too late");
   });
-  const s = await stand([a, fake("b", () => ok("ответ б"))], { modelWaitMs: 50 });
+  const s = await stand([a, fake("b", () => ok("ответ б"))], { modelWaitMs: 400 });
   t.after(s.close);
   await s.enter();
   assert.match((await s.say(QUESTION, 2)).text, /не успела ответить/);
@@ -859,7 +861,7 @@ test("goodbyes, thanks and remarks are not sent, and short questions are", async
     assert.equal((await s.say(phrase, 2, { session: phrase })).end_session, true, phrase);
   }
   await s.enter();
-  const remarks = ["спасибо", "Спасибо большое!", "Спасибо, что помогли мне сегодня с ответом", "благодарю за очень полезный и подробный совет", "Не отправляй этот текст моделям", "Никому не показывай то, что я сказал", "Не пиши никуда, что я сказал", "Не храни то, что я сказал", "То, что я сейчас сказал, нельзя хранить", "Мои слова не для чужих, понял как важно", "Не используй мой голос, где бы то ни было", "Не рассказывайте, о чём я спросил", "Не надо никому говорить, как меня зовут", "Я запрещаю отправлять мой вопрос о том, как отвечать на собеседовании", "Я против, чтобы это отправляли, как бы ни просили", "Прекрати отправлять мои слова, что бы я ни сказал", "Спасибо, а как же приятно было услышать такой ответ", "Не надо мой вопрос отправлять", "Мне не нужно, чтобы это отправляли", "Не надо никому передавать, о чём я спросил", "Не отправь случайно, что я сказал", "Нельзя это отправлять, как ты не понимаешь", "Мне ничего не надо", "Я не хочу знать, как отвечать на собеседовании", "Я не хочу, чтобы ты объясняла, как отвечать на собеседовании", "Я не согласен, чтобы ты передавала другим то, о чём мы говорили", "Я не разрешаю использовать, что вы услышали", "Я ухожу, потому что мне пора на работу", "Мне пора, так как уже поздно", "До свидания или до встречи, как лучше говорить", "Не надо объяснять, как отвечать на собеседовании", "Мне не нужны советы, как себя вести", "Мне не нужно твоих советов", "Не надо мне ничего рассказывать", "Не надо", "Надо","Подскажи, как отвечать, до свидания", "Не отправляй, пожалуйста, мой вопрос, как отвечать на собеседовании", "Спасибо, теперь я понял, как отвечать на собеседовании", "Спасибо, а то я не знал, как отвечать на собеседовании", "Не отправляй мой вопрос о том, как отвечать на собеседовании", "Теперь понятно, что говорить", "Я знаю, как отвечать", "Никому не передавай то, что я сказал", "Я не хочу отправлять это, как мне быть", "Спасибо, что объяснили, как отвечать на собеседовании", "Сегодня у меня было очень длинное собеседование", "please stop the session", "Алиса, please stop the session", "how do I leave this skill", "ну ладно", "круто", "Алиса", "интересно получилось вчера"];
+  const remarks = ["спасибо", "Спасибо большое!", "Спасибо, что помогли мне сегодня с ответом", "благодарю за очень полезный и подробный совет", "Не отправляй этот текст моделям", "Никому не показывай то, что я сказал", "Не пиши никуда, что я сказал", "Не храни то, что я сказал", "То, что я сейчас сказал, нельзя хранить", "Мои слова не для чужих, понял как важно", "Не используй мой голос, где бы то ни было", "Не рассказывайте, о чём я спросил", "Не надо никому говорить, как меня зовут", "Я запрещаю отправлять мой вопрос о том, как отвечать на собеседовании", "Я против, чтобы это отправляли, как бы ни просили", "Прекрати отправлять мои слова, что бы я ни сказал", "Спасибо, а как же приятно было услышать такой ответ", "Не надо мой вопрос отправлять", "Мне не нужно, чтобы это отправляли", "Не надо никому передавать, о чём я спросил", "Не отправь случайно, что я сказал", "Нельзя это отправлять, как ты не понимаешь", "Мне ничего не надо", "Я не хочу знать, как отвечать на собеседовании", "Я не хочу, чтобы ты объясняла, как отвечать на собеседовании", "Я не согласен, чтобы ты передавала другим то, о чём мы говорили", "Я не разрешаю использовать, что вы услышали", "Я ухожу, потому что мне пора на работу", "Мне пора, так как уже поздно", "Как и раньше, я не согласен, чтобы ты передавала другим то, о чём мы говорили", "Я ухожу, как и обещал", "До свидания или до встречи, как лучше говорить", "Не надо объяснять, как отвечать на собеседовании", "Мне не нужны советы, как себя вести", "Мне не нужно твоих советов", "Не надо мне ничего рассказывать", "Не надо", "Надо","Подскажи, как отвечать, до свидания", "Не отправляй, пожалуйста, мой вопрос, как отвечать на собеседовании", "Спасибо, теперь я понял, как отвечать на собеседовании", "Спасибо, а то я не знал, как отвечать на собеседовании", "Не отправляй мой вопрос о том, как отвечать на собеседовании", "Теперь понятно, что говорить", "Я знаю, как отвечать", "Никому не передавай то, что я сказал", "Я не хочу отправлять это, как мне быть", "Спасибо, что объяснили, как отвечать на собеседовании", "Сегодня у меня было очень длинное собеседование", "please stop the session", "Алиса, please stop the session", "how do I leave this skill", "ну ладно", "круто", "Алиса", "интересно получилось вчера"];
   let id = 2;
   for (const phrase of remarks) {
     const reply = await s.say(phrase, id++);
@@ -867,7 +869,7 @@ test("goodbyes, thanks and remarks are not sent, and short questions are", async
     assert.equal(reply.end_session, false);
   }
   assert.equal(a.requests.length, 0);
-  const questions = ["Как торговаться", "Расскажи о себе", "Почему ушёл?", "Почему нас не отправляют на собеседования", "Надо ли говорить о зарплате", "Почему не надо говорить о зарплате", "Я не хочу называть зарплату, как ответить", "Я решил сменить работу, как это объяснить", "Как объяснить уход, потому что меня спросят", "Почему меня не взяли, потому что я молчал", "О чём не стоит говорить на собеседовании", "Мне надо не волноваться, как быть", "Я не знаю, как отвечать", "Не понятно, как отвечать на вопрос о слабостях", "Мне не ясно, что говорить о зарплате", "Стоит ли отправлять резюме повторно", "Спасибо, а как же мне отвечать на вопрос о зарплате", "Почему не такой ответ", "Не знаю, как лучше задать мой вопрос", "Что делать, если не прошёл собеседование", "Понял, а что говорить о зарплате", "Мне нужно рассказать о слабых сторонах", "Спасибо за ответ, а как рассказать о слабостях", "Что сказать вместо до свидания в конце"];
+  const questions = ["Как торговаться", "Расскажи о себе", "Почему ушёл?", "Почему нас не отправляют на собеседования", "Надо ли говорить о зарплате", "Почему не надо говорить о зарплате", "Я не хочу называть зарплату, как ответить", "Я решил сменить работу, как это объяснить", "Как объяснить уход, потому что меня спросят", "Почему меня не взяли, потому что я молчал", "О чём не стоит говорить на собеседовании", "Мне надо не волноваться, как быть", "Я не знаю, как отвечать", "Не понятно, как отвечать на вопрос о слабостях", "Мне не ясно, что говорить о зарплате", "Стоит ли отправлять резюме повторно", "Спасибо, а как же мне отвечать на вопрос о зарплате", "Почему не такой ответ", "Как и зачем рассказывать о хобби", "Не знаю, как лучше задать мой вопрос", "Что делать, если не прошёл собеседование", "Понял, а что говорить о зарплате", "Мне нужно рассказать о слабых сторонах", "Спасибо за ответ, а как рассказать о слабостях", "Что сказать вместо до свидания в конце"];
   for (const phrase of questions) {
     await s.say(phrase, id++);
     await s.say("новый вопрос", id++);
@@ -929,6 +931,44 @@ test("a model is chosen by its button, its name or an alias, however many words 
   const [first, second] = demoProviders();
   for (const clash of [{ name: "модель Первая" }, { name: "Модель А" }, { aliases: ["ПЕРВАЯ"] }, { aliases: ["модель а"] }, { aliases: ["…"] }, { id: first.id }]) {
     assert.throws(() => new ProviderRegistry([first, { ...second, ...clash }]), JSON.stringify(clash));
+  }
+});
+
+test("a refusal makes the skill forget the question, in the middle of consent as well", async (t) => {
+  const a = fake("a", () => ok("ответ а"));
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  for (const refusal of ["Нет", "Не надо", "Нет, не отправляй", "Не хочу", "Отмена", "Никому не показывай то, что я сказал"]) {
+    const ids = { session: refusal };
+    await s.say("", 0, ids);
+    await s.skill.handle(parseTurn(dialogsRequest("Модель А", 1, ids))!); // Lost, so consent is needed.
+    assert.match((await s.say(QUESTION, 2, ids)).text, /Отправить\?/);
+    assert.match((await s.say(refusal, 3, ids)).text, /никуда не отправляю/, refusal);
+    for (const [i, phrase] of ["повтори", "да", "другой вариант"].entries()) {
+      assert.match((await s.say(phrase, 4 + i, ids)).text, /Задайте вопрос/, `${refusal}, ${phrase}`);
+    }
+  }
+  assert.equal(a.requests.length, 0);
+  assert.ok(s.skill.inspect().every((held) => !held.holdsText));
+});
+
+test("a new question, another model or a refusal during a call aborts it and is not lost", async (t) => {
+  for (const [phrase, reply, model] of [["Новый вопрос", /Задайте новый вопрос/, "а"], ["Модель Б", /Выбрана модель Б/, "б"], ["Не отправляй", /никуда не отправляю/, "а"]] as const) {
+    const gate = deferred<ProviderResult>();
+    let first = true;
+    const a = fake("a", () => { if (!first) return ok("ответ а"); first = false; return gate.promise; });
+    const s = await stand([a, fake("b", () => ok("ответ б"))]);
+    t.after(s.close);
+    await s.enter();
+    const pending = s.say(QUESTION, 2);
+    await until(() => a.requests.length === 1);
+    assert.match((await s.say(phrase, 3)).text, reply);
+    assert.equal(a.requests[0].signal.aborted, true);
+    assert.match((await pending).text, /устарел/);
+    gate.resolve(ok("старый ответ"));
+    await until(() => s.totals()["demo-a"].late === 1);
+    assert.match((await s.say("другой вариант", 4)).text, /Задайте вопрос/, phrase);
+    assert.match((await s.say("Как вести себя", 5)).text, new RegExp(`ответ ${model}`), phrase);
   }
 });
 

@@ -60,7 +60,8 @@ interface Session {
    * The model call the skill is waiting for, at most one per session. After
    * the wait the provider is told to stop, but it may go on for a while; a
    * «повтори» then is a new call and is counted as one. Until the wait ends, only
-   * leaving or entering again changes the conversation, and both abort it, so an answer always meets the state
+   * leaving, entering again, a refusal, a new question or another model changes
+   * the conversation, and each of them aborts it, so an answer always meets the state
    * it was asked in.
    */
   inFlight?: Promise<Outcome>;
@@ -284,12 +285,16 @@ export class InterviewSkill {
 
   /** Entering again keeps nothing: neither the replies, nor the model, nor who has been named. */
   private startOver(session: Session): void {
-    session.cancel.abort();
-    session.cancel = new AbortController();
-    session.inFlight = undefined;
+    this.abandonCall(session);
     session.missed = false;
     session.phase = "choose";
     this.forgetAll(session);
+  }
+
+  private abandonCall(session: Session): void {
+    session.cancel.abort();
+    session.cancel = new AbortController();
+    session.inFlight = undefined;
   }
 
   private forgetAll(session: Session): void {
@@ -320,9 +325,12 @@ export class InterviewSkill {
       return { reply: this.say(`${INTRO} ${this.askChoice()}`, this.choiceButtons()), outcome: "started" };
     }
     const command = parseCommand(turn.command, this.providers);
+    // Of what is said during a call only this changes the conversation, and it
+    // aborts the call: its answer would no longer be the one asked for.
+    if (session.inFlight && ["choose", "newQuestion", "refuse"].includes(command.kind)) this.abandonCall(session);
     if (session.inFlight) {
       if (command.kind === "repeat") return session.inFlight.then(({ reply }) => ({ reply, outcome: "answer_awaited" }));
-      return { reply: this.say("Модель ещё отвечает. Скажите «повтори», чтобы услышать ответ, или «завершить»."), outcome: "still_answering" };
+      return { reply: this.say("Модель ещё отвечает. Скажите «повтори», чтобы услышать ответ, «новый вопрос» или «завершить»."), outcome: "still_answering" };
     }
     // A session this process does not know: the stand was restarted. It starts from
     // the beginning whatever was said, so it takes a new choice and a new
@@ -368,6 +376,7 @@ export class InterviewSkill {
         };
       case "choose": return this.choose(session, this.providers.get(command.providerId));
       case "newQuestion": return this.newQuestion(session);
+      case "refuse": return this.refuse(session);
       case "other": return this.other(session, turn, deadlineAt);
       case "repeat": return this.repeat(session, turn, deadlineAt);
       case "yes":
@@ -408,6 +417,14 @@ export class InterviewSkill {
       + (next ? ` Если потом скажете «другой вариант», ${this.recipientOf(next, "этот же вопрос", false)}` : "")
       + " Задайте вопрос о собеседовании.";
     return { reply: { ...this.say(text, ["Завершить"]), names: [provider.id, ...(next ? [next.id] : [])] }, outcome: "model_chosen" };
+  }
+
+  /** «Нет», «не отправляй»: the question goes, so that no later phrase can send it after all. */
+  private refuse(session: Session): Outcome {
+    this.forgetQuestion(session);
+    session.phase = session.selected ? "question" : "choose";
+    const next = session.selected ? "Задайте другой вопрос" : this.askChoice().replace(/\.$/, "");
+    return { reply: this.say(`Хорошо, никуда не отправляю и вопрос не храню. ${next} или скажите «завершить».`, ["Завершить"]), outcome: "refused_by_user" };
   }
 
   private newQuestion(session: Session): Outcome {
@@ -464,7 +481,7 @@ export class InterviewSkill {
     session.phase = "confirm";
     session.pending = provider;
     session.consent = { messageId: turn.messageId, asked: false };
-    return { reply: this.say(`${this.recipientOf(provider, "Вопрос")} Отправить?`, ["Да", "Завершить"]), outcome: "consent_asked" };
+    return { reply: this.say(`${this.recipientOf(provider, "Вопрос")} Отправить?`, ["Да", "Нет", "Завершить"]), outcome: "consent_asked" };
   }
 
   /** Makes one model call. A turn gets here at most once: a repeated delivery is answered in `handle`. */
@@ -490,8 +507,8 @@ export class InterviewSkill {
     counted.settle(status, call.cost);
     this.log(logLine({ event: "call", session: ref, turn: messageId, provider: provider.id, outcome: status, duration_ms: call.durationMs, cost: call.cost ? "known" : "unknown" }));
 
-    // The user left or entered again while the model was thinking. After a new
-    // entry the session lives on, so the old request must not end it.
+    // The user left or moved on while the model was thinking. Unless they left,
+    // the session lives on, so the old request must not end it.
     if (status === "cancelled") return { reply: this.isClosed(session) ? this.bye() : this.say(OUTDATED), outcome: "answer_dropped" };
 
     if (status !== "ok") {

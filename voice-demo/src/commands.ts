@@ -16,6 +16,8 @@ const PHRASES: Array<[Exclude<Command["kind"], "choose" | "refuse" | "question" 
     + ")( на этом)?( (из |этот |эту |это )?(навыка?|разговора?|интервью|тренировк[уи]|репетици[юи]|диалога?|сесси[юи]|сеанса?|работу)?)?$"
     + "|^(ну |вс[её] )?(хватит|достаточно|стоп|пока|до свидания|finish|stop|exit|quit)$")],
   ["other", /^((а )?(давай |дай |покажи |хочу )?((ещ[её] )?(один )?другой (вариант|ответ)|ещ[её] (один )?вариант|другую модель|другая модель)|спроси другую модель)$/],
+  // «Повтори вопрос» too: the skill never says the question back, so it can only
+  // mean asking it again, which is what the skill offers after a failure.
   ["repeat", /^((попробуй |попробовать |давай |повтори |повторить )?ещ[её] раз|повтори|повторить|повтори (ответ|вопрос))$/],
   ["newQuestion", /^((давай )?(новый|другой|следующий) вопрос|задать (новый|другой) вопрос)$/],
   ["help", /^(помощь|помоги|справка|как (тобой|этим) пользоваться)$/],
@@ -89,7 +91,10 @@ const FAREWELL = /(^| )(до свидания|до встречи|прощай(�
  * thing asked about: «до свидания, берегите себя», but not «как сказать до
  * свидания рекрутеру».
  */
-const FAREWELL_LAST = new RegExp(`${FAREWELL.source.replace("(?= |$)", "$")}|(^| )пока($| (всем|всего|удачи|счастливо|спасибо|береги|берегите|увидимся|созвонимся|хорошего|доброго|до (свидания|встречи|завтра))( |$))`);
+const WISH = "(всем|удачи|счастливо|спасибо|береги|берегите|увидимся|созвонимся|всего (доброго|хорошего)|(хорошего|доброго|приятного) (дня|вечера|утра|отдыха)|доброй ночи|до (свидания|встречи|завтра))";
+const FAREWELL_LAST = new RegExp(`${FAREWELL.source.replace("(?= |$)", "$")}|(^| )пока($| ${WISH}( |$))`);
+/** «Ладно, пока», «пока, хорошего дня» on their own end the conversation; «пока хорошего предложения нет» does not. */
+const GOODBYE = new RegExp(`^(ну |ладно |хорошо |вс[её] |спасибо )*пока( ${WISH}( |$).*)?$`);
 /**
  * What makes a farewell the thing asked about, by what follows it: whom it is
  * said to, or where. No list of wishes is complete, so anything else, «береги
@@ -118,6 +123,8 @@ const NO_FIRST = /^(ну |да |лучше |ой )*нет( |$)/;
 const I_FORBID = /(^| )(запрещаю|возражаю|я против (этого|чтобы|(\S+ )?(отправки|передачи|пересылки|хранения)))( |$)/;
 /** «Забудь», «сотри мой вопрос»: an order to the skill at any moment, not only at «Отправить?». */
 const FORGET = /^(ну |вс[её] |лучше |нет |тогда |я передумала? )*(забудь|забудьте|сотри|сотрите|удали|удалите|убери|уберите|отмени|отмените|оставь|оставьте)( |$)/;
+/** The same after something else, if it says what to forget: «как отвечать? удали мой вопрос». */
+const FORGET_THIS = /(^| )(забудь|сотри|удали|убери|отмени)(те)? (\S+ ){0,3}(вопрос|запрос|разговор|текст|слова|данные|это|вс[её])( |$)/;
 /** Not agreeing «чтобы…» is a refusal even after a word that asks: «как мы договорились, я не согласен, чтобы…». */
 const NOT_AGREEING = /(^| )не (согласен|согласна|разрешаю|позволяю|хочу|желаю) чтобы( |$)/;
 
@@ -125,12 +132,13 @@ const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " ").repl
 
 /** The user does not want something sent, passed on or explained. */
 function refuses(phrase: string): boolean {
-  if (NO.test(phrase) || NOT_AGREEING.test(phrase) || I_FORBID.test(phrase) || FORGET.test(phrase) || (NO_FIRST.test(phrase) && !asks(phrase)) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase) || FORBIDDING.test(phrase)) return true;
+  if (NO.test(phrase) || NOT_AGREEING.test(phrase) || I_FORBID.test(phrase) || FORGET.test(phrase) || FORGET_THIS.test(phrase) || (NO_FIRST.test(phrase) && !asks(phrase)) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase) || FORBIDDING.test(phrase)) return true;
   if (DO_NOT.test(phrase) || (NOT_TO.test(phrase) && !asks(phrase))) return true;
   if (STOP_SENDING.test(phrase) || SECRET.test(phrase)) return true;
   const plea = PLEA.exec(phrase);
-  // «Как отвечать? Прошу не хранить это» pleads, «как сказать, что я прошу не…» does not.
-  if (plea && !/(^| )(что|если|когда|почему|зачем)( \S+)?$/.test(phrase.slice(0, plea.index))) return true;
+  // Told about means asked before it as well: «если я прошу не хранить это, как…» pleads.
+  // «Как отвечать? Прошу не хранить это» does too, «как сказать, что я прошу не…» does not.
+  if (plea && (!asks(phrase.slice(0, plea.index)) || !/(^| )(что|если|когда|почему|зачем)( \S+)?$/.test(phrase.slice(0, plea.index)))) return true;
   if (NEGATION.test(phrase) && OWN_WORDS.test(phrase)) return true;
   const declined = DECLINING.exec(phrase);
   return !!declined && !asks(phrase.slice(0, declined.index));
@@ -182,7 +190,7 @@ export function parseCommand(raw: string, providers: ProviderRegistry): Command 
     // «Спасибо, да» may well mean «спасибо, не надо», so thanks make no consent.
     if (pattern.test(kind === "yes" ? said : phrase)) return { kind };
   }
-  if (FAREWELL.test(said) && !asks(said)) return { kind: "finish" };
+  if ((FAREWELL.test(said) || GOODBYE.test(said)) && !asks(said)) return { kind: "finish" };
   // As it is first: the name itself may begin with «давай».
   const provider = providers.named(phrase) ?? providers.named(CHOICE.exec(phrase)?.[1] ?? "");
   if (provider) return { kind: "choose", providerId: provider.id };

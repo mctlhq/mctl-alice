@@ -109,10 +109,13 @@ function looksLikeQuestion(phrase: string): boolean {
 
 const CHOICE = /^(?:(?:выбираю|выбери|хочу|давай|пусть будет) )?(.+)$/;
 
-export const beginsWithNo = (raw: string) => NO_FIRST.test(normalise(raw));
+/** What was said without turning to anyone: «Алиса, нет» is «нет». */
+const withoutAddress = (raw: string) => normalise(raw).replace(/(^| )(пожалуйста|алиса)(?= |$)/g, "").trim();
+
+export const beginsWithNo = (raw: string) => NO_FIRST.test(withoutAddress(raw));
 
 export function parseCommand(raw: string, providers: ProviderRegistry): Command {
-  const said = normalise(raw).replace(/(^| )(пожалуйста|алиса)(?= |$)/g, "").trim();
+  const said = withoutAddress(raw);
   const phrase = said.replace(/(^| )(большое )?спасибо( большое)?(?= |$)/g, "").trim();
   for (const [kind, pattern] of PHRASES) {
     // «Спасибо, да» may well mean «спасибо, не надо», so thanks make no consent.

@@ -58,7 +58,8 @@ const QUESTION = "Как объяснить на собеседовании, п�
 // The webhook secret comes in the address printed at start and stays in the browser.
 const secret = location.hash.slice(1);
 // ended: no more phrases here. live: the server may still hold the conversation.
-let session, messageId, ended, live = false, restarting = false;
+// shown: the latest message whose reply is on the page.
+let session, messageId, ended, live = false, restarting = false, shown = -1;
 
 function line(text, note, mine) {
   const li = document.createElement("li"), small = document.createElement("small");
@@ -118,6 +119,7 @@ async function say(phrase) {
   // A reply counts only while its conversation is the current one and goes on.
   const outdated = () => session !== mine || ended;
   if (phrase) line(phrase, "", true);
+  const id = messageId; // As send() takes it.
   const started = performance.now();
   try {
     const res = await send(phrase);
@@ -136,9 +138,11 @@ async function say(phrase) {
     if ($("aloud").checked) {
       const u = new SpeechSynthesisUtterance(response.tts);
       u.lang = "ru-RU";
-      speechSynthesis.cancel();
+      // An answer that comes after the reply to something newer waits its turn.
+      if (id > shown) speechSynthesis.cancel();
       speechSynthesis.speak(u);
     }
+    shown = Math.max(shown, id);
   } catch (error) {
     if (outdated()) return;
     // Dialogs also ends the session when a reply does not arrive.
@@ -152,6 +156,7 @@ async function say(phrase) {
 function enter() {
   session = crypto.randomUUID();
   messageId = 0;
+  shown = -1;
   ended = false;
   live = true;
   $("talk").replaceChildren();

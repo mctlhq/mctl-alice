@@ -938,7 +938,7 @@ test("a refusal makes the skill forget the question, in the middle of consent as
   const a = fake("a", () => ok("ответ а"));
   const s = await stand([a, fake("b", () => ok("ответ б"))]);
   t.after(s.close);
-  for (const refusal of ["Нет", "Нет, спасибо", "Спасибо, не надо", "Отмена, спасибо", "Да нет", "Нет, я передумал", "Нет, мне уже объяснили, как отвечать на собеседовании", "Как мы договорились, я не согласен, чтобы ты передавала это другим", "Не надо", "Нет, не отправляй", "Не хочу", "Отмена", "Никому не показывай то, что я сказал"]) {
+  for (const refusal of ["Нет", "Нет, спасибо", "Спасибо, не надо", "Отмена, спасибо", "Да нет", "Нет, я передумал", "Нет, мне уже объяснили, как отвечать на собеседовании", "Алиса, нет, мне уже объяснили, как отвечать", "Как мы договорились, я не согласен, чтобы ты передавала это другим", "Не надо", "Нет, не отправляй", "Не хочу", "Отмена", "Никому не показывай то, что я сказал"]) {
     const ids = { session: refusal };
     await s.say("", 0, ids);
     await s.skill.handle(parseTurn(dialogsRequest("Модель А", 1, ids))!); // Lost, so consent is needed.
@@ -970,6 +970,21 @@ test("a new question, another model or a refusal during a call aborts it and is 
     assert.match((await s.say("другой вариант", 4)).text, /Задайте вопрос/, phrase);
     assert.match((await s.say("Как вести себя", 5)).text, new RegExp(`ответ ${model}`), phrase);
   }
+});
+
+test("a gap drops the old question at once, whatever phrase shows it", async (t) => {
+  const a = fake("a", () => ok("ответ а"));
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.enter();
+  await s.say(QUESTION, 2);
+  assert.deepEqual(s.skill.inspect(), [{ phase: "asked", holdsText: true }]);
+  await s.say("помощь", 4); // Overtakes message 3, «новый вопрос».
+  assert.deepEqual(s.skill.inspect(), [{ phase: "question", holdsText: false }]);
+  assert.match((await s.say("новый вопрос", 3)).text, /устарел/);
+  assert.match((await s.say(QUESTION, 2)).text, /устарел/);
+  assert.match((await s.say("повтори", 5)).text, /не дошла/);
+  assert.equal(a.requests.length, 1);
 });
 
 test("the warning about a gap counts only once it has been handed over", async (t) => {

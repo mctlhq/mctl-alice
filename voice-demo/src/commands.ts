@@ -1,7 +1,9 @@
 import { normalise, type ProviderRegistry } from "./providers/registry.ts";
 
 export type Command =
-  | { kind: "finish" | "other" | "newQuestion" | "help" | "abilities" | "yes" | "refuse" | "question" | "other_phrase" }
+  | { kind: "finish" | "other" | "newQuestion" | "help" | "abilities" | "yes" | "refuse" | "other_phrase" }
+  /** `unsure`: something typed after it was not understood. */
+  | { kind: "question"; unsure?: true }
   /** `surely`: «я ухожу, потому что…» and not just «спасибо». */
   | { kind: "leaving"; surely?: true }
   /** `ofQuestion`: «повтори вопрос» may mean asking it again or saying it back. */
@@ -274,5 +276,8 @@ export function understand(phrase: string, utterance: string, providers: Provide
   });
   const after = kinds.includes("question") ? kinds.slice(kinds.indexOf("question") + 1) : [];
   if (after.includes("refuse")) return { kind: "refuse" };
-  return after.includes("finish") ? { kind: "leaving", surely: true } : { kind: "question" };
+  if (after.includes("finish")) return { kind: "leaving", surely: true };
+  // «Как отвечать? Это только для нас двоих.» may be a refusal of any wording,
+  // or say more about the question, so the user is asked.
+  return after.includes("other_phrase") ? { kind: "question", unsure: true } : { kind: "question" };
 }

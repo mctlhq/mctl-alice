@@ -240,7 +240,10 @@ export class InterviewSkill {
     // delivered again must not take back a newer question.
     const aboutIt = session.question !== undefined && turn.messageId >= session.questionId;
     if (aboutIt && ["question", "leaving", "other_phrase"].includes(said.kind)) session.doubted = true;
-    if (aboutIt && (said.kind === "refuse" || (said.kind === "leaving" && said.surely))) {
+    // Under the id of «Отправить?» it may be the answer to that, and there most
+    // of what is not a yes is a no.
+    const declined = session.phase === "confirm" && turn.messageId === session.last?.messageId && turnsDown(turn.command, said.kind);
+    if (aboutIt && (declined || said.kind === "refuse" || (said.kind === "leaving" && said.surely))) {
       this.takeBack(session);
       // The latest reply may be the answer to that question. It is not kept
       // for another delivery either.
@@ -336,6 +339,7 @@ export class InterviewSkill {
    * buttons that the question has not gone.
    */
   private offers(session: Session): string[] {
+    if (session.phase === "confirm") return ["Повтори", "Завершить"];
     if (session.phase !== "asked" || !session.lastAsked) return ["Завершить"];
     if (session.lastAnswer) return session.lastAnswer.buttons;
     return ["Повтори", ...(this.providers.next(session.lastAsked.id, session.answeredBy) ? ["Другой вариант"] : []), "Завершить"];
@@ -472,6 +476,7 @@ export class InterviewSkill {
     }
     session.question = question;
     session.questionId = turn.messageId;
+    session.doubted = !!command.unsure;
     return this.ask(session, turn, session.selected!, deadlineAt);
   }
 

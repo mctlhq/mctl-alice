@@ -55,6 +55,8 @@ interface Session {
    */
   consent?: { messageId: number; asked: boolean };
   question?: string;
+  /** Something was said about this question that the skill did not understand; only «да» sends it now. */
+  doubted: boolean;
   lastAsked?: Provider;
   /**
    * The model call the skill is waiting for, at most one per session. After
@@ -267,7 +269,7 @@ export class InterviewSkill {
 
   private open(key: string, now: number): Session {
     const session: Session = {
-      key, ref: randomUUID(), phase: "choose", touchedAt: now, latestMessageId: -1, entryMessageId: -1, missed: false,
+      key, ref: randomUUID(), phase: "choose", touchedAt: now, latestMessageId: -1, entryMessageId: -1, missed: false, doubted: false,
       answeredBy: new Set(), disclosed: new Set(), cancel: new AbortController(),
     };
     this.sessions.set(key, session);
@@ -321,6 +323,7 @@ export class InterviewSkill {
 
   private forgetQuestion(session: Session): void {
     session.pending = session.consent = session.question = session.lastAsked = session.lastAnswer = undefined;
+    session.doubted = false;
     session.answeredBy.clear();
   }
 
@@ -349,12 +352,10 @@ export class InterviewSkill {
         outcome: "gap",
       };
     }
-    // Something longer that was not understood may well have been a refusal:
-    // «пусть это останется между нами». No list of those is complete, so from
-    // here on the question goes nowhere without a new «да».
-    if (session.question !== undefined && ["question", "leaving", "other_phrase"].includes(command.kind) && turnsDown(turn.command, command.kind)) {
-      session.disclosed.clear();
-    }
+    // What was not understood may well have been a refusal: «пусть это
+    // останется между нами». No list of those is complete, so from here on the
+    // question goes nowhere without a new «да», whoever has been named.
+    if (session.question !== undefined && ["question", "leaving", "other_phrase"].includes(command.kind)) session.doubted = true;
     // Of what is said during a call only this changes the conversation, and it
     // aborts the call: its answer would no longer be the one asked for.
     if (session.inFlight && ["choose", "newQuestion", "refuse"].includes(command.kind)) this.abandonCall(session);
@@ -409,6 +410,7 @@ export class InterviewSkill {
           const answersConsent = PLAIN_ANSWER.test(turn.utterance) && session.consent?.asked && turn.messageId === session.consent.messageId + 1;
           if (!answersConsent) return this.askConsent(session, turn, session.pending!);
           session.disclosed.add(session.pending!.id);
+          session.doubted = false;
           return this.ask(session, turn, session.pending!, deadlineAt);
         }
         return { reply: this.say(this.hint(session)), outcome: "not_understood" };
@@ -479,9 +481,10 @@ export class InterviewSkill {
   /**
    * The only place that sends text out. A provider the user has not been told
    * about in an earlier reply is named first, and nothing is sent until «да».
+   * The same goes for a question the user has said something unclear about.
    */
   private ask(session: Session, turn: Turn, provider: Provider, deadlineAt: number): Outcome | Promise<Outcome> {
-    if (!session.disclosed.has(provider.id)) return this.askConsent(session, turn, provider);
+    if (session.doubted || !session.disclosed.has(provider.id)) return this.askConsent(session, turn, provider);
     session.phase = "asked";
     session.pending = session.consent = undefined;
     session.lastAsked = provider;

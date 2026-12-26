@@ -88,6 +88,12 @@ const OUTDATED = "Этот запрос уже устарел. Продолжи�
 const INTRO = "Здравствуйте! Это «Пробное интервью», демонстрационная версия. "
   + "Задайте вопрос о собеседовании, а потом сравните ответы двух моделей.";
 
+/** What will be heard of an answer: "" when only punctuation is left after markup is removed and the text is cut. */
+function toSpeech(answer: string): string {
+  const spoken = shorten(speakable(answer.slice(0, RAW_ANSWER_LIMIT)), ANSWER_LIMIT);
+  return /[\p{L}\p{N}]/u.test(spoken) ? spoken : "";
+}
+
 const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** Covers everything a turn says, so a repeated delivery is one that differs in nothing. */
 function fingerprint({ conversationKey: _key, messageId: _id, ...content }: Turn): string {
@@ -154,11 +160,12 @@ export class InterviewSkill {
       this.record(session, turn, "conflict");
       return Promise.resolve(this.say("Не разобрала. Повторите, пожалуйста."));
     }
-    // An overtaken message is out of date, except an entry not seen before:
+    // The latest message itself was handled above, unless an entry has replaced
+    // it since. An overtaken message is out of date, except an entry not seen before:
     // it still has to drop what was said before it. An entry delivered again
     // must not, or it would wipe the conversation it began.
     const newEntry = turn.isNew && turn.messageId > (session?.entryMessageId ?? -1);
-    if (session && turn.messageId < session.latestMessageId && !newEntry) {
+    if (session && turn.messageId <= session.latestMessageId && !newEntry) {
       this.record(session, turn, "stale");
       return Promise.resolve(this.say(OUTDATED));
     }
@@ -302,6 +309,11 @@ export class InterviewSkill {
       return this.askConsent(session, turn, session.pending!);
     }
     switch (command.kind) {
+      case "unclear":
+        return {
+          reply: this.say("Не поняла, вы хотите выйти? Тогда скажите «завершить». А вопрос скажите полнее, пока я никуда его не отправила."),
+          outcome: "unclear",
+        };
       // Moderation expects a summary for the first and a list of commands for the second.
       case "abilities":
         return {
@@ -418,6 +430,7 @@ export class InterviewSkill {
     const call = await callWithDeadline(
       provider,
       { sessionId: ref, turnId, model: provider.id, deadlineAt, text: session.question! },
+      toSpeech,
       session.cancel.signal,
       (late, durationMs) => {
         // The text is gone already; only the fact and the cost are kept.
@@ -425,10 +438,7 @@ export class InterviewSkill {
         this.log(logLine({ event: "late", session: ref, turn: messageId, provider: provider.id, outcome: late.status, duration_ms: durationMs, cost: late.cost ? "known" : "unknown" }));
       },
     );
-    // What will be heard decides: after markup is removed and the text is cut,
-    // there may be nothing left but punctuation.
-    const spoken = shorten(speakable(call.text.slice(0, RAW_ANSWER_LIMIT)), ANSWER_LIMIT);
-    const status = call.status === "ok" && !/[\p{L}\p{N}]/u.test(spoken) ? "unavailable" : call.status;
+    const { status, text: spoken } = call;
     counted.settle(status, call.cost);
     this.log(logLine({ event: "call", session: ref, turn: messageId, provider: provider.id, outcome: status, duration_ms: call.durationMs, cost: call.cost ? "known" : "unknown" }));
 

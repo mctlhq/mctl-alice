@@ -48,8 +48,10 @@ export class CallLedger {
     let costKnown = false;
     const addCost = (cost: Cost | undefined): void => {
       if (costKnown || !isCost(cost)) return;
+      const sum = (totals.cost.known[cost.currency] ?? 0) + cost.amount;
+      if (!Number.isFinite(sum)) return; // Too large to add up: stays unknown rather than spoiling the total.
       costKnown = true;
-      totals.cost.known[cost.currency] = (totals.cost.known[cost.currency] ?? 0) + cost.amount;
+      totals.cost.known[cost.currency] = sum;
       totals.cost.unknownCalls--;
     };
     return {
@@ -87,7 +89,7 @@ export interface CallOutcome {
 }
 
 /**
- * Asks a provider and stops waiting at the deadline or on cancellation,
+ * Asks a provider, returns what can be spoken of its answer and stops waiting at the deadline or on cancellation,
  * whether or not the provider honours the abort signal. An answer that comes
  * afterwards is reported to `onLate` without its text and is otherwise
  * dropped.
@@ -99,6 +101,7 @@ export interface CallOutcome {
 export function callWithDeadline(
   provider: Provider,
   request: Omit<ProviderRequest, "signal">,
+  toSpeech: (answer: string) => string,
   cancel: AbortSignal,
   onLate: (result: Pick<ProviderResult, "status" | "cost">, durationMs: number) => void,
 ): Promise<CallOutcome> {
@@ -126,8 +129,8 @@ export function callWithDeadline(
     (async () => provider.ask(sent))().then(
       (result: ProviderResult | undefined) => {
         // Providers are plugins: whatever they return, this handler must not throw.
-        const text = result?.status === "ok" && typeof result.text === "string" ? result.text : "";
-        const status = text.trim() ? "ok" : "unavailable";
+        const text = result?.status === "ok" && typeof result.text === "string" ? toSpeech(result.text) : "";
+        const status = text ? "ok" : "unavailable";
         const cost = isCost(result?.cost) ? result.cost : undefined;
         // A provider that blocks the thread holds the timer back too, so the
         // clock decides, not whichever callback happens to run first.

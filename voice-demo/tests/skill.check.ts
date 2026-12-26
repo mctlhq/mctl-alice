@@ -420,9 +420,12 @@ test("an entry that was overtaken still drops what was said before it, but only 
   assert.match(await enter(), /^Здравствуйте/);
   assert.equal(a.requests[0].signal.aborted, true);
   assert.match((await pending).text, /устарел/);
+  assert.match((await s.say(QUESTION, 3)).text, /устарел/); // Nor right after the entry that replaced it.
   assert.match((await s.say("другой вариант", 4)).text, /Выберите/);
 
-  // Delivered again later, it does not wipe the conversation it began. Nor does the very first one.
+  // The overtaken question, delivered again, is not taken for a new message.
+  assert.match((await s.say(QUESTION, 3)).text, /устарел/);
+  // Delivered again later, the entry does not wipe the conversation it began. Nor does the very first one.
   await s.say("Модель Б", 5);
   assert.match(await enter(), /устарел/);
   assert.match((await s.say("", 0)).text, /устарел/);
@@ -619,6 +622,18 @@ test("an answer that blocks the thread past the deadline is late, not accepted",
   assert.deepEqual({ timeout, answered, cost }, { timeout: 1, answered: 0, cost: { known: { USD: 1 }, unknownCalls: 0 } });
 });
 
+test("a late answer with nothing to say aloud is logged as unavailable too", async (t) => {
+  const gate = deferred<ProviderResult>();
+  const s = await stand([fake("a", () => gate.promise), fake("b", () => ok("ответ б"))], { modelWaitMs: 30 });
+  t.after(s.close);
+  await s.enter();
+  await s.say(QUESTION, 2);
+  gate.resolve(ok("sil <[5000]>"));
+  await until(() => s.totals()["demo-a"].late === 1);
+  const late = s.lines.map((l) => JSON.parse(l)).find((l) => l.event === "late");
+  assert.equal(late.outcome, "unavailable");
+});
+
 test("a failure that blocks the thread past the deadline is a timeout", async (t) => {
   const a = fake("a", () => {
     const end = Date.now() + 120;
@@ -656,6 +671,9 @@ test("a cost that arrives after any number of other calls is still counted, once
   const odd = ledger.begin("demo-a");
   odd.settle("ok", { amount: Number.NaN, currency: "USD" });
   ledger.begin("demo-a").settle("ok", { amount: 1, currency: ["USD"] as unknown as string });
+  // Two valid costs whose sum is not a number any more.
+  for (let i = 0; i < 2; i++) ledger.begin("demo-b").settle("ok", { amount: 1e308, currency: "USD" });
+  assert.deepEqual(ledger.totals()["demo-b"].cost, { known: { USD: 1e308 }, unknownCalls: 1 });
   assert.deepEqual(ledger.totals()["demo-a"], {
     calls: 5_003, ok: 5_002, unavailable: 0, timeout: 1, cancelled: 0, pending: 0, late: 1,
     cost: { known: { USD: 5_002 }, unknownCalls: 2 },
@@ -792,11 +810,32 @@ test("leaving in English, politely or with punctuation ends the session and send
   const a = fake("a", () => ok("ответ"));
   const s = await stand([a, fake("b", () => ok("ответ б"))]);
   t.after(s.close);
-  for (const phrase of ["Finish", "stop", "Exit!", "quit", "завершить,навык", "Завершить, пожалуйста!", "Алиса, хватит"]) {
+  for (const phrase of [
+    "Finish", "stop", "Exit!", "quit", "завершить,навык", "Завершить, пожалуйста!", "Алиса, хватит", "Выйти из навыка", "Выход из навыка",
+    "Всё, давай закончим", "Я хочу закончить", "Закончить на этом", "Закрой навык", "Завершите сеанс", "Пока", "До свидания",
+  ]) {
     await s.enter({ session: phrase });
     assert.equal((await s.say(phrase, 2, { session: phrase })).end_session, true);
   }
   assert.equal(a.requests.length, 0);
+});
+
+test("an unknown way of leaving is asked about, and a question that mentions it is sent", async (t) => {
+  const a = fake("a", () => ok("ответ"));
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.enter();
+  for (const [i, phrase] of ["выключи этот навык", "мне надоело хватит уже", "отключись"].entries()) {
+    assert.match((await s.say(phrase, 2 + i)).text, /скажите «завершить»/, phrase);
+  }
+  assert.equal(a.requests.length, 0);
+  assert.deepEqual(s.skill.inspect(), [{ phase: "question", holdsText: false }]);
+  const questions = ["Как закончить рассказ о себе", "Почему я решил уйти из компании", "Стоит ли завершить рассказ вопросом", "Расскажи про мой уход и завершение проекта в прошлом году"];
+  for (const [i, phrase] of questions.entries()) {
+    await s.say(phrase, 10 + 2 * i);
+    await s.say("новый вопрос", 11 + 2 * i);
+  }
+  assert.deepEqual(a.requests.map((r) => r.text), questions);
 });
 
 test("a full stand turns new users away and keeps the conversations it has", async (t) => {

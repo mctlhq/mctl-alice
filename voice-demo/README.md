@@ -68,6 +68,8 @@ To add a model, implement `Provider` and add it to the list given to
   after a plain yes («да», «отправь», «согласен»); any other phrase sends
   nothing. The skill knows what it said, not whether the user listened to the
   end.
+- **Leaving by voice.** Many phrases end the conversation. A short one that only
+  sounds like leaving is asked about and is not sent to a model.
 - **Three seconds.** The wait is counted from the arrival of the request. Dialogs
   allows 4.5 s for the whole exchange. A late answer is dropped; only the fact
   and its cost are recorded, on the same call. While a model is

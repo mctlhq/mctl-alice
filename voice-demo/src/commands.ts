@@ -1,7 +1,9 @@
 import { normalise, type ProviderRegistry } from "./providers/registry.ts";
 
 export type Command =
-  | { kind: "finish" | "other" | "repeat" | "newQuestion" | "help" | "abilities" | "yes" | "refuse" | "question" | "leaving" | "other_phrase" }
+  | { kind: "finish" | "other" | "newQuestion" | "help" | "abilities" | "yes" | "refuse" | "question" | "leaving" | "other_phrase" }
+  /** `ofQuestion`: «повтори вопрос» may mean asking it again or saying it back. */
+  | { kind: "repeat"; ofQuestion?: true }
   | { kind: "choose"; providerId: string };
 
 /**
@@ -16,9 +18,7 @@ const PHRASES: Array<[Exclude<Command["kind"], "choose" | "refuse" | "question" 
     + ")( на этом)?( (из |этот |эту |это )?(навыка?|разговора?|интервью|тренировк[уи]|репетици[юи]|диалога?|сесси[юи]|сеанса?|работу)?)?$"
     + "|^(ну |вс[её] )?(хватит|достаточно|стоп|пока|до свидания|finish|stop|exit|quit)$")],
   ["other", /^((а )?(давай |дай |покажи |хочу )?((ещ[её] )?(один )?другой (вариант|ответ)|ещ[её] (один )?вариант|другую модель|другая модель)|спроси другую модель)$/],
-  // «Повтори вопрос» too: the skill never says the question back, so it can only
-  // mean asking it again, which is what the skill offers after a failure.
-  ["repeat", /^((попробуй |попробовать |давай |повтори |повторить )?ещ[её] раз|повтори|повторить|повтори (ответ|вопрос))$/],
+  ["repeat", /^((попробуй |попробовать |давай |повтори |повторить )?ещ[её] раз|повтори|повторить|повтори ответ)$/],
   ["newQuestion", /^((давай )?(новый|другой|следующий) вопрос|задать (новый|другой) вопрос)$/],
   ["help", /^(помощь|помоги|справка|как (тобой|этим) пользоваться)$/],
   ["abilities", /^что (ты )?(умеешь|можешь)$/],
@@ -91,7 +91,7 @@ const FAREWELL = /(^| )(до свидания|до встречи|прощай(�
  * thing asked about: «до свидания, берегите себя», but not «как сказать до
  * свидания рекрутеру».
  */
-const WISH = "(всем|удачи|счастливо|спасибо|береги|берегите|увидимся|созвонимся|всего (доброго|хорошего)|(хорошего|доброго|приятного) (дня|вечера|утра|отдыха)|доброй ночи|до (свидания|встречи|завтра))";
+const WISH = "(всем|удачи|счастливо|спасибо|береги|берегите|увидимся|созвонимся|всего ((вам|тебе|всем) )?(доброго|хорошего)|(хорош|добр|приятн|удачн|отличн|прекрасн)(ого|его|ей|ой|ых|их) ((вам|тебе|всем) )?(дня|вечера|утра|отдыха|ночи|недели|выходных|\\S+$)|до (свидания|встречи|завтра))";
 const FAREWELL_LAST = new RegExp(`${FAREWELL.source.replace("(?= |$)", "$")}|(^| )пока($| ${WISH}( |$))`);
 /** «Ладно, пока», «пока, хорошего дня» on their own end the conversation; «пока хорошего предложения нет» does not. */
 const GOODBYE = new RegExp(`^(ну |ладно |хорошо |вс[её] |спасибо )*пока( ${WISH}( |$).*)?$`);
@@ -117,6 +117,8 @@ const CONJUNCTION = /(^| )(потому что|оттого что|так что
 /** A plain no, to «Отправить?» above all. */
 const NO = /^(нет|нет (нет|не надо|не нужно|не хочу|не отправляй)|не надо|не нужно|не хочу|не согласен|не согласна|не буду|отмена|отмени|отменить|передумала?|я передумала?)$/;
 
+/** «Как отвечать на собеседовании? Нет, не надо»: what was asked is taken back. */
+const NO_LAST = /(^| )нет (спасибо|(лучше )?не (надо|нужно|стоит|хочу|отправляй))$/;
 /** «Нет, я передумал», «да нет, не стоит»: a no at the beginning, unless something is asked after it. */
 const NO_FIRST = /^(ну |да |лучше |ой )*нет( |$)/;
 /** «Я запрещаю отправку»: whoever says it means the skill, whatever is forbidden. */
@@ -132,13 +134,16 @@ const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " ").repl
 
 /** The user does not want something sent, passed on or explained. */
 function refuses(phrase: string): boolean {
-  if (NO.test(phrase) || NOT_AGREEING.test(phrase) || I_FORBID.test(phrase) || FORGET.test(phrase) || FORGET_THIS.test(phrase) || (NO_FIRST.test(phrase) && !asks(phrase)) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase) || FORBIDDING.test(phrase)) return true;
+  if (NO.test(phrase) || NO_LAST.test(phrase) || FORGET.test(phrase) || FORGET_THIS.test(phrase) || (NO_FIRST.test(phrase) && !asks(phrase)) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase) || FORBIDDING.test(phrase)) return true;
   if (DO_NOT.test(phrase) || (NOT_TO.test(phrase) && !asks(phrase))) return true;
   if (STOP_SENDING.test(phrase) || SECRET.test(phrase)) return true;
-  const plea = PLEA.exec(phrase);
-  // Told about means asked before it as well: «если я прошу не хранить это, как…» pleads.
-  // «Как отвечать? Прошу не хранить это» does too, «как сказать, что я прошу не…» does not.
-  if (plea && (!asks(phrase.slice(0, plea.index)) || !/(^| )(что|если|когда|почему|зачем)( \S+)?$/.test(phrase.slice(0, plea.index)))) return true;
+  // «Как сказать, что я не хочу, чтобы меня переводили» only tells about it.
+  // «Как отвечать? Прошу не хранить это» and «если я прошу не хранить это, как…» do not.
+  for (const will of [NOT_AGREEING.exec(phrase), I_FORBID.exec(phrase), PLEA.exec(phrase)]) {
+    if (!will) continue;
+    const before = phrase.slice(0, will.index);
+    if (!asks(before) || !/(^| )(что|если|когда|почему|зачем)( \S+)?$/.test(before)) return true;
+  }
   if (NEGATION.test(phrase) && OWN_WORDS.test(phrase)) return true;
   const declined = DECLINING.exec(phrase);
   return !!declined && !asks(phrase.slice(0, declined.index));
@@ -186,6 +191,7 @@ export function parseCommand(raw: string, providers: ProviderRegistry): Command 
   if (raw.length > PHRASE_LIMIT) return { kind: "other_phrase" };
   const said = withoutAddress(raw);
   const phrase = said.replace(/(^| )(большое )?спасибо( большое)?(?= |$)/g, "").trim();
+  if (/^(повтори|повторить) вопрос$/.test(phrase)) return { kind: "repeat", ofQuestion: true };
   for (const [kind, pattern] of PHRASES) {
     // «Спасибо, да» may well mean «спасибо, не надо», so thanks make no consent.
     if (pattern.test(kind === "yes" ? said : phrase)) return { kind };

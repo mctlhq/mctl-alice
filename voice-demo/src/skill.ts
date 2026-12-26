@@ -356,6 +356,8 @@ export class InterviewSkill {
     // для нас двоих». No list of those is complete, so from here on the
     // question goes nowhere without a new «да», whoever has been named.
     if (session.question !== undefined && ["question", "leaving", "other_phrase"].includes(command.kind)) session.doubted = true;
+    // «Повтори вопрос» may ask to hear it, so it sends nothing without «да».
+    if (command.kind === "repeat" && command.ofQuestion && session.question !== undefined && !session.lastAnswer && !session.inFlight) session.doubted = true;
     // Of what is said during a call only this changes the conversation, and it
     // aborts the call: its answer would no longer be the one asked for.
     if (session.inFlight && ["choose", "newQuestion", "refuse"].includes(command.kind)) this.abandonCall(session);

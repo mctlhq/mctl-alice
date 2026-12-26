@@ -1,7 +1,9 @@
 import { normalise, type ProviderRegistry } from "./providers/registry.ts";
 
 export type Command =
-  | { kind: "finish" | "other" | "newQuestion" | "help" | "abilities" | "yes" | "refuse" | "question" | "leaving" | "other_phrase" }
+  | { kind: "finish" | "other" | "newQuestion" | "help" | "abilities" | "yes" | "refuse" | "question" | "other_phrase" }
+  /** `surely`: «я ухожу, потому что…» and not just «спасибо». */
+  | { kind: "leaving"; surely?: true }
   /** `ofQuestion`: «повтори вопрос» may mean asking it again or saying it back. */
   | { kind: "repeat"; ofQuestion?: true }
   | { kind: "choose"; providerId: string };
@@ -137,6 +139,8 @@ const FORGET_THIS = /(^| )(забудь|сотри|удали|убери|отм�
 const NO_CONSENT = /(^| )не (даю|давала?|дам) (\S+ )?(согласи|разрешени)/;
 /** «Как отвечать на собеседовании, я передумал»; «как сказать, что я передумал» asks. */
 const CHANGED_MIND = /(^| )я передумала?$/;
+/** «Стоп, я больше не хочу продолжать». */
+const NO_MORE = /(^| )я (больше )?не (хочу|буду|могу) (больше )?продолжать$/;
 /** Not agreeing «чтобы…» is a refusal even after a word that asks: «как мы договорились, я не согласен, чтобы…». */
 const NOT_AGREEING = /(^| )не (согласен|согласна|разрешаю|позволяю|хочу|желаю) чтобы( |$)/;
 
@@ -150,7 +154,7 @@ const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " ").repl
 const TELLING = new RegExp(`(^| )(что|если|когда|почему|зачем)( (очень|я|мы|он|она|они|меня|мне|нас|нам))?$|(^| )(попросить|просить|потребовать|сказать|написать|ответить) ${PEOPLE}\\S*$`);
 const tellsAbout = (before: string) => asks(before) && TELLING.test(before) && !/(^| )(если|знаешь|знаете|вот|слушай|слушайте) что( \S+)?$/.test(before);
 
-const WILL = [REFUSING, ABOUT_SENDING, FORBIDDING, NO_CONSENT, NOT_AGREEING, I_FORBID, PLEA, FORGET_THIS, STOP_SENDING, SECRET, CHANGED_MIND].map((pattern) => new RegExp(pattern, "g"));
+const WILL = [REFUSING, ABOUT_SENDING, FORBIDDING, NO_CONSENT, NOT_AGREEING, I_FORBID, PLEA, FORGET_THIS, STOP_SENDING, SECRET, CHANGED_MIND, NO_MORE].map((pattern) => new RegExp(pattern, "g"));
 
 /** The user does not want something sent, passed on or explained. */
 function refuses(phrase: string): boolean {
@@ -227,7 +231,9 @@ export function parseCommand(raw: string, providers: ProviderRegistry): Command 
   if (provider) return { kind: "choose", providerId: provider.id };
   // Without the thanks too: «нет, спасибо».
   if (refuses(said) || NO.test(phrase)) return { kind: "refuse" };
-  return { kind: looksLikeQuestion(said) ? "question" : LEAVING.test(said) || FAREWELL.test(said) ? "leaving" : "other_phrase" };
+  if (looksLikeQuestion(said)) return { kind: "question" };
+  if (!LEAVING.test(said) && !FAREWELL.test(said)) return { kind: "other_phrase" };
+  return I_AM_LEAVING.test(said) || ORDER_TO_STOP.test(said) || FAREWELL.test(said) ? { kind: "leaving", surely: true } : { kind: "leaving" };
 }
 
 const QUOTED = /«[^»]*»|"[^"]*"|“[^”]*”|„[^“”]*[“”]/g;
@@ -251,9 +257,9 @@ export function understand(phrase: string, utterance: string, providers: Provide
   if (command.kind !== "question" && (own === utterance || parseCommand(own, providers).kind !== "question")) return command;
   const sentences = own.split(/[.?!…]+/).filter((sentence) => /\p{L}/u.test(sentence));
   const kinds = sentences.map((sentence) => {
-    const { kind } = parseCommand(sentence, providers);
-    // «Спасибо!» after a question is no goodbye, «я ухожу» is.
-    return kind === "leaving" && I_AM_LEAVING.test(withoutAddress(sentence)) ? "finish" : kind;
+    const said = parseCommand(sentence, providers);
+    // «Спасибо!» after a question is no goodbye, «стоп, я устал» is.
+    return said.kind === "leaving" && said.surely ? "finish" : said.kind;
   });
   const after = kinds.includes("question") ? kinds.slice(kinds.indexOf("question") + 1) : [];
   if (after.includes("refuse")) return { kind: "refuse" };

@@ -34,6 +34,11 @@ const PHRASES: Array<[Exclude<Command["kind"], "choose" | "refuse" | "question" 
  * does ask: it is what people come to rehearse. A phrase that refuses, speaks of leaving the skill or ends
  * with a farewell is never sent, whatever other words it has.
  */
+/**
+ * Twice the longest question. Nobody says more in one phrase, and the patterns
+ * below take time that grows with the square of the length.
+ */
+const PHRASE_LIMIT = 1_000;
 const SENDING = "(отправ(ля)?|отсыла|отосла|посыла|посла|пересыла|пересла|переда(ва)?)(й|йте|ть|ь|ьте|ить|ли|ляли)";
 /** Not sending one's own words is always meant for the skill, however it is put: «я запрещаю отправлять мой вопрос…». */
 const ABOUT_SENDING = new RegExp(`(^| )(запрещаю|запрещено|против|отказываюсь|возражаю)( |$).*${SENDING}( |$)|(^| )${SENDING} (.* )?(мой|этот|мои|эти|свой) (вопрос|текст|слова|запрос|данные)( |$)`);
@@ -56,6 +61,12 @@ const DECLINING = /(^| )не (надо|нужно|нужны|нужен|нужн
 const ORDER_TO_STOP = /^(ну |вс[её] |давай )*(закрой|заверши|закончи|прекрати|останови|выключи|отключи|хватит|стоп|достаточно)(те|сь|тесь)?( |$)/;
 /** «Не разглашать», «не выноси это за пределы разговора»: an order, unless something is asked. */
 const NOT_TO = /^((ничего|никому|никуда|это|этого|прошу|просьба|тебя|вас|только|но|и) )*не (?!(мои|твои|свои|наши|ваши|эти|они|если|или|почти|очень|теперь|здесь|есть|весь|только)( |$))\S+(и|ите|ь|ьте)(ся|сь)?( |$)/;
+/**
+ * An imperative alone is one whatever is added to it: «не выноси это, как мы
+ * договаривались». «Не говорить о зарплате или…» and «не взяли на работу, что
+ * делать» are not imperatives, and «не объясните, как…» asks politely.
+ */
+const DO_NOT = new RegExp(NOT_TO.source.replace("\\S+(", "(?!(объясн|подскаж|напомн|науч)|\\S*(ть|ти|чь|шь|ться|тись|чься|шься|ли|лись)( |$))\\S+("));
 /** «Не надо» needs nothing, while «мне надо…» does. */
 const NEEDING = /(^| )(?<!(^| )не )(нужно|надо) /;
 const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|закрой|закрыть|хватит|стоп|прекра|останов|уйти|ухожу|выхожу|отключ|выключ|до завтра|пока( |$)|спасибо|благодар)/;
@@ -73,7 +84,7 @@ const FAREWELL = /(^| )(до свидания|до встречи|прощай(�
  * свидания рекрутеру». Wishes after it make it a farewell even then.
  */
 const FAREWELL_LAST = new RegExp(`${FAREWELL.source.replace("(?= |$)", "$")}|(^| )пока$`);
-const WISHES = /(^| )(\S+(йте|ите|имся|емся)|всем|удачи|счастливо|пока|спасибо)( |$)/;
+const WISHES = /(^| )(\S+(йте|ите|ьте|имся|емся)|(хорошего|доброго|приятного|отличного|удачного|прекрасного|всего|до)|всем|удачи|счастливо|пока|спасибо)( |$)/;
 const ABOUT_FAREWELL = /(^| )(как (\S+ ){0,2}(сказать|говорить|написать|писать)|слова|фраза|фразу|на|после|вместо)$/;
 /**
  * Thanks, or having understood something, runs to the end of the phrase or to
@@ -104,7 +115,7 @@ const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " ").repl
 /** The user does not want something sent, passed on or explained. */
 function refuses(phrase: string): boolean {
   if (NO.test(phrase) || NOT_AGREEING.test(phrase) || I_FORBID.test(phrase) || FORGET.test(phrase) || (NO_FIRST.test(phrase) && !asks(phrase)) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase) || FORBIDDING.test(phrase)) return true;
-  if (NOT_TO.test(phrase) && !asks(phrase)) return true;
+  if (DO_NOT.test(phrase) || (NOT_TO.test(phrase) && !asks(phrase))) return true;
   if (NEGATION.test(phrase) && OWN_WORDS.test(phrase)) return true;
   const declined = DECLINING.exec(phrase);
   return !!declined && !asks(phrase.slice(0, declined.index));
@@ -138,6 +149,7 @@ const AGAINST = /(^| )(нет|ни|не|никогда|никому|никуда
  * having heard the question, or a short «ага», is no answer yet.
  */
 export function turnsDown(raw: string, kind: Command["kind"]): boolean {
+  if (raw.length > PHRASE_LIMIT) return true;
   const said = withoutAddress(raw);
   const isCommand = !["question", "leaving", "other_phrase", "refuse"].includes(kind);
   // «Я не понял, я против» says both, so what is said besides decides.
@@ -148,6 +160,7 @@ export function turnsDown(raw: string, kind: Command["kind"]): boolean {
 }
 
 export function parseCommand(raw: string, providers: ProviderRegistry): Command {
+  if (raw.length > PHRASE_LIMIT) return { kind: "other_phrase" };
   const said = withoutAddress(raw);
   const phrase = said.replace(/(^| )(большое )?спасибо( большое)?(?= |$)/g, "").trim();
   for (const [kind, pattern] of PHRASES) {

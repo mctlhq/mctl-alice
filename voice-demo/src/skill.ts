@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { CallLedger, callWithDeadline } from "./calls.ts";
-import { parseCommand, turnsDown } from "./commands.ts";
+import { parseCommand, takenBack, turnsDown } from "./commands.ts";
 import { TEXT_LIMIT, shorten, speakable, type Reply, type Turn } from "./dialogs.ts";
 import { logLine, type LogSink } from "./log.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
@@ -338,7 +338,9 @@ export class InterviewSkill {
     if (turn.isNew) {
       return { reply: this.say(`${INTRO} ${this.askChoice()}`, this.choiceButtons()), outcome: "started" };
     }
-    const said = parseCommand(turn.command, this.providers);
+    const phrase = parseCommand(turn.command, this.providers);
+    const back = phrase.kind === "question" ? takenBack(turn.utterance, this.providers) : undefined;
+    const said = back ? { kind: back } : phrase;
     // «Отправить?» is waiting for an answer, and most of what is not a yes is a no.
     const command = session.phase === "confirm" && turnsDown(turn.command, said.kind) ? { kind: "refuse" as const } : said;
     if (session.missed && session.selected && ["question", "other", "repeat", "yes"].includes(command.kind)) {

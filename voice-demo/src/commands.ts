@@ -62,7 +62,7 @@ const DECLINING = /(^| )не (надо|нужно|нужны|нужен|нужн
 /** An order to stop is for the skill, whatever is added to it: «закрой этот разговор, я уже решил, что отвечать». */
 const ORDER_TO_STOP = /^(ну |вс[её] |давай )*(закрой|заверши|закончи|прекрати|останови|выключи|отключи|хватит|стоп|достаточно)(те|сь|тесь)?( |$)/;
 /** «Не разглашать», «не выноси это за пределы разговора»: an order, unless something is asked. */
-const NOT_TO = /^((ничего|никому|никуда|это|этого|прошу|просьба|тебя|вас|только|но|и) )*не (?!(мои|твои|свои|наши|ваши|эти|они|если|или|почти|очень|теперь|здесь|есть|весь|только)( |$))\S+(и|ите|ь|ьте)(ся|сь)?( |$)/;
+const NOT_TO = /^((ничего|никому|никуда|это|этого|прошу|просьба|тебя|вас|только|но|и) )*не (?!(мои|твои|свои|наши|ваши|эти|они|если|или|почти|очень|теперь|здесь|есть|весь|только)( |$)|\S+ли(сь)?( |$))\S+(и|ите|ь|ьте)(ся|сь)?( |$)/;
 /**
  * An imperative alone is one whatever is added to it: «не выноси это, как мы
  * договаривались». «Не говорить о зарплате или…» and «не взяли на работу, что
@@ -88,7 +88,8 @@ const FAREWELL = /(^| )(до свидания|до встречи|прощай(�
  * question about farewells, so the user is asked rather than let go. «Пока» is
  * a farewell only there or before a wish, elsewhere it means «while». «До
  * завтра» is one only on its own: «что подготовить до завтра» sounds the same
- * as a question with a goodbye after it. The same goes for a
+ * as a question with a goodbye after it, unless it was typed: see `takenBack`.
+ * The same goes for a
  * farewell with nothing asked before it, and for any other one that is not the
  * thing asked about: «до свидания, берегите себя», but not «как сказать до
  * свидания рекрутеру».
@@ -139,11 +140,13 @@ const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " ").repl
 
 /**
  * Whether what follows is only told about: «как сказать, что я…», «как попросить
- * рекрутера: …». «Если что, я…» and «если
+ * рекрутера: …». «Если что, я…», «знаешь что, …» and «если
  * можно, …» introduce the user's own will.
  */
 const TELLING = new RegExp(`(^| )(что|если|когда|почему|зачем)( (очень|я|мы|он|она|они|меня|мне|нас|нам))?$|(^| )(попросить|просить|потребовать|сказать|написать|ответить) ${PEOPLE}\\S*$`);
-const tellsAbout = (before: string) => asks(before) && TELLING.test(before) && !/(^| )если что( \S+)?$/.test(before);
+const tellsAbout = (before: string) => asks(before) && TELLING.test(before) && !/(^| )(если|знаешь|знаете|вот|слушай|слушайте) что( \S+)?$/.test(before);
+
+const WILL = [REFUSING, ABOUT_SENDING, FORBIDDING, NO_CONSENT, NOT_AGREEING, I_FORBID, PLEA, FORGET_THIS, STOP_SENDING, SECRET].map((pattern) => new RegExp(pattern, "g"));
 
 /** The user does not want something sent, passed on or explained. */
 function refuses(phrase: string): boolean {
@@ -151,9 +154,10 @@ function refuses(phrase: string): boolean {
   if (DO_NOT.test(phrase) || (NOT_TO.test(phrase) && !asks(phrase))) return true;
   // «Как сказать, что я не хочу, чтобы меня переводили» only tells about it.
   // «Как отвечать? Прошу не хранить это» and «если я прошу не хранить это, как…» do not.
-  for (const pattern of [REFUSING, ABOUT_SENDING, FORBIDDING, NO_CONSENT, NOT_AGREEING, I_FORBID, PLEA, FORGET_THIS, STOP_SENDING, SECRET]) {
-    const will = pattern.exec(phrase);
-    if (will && !tellsAbout(phrase.slice(0, will.index))) return true;
+  for (const pattern of WILL) {
+    for (const will of phrase.matchAll(pattern)) {
+      if (!tellsAbout(phrase.slice(0, will.index))) return true;
+    }
   }
   if (NEGATION.test(phrase) && OWN_WORDS.test(phrase)) return true;
   const declined = DECLINING.exec(phrase);
@@ -214,4 +218,18 @@ export function parseCommand(raw: string, providers: ProviderRegistry): Command 
   // Without the thanks too: «нет, спасибо».
   if (refuses(said) || NO.test(phrase)) return { kind: "refuse" };
   return { kind: looksLikeQuestion(said) ? "question" : LEAVING.test(said) || FAREWELL.test(said) ? "leaving" : "other_phrase" };
+}
+
+/**
+ * What a typed question is followed by: «как отвечать? до завтра.» The phrase
+ * itself has no punctuation, so there a goodbye may sound like a part of the
+ * question; the utterance may have some, and then every sentence after the
+ * question is understood on its own.
+ */
+export function takenBack(utterance: string, providers: ProviderRegistry): "refuse" | "leaving" | undefined {
+  if (utterance.length > PHRASE_LIMIT) return undefined;
+  const kinds = utterance.split(/[.?!…]+/).filter((sentence) => /\p{L}/u.test(sentence)).map((sentence) => parseCommand(sentence, providers).kind);
+  const after = kinds.slice(kinds.indexOf("question") + 1);
+  if (!kinds.includes("question")) return undefined;
+  return after.includes("refuse") ? "refuse" : after.includes("finish") ? "leaving" : undefined;
 }

@@ -58,8 +58,8 @@ const QUESTION = "Как объяснить на собеседовании, п�
 // The webhook secret comes in the address printed at start and stays in the browser.
 const secret = location.hash.slice(1);
 // ended: no more phrases here. live: the server may still hold the conversation.
-// shown: the latest message whose reply is on the page.
-let session, messageId, ended, live = false, restarting = false, shown = -1;
+// shown: the latest message whose reply is on the page. buttonsFrom: the latest one that brought buttons.
+let session, messageId, ended, live = false, restarting = false, shown = -1, buttonsFrom = -1;
 
 function line(text, note, mine) {
   const li = document.createElement("li"), small = document.createElement("small");
@@ -132,11 +132,10 @@ async function say(phrase) {
     // The reply to a question that something newer has replaced. It may come
     // last, so it must not take away the newer buttons or cut off the newer voice.
     if (response.text.startsWith("Этот запрос уже устарел")) return line(response.text, "");
-    // A reply to something older than what is on the page. After «помощь» said
-    // during a call it is the awaited answer: the reply to «помощь» has no
-    // buttons, so nothing newer is taken away. After «новый вопрос» and the
-    // like it is history: it is shown, but the newer buttons and voice stay.
-    if (id < shown && $("hints").childElementCount) return line(response.text, "");
+    // «Новый вопрос», another model and the like bring buttons, so an answer from
+    // before them is history: it is shown, but the newer buttons and voice stay.
+    // «Помощь» during a call brings none, and the answer after it is awaited.
+    if (id < buttonsFrom) return line(response.text, "");
     line(response.text, `${Math.round(performance.now() - started)} ms${ended ? ", end_session: true" : ""}`);
     const asksQuestion = response.text.endsWith("Задайте вопрос о собеседовании.");
     hints([...(asksQuestion ? [QUESTION] : []), ...response.buttons.map((b) => b.title)]);
@@ -148,6 +147,7 @@ async function say(phrase) {
       speechSynthesis.speak(u);
     }
     shown = Math.max(shown, id);
+    if (response.buttons.length) buttonsFrom = Math.max(buttonsFrom, id);
   } catch (error) {
     if (outdated()) return;
     // Dialogs also ends the session when a reply does not arrive.
@@ -161,7 +161,7 @@ async function say(phrase) {
 function enter() {
   session = crypto.randomUUID();
   messageId = 0;
-  shown = -1;
+  shown = buttonsFrom = -1;
   ended = false;
   live = true;
   $("talk").replaceChildren();

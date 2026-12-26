@@ -118,14 +118,14 @@ test("consent asked for an earlier question does not cover a new one", async (t)
   const lost = (phrase: string, id: number) => s.skill.handle(parseTurn(dialogsRequest(phrase, id))!);
   await s.say("", 0);
   await lost("Модель А", 1);
-  assert.match((await s.say("первый вопрос", 2)).text, /Отправить\?/); // Delivered.
+  assert.match((await s.say("какой первый вопрос", 2)).text, /Отправить\?/); // Delivered.
   await lost("Модель А", 3);
-  await lost("второй вопрос", 4); // Asks for consent, but the reply is lost.
-  assert.match((await s.say("первый вопрос", 2)).text, /устарел/); // The old request, delivered again.
+  await lost("какой второй вопрос", 4); // Asks for consent, but the reply is lost.
+  assert.match((await s.say("какой первый вопрос", 2)).text, /устарел/); // The old request, delivered again.
   assert.match((await s.say("да", 5)).text, /Отправить\?/);
   assert.equal(a.requests.length, 0);
   await s.say("да", 6);
-  assert.deepEqual(a.requests.map((r) => r.text), ["второй вопрос"]);
+  assert.deepEqual(a.requests.map((r) => r.text), ["какой второй вопрос"]);
 });
 
 test("a reply delivered after a newer message does not name anyone any more", async (t) => {
@@ -238,12 +238,12 @@ test("two users at the same time do not get each other's answers", async (t) => 
   const anna = { session: "same", application: "app-anna" };
   const boris = { session: "same", application: "app-boris" };
   await Promise.all([s.enter(anna), s.enter(boris)]);
-  const forAnna = s.say("вопрос анны", 2, anna);
-  const forBoris = s.say("вопрос бориса", 2, boris);
+  const forAnna = s.say("какой вопрос анны", 2, anna);
+  const forBoris = s.say("какой вопрос бориса", 2, boris);
   await until(() => gates.size === 2);
   // Answered in the reverse order.
-  gates.get("вопрос бориса")!.resolve(ok("ответ борису"));
-  gates.get("вопрос анны")!.resolve(ok("ответ анне"));
+  gates.get("какой вопрос бориса")!.resolve(ok("ответ борису"));
+  gates.get("какой вопрос анны")!.resolve(ok("ответ анне"));
   const [annaHeard, borisHeard] = await Promise.all([forAnna, forBoris]);
   assert.match(annaHeard.text, /ответ анне/);
   assert.doesNotMatch(annaHeard.text, /борис/);
@@ -253,7 +253,7 @@ test("two users at the same time do not get each other's answers", async (t) => 
 
   // One leaving does not affect the other.
   assert.equal((await s.say("завершить", 3, anna)).end_session, true);
-  assert.match((await s.say("другой вариант", 3, boris)).text, /второе мнение для вопрос бориса/);
+  assert.match((await s.say("другой вариант", 3, boris)).text, /второе мнение для какой вопрос бориса/);
 });
 
 test("a repeated delivery during and after the call gets the same reply and one call", async (t) => {
@@ -397,12 +397,12 @@ test("an earlier message delivered again gets neither its old answer nor a call"
   const s = await stand([a, b]);
   t.after(s.close);
   await s.enter();
-  await s.say("вопрос один", 2);
+  await s.say("какой вопрос один", 2);
   await s.say("Модель Б", 3);
-  const latest = await s.say("вопрос два", 4);
+  const latest = await s.say("какой вопрос два", 4);
   // The old answer offers «другой вариант» for the first question, which is gone.
-  assert.match((await s.say("вопрос один", 2)).text, /^Этот запрос уже устарел/);
-  assert.deepEqual(await s.say("вопрос два", 4), latest);
+  assert.match((await s.say("какой вопрос один", 2)).text, /^Этот запрос уже устарел/);
+  assert.deepEqual(await s.say("какой вопрос два", 4), latest);
   assert.deepEqual([a.requests.length, b.requests.length], [1, 1]);
 });
 
@@ -454,7 +454,7 @@ test("only a question asked in its turn is sent to a model", async (t) => {
   await s.say("модель а", 2);
   await s.say("да", 3);
   await s.say("помощь", 4);
-  await s.say("я".repeat(501), 5);
+  await s.say("почему я ".repeat(60), 5);
   const flagged = dialogsRequest("опасная фраза", 6);
   flagged.request.markup = { dangerous_context: true };
   await s.post(JSON.stringify(flagged));
@@ -836,6 +836,46 @@ test("an unknown way of leaving is asked about, and a question that mentions it 
     await s.say("новый вопрос", 11 + 2 * i);
   }
   assert.deepEqual(a.requests.map((r) => r.text), questions);
+});
+
+test("goodbyes, thanks and remarks are not sent, and short questions are", async (t) => {
+  const a = fake("a", () => ok("ответ"));
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  for (const phrase of ["Спасибо, до свидания", "Большое спасибо, хватит", "Спасибо, выйти из навыка"]) {
+    await s.enter({ session: phrase });
+    assert.equal((await s.say(phrase, 2, { session: phrase })).end_session, true, phrase);
+  }
+  await s.enter();
+  const remarks = ["спасибо", "Спасибо большое!", "до встречи завтра", "всего доброго и спасибо", "ну ладно", "круто", "Алиса", "интересно получилось вчера"];
+  for (const [i, phrase] of remarks.entries()) {
+    const reply = await s.say(phrase, 2 + i);
+    assert.match(reply.text, /скажите «завершить»/, phrase);
+    assert.equal(reply.end_session, false);
+  }
+  assert.equal(a.requests.length, 0);
+  const questions = ["Как торговаться", "Расскажи о себе", "Почему ушёл?", "Мои слабые стороны на собеседовании"];
+  for (const [i, phrase] of questions.entries()) {
+    await s.say(phrase, 20 + 2 * i);
+    await s.say("новый вопрос", 21 + 2 * i);
+  }
+  assert.deepEqual(a.requests.map((r) => r.text), questions);
+});
+
+test("«да» is consent only right after the question about it", async (t) => {
+  const a = fake("a", () => ok("ответ а"));
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.say("", 0);
+  await s.skill.handle(parseTurn(dialogsRequest("Модель А", 1))!); // Lost, so consent is needed.
+  assert.match((await s.say(QUESTION, 2)).text, /Отправить\?/);
+  // Each of these is answered with something else, which the «да» would then be about.
+  for (const [i, phrase] of ["отключись", "помощь", "что ты умеешь", "ну ладно"].entries()) {
+    assert.doesNotMatch((await s.say(phrase, 3 + 2 * i)).text, /Отправить\?/, phrase);
+    assert.match((await s.say("да", 4 + 2 * i)).text, /Отправить\?/, phrase);
+  }
+  assert.equal(a.requests.length, 0);
+  assert.match((await s.say("да", 11)).text, /ответ а/);
 });
 
 test("a full stand turns new users away and keeps the conversations it has", async (t) => {

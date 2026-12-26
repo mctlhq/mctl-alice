@@ -55,7 +55,9 @@ interface Session {
   question?: string;
   lastAsked?: Provider;
   /**
-   * The model call in progress, at most one per session. Until it ends, only
+   * The model call the skill is waiting for, at most one per session. After
+   * the wait the provider is told to stop, but it may go on for a while; a
+   * «повтори» then is a new call and is counted as one. Until the wait ends, only
    * leaving or entering again changes the conversation, and both abort it, so an answer always meets the state
    * it was asked in.
    */
@@ -309,10 +311,11 @@ export class InterviewSkill {
       return this.askConsent(session, turn, session.pending!);
     }
     switch (command.kind) {
-      case "unclear":
+      // Worded as a statement: a «да» to it must have nothing to agree to.
+      case "leaving":
         return {
-          reply: this.say("Не поняла, вы хотите выйти? Тогда скажите «завершить». А вопрос скажите полнее, пока я никуда его не отправила."),
-          outcome: "unclear",
+          reply: this.say("Чтобы выйти, скажите «завершить». Если это вопрос, скажите его полнее: пока я никуда его не отправила."),
+          outcome: "leaving_unclear",
         };
       // Moderation expects a summary for the first and a list of commands for the second.
       case "abilities":
@@ -334,7 +337,10 @@ export class InterviewSkill {
       case "repeat": return this.repeat(session, turn, deadlineAt);
       case "yes":
         if (session.phase === "confirm") {
-          if (!session.consent?.asked) return this.askConsent(session, turn, session.pending!);
+          // «Да» answers the reply just before it. After anything else, a
+          // refusal or a hint included, consent is asked for again.
+          const answersConsent = session.consent?.asked && session.last.messageId === session.consent.messageId;
+          if (!answersConsent) return this.askConsent(session, turn, session.pending!);
           session.disclosed.add(session.pending!.id);
           return this.ask(session, turn, session.pending!, deadlineAt);
         }
@@ -344,6 +350,9 @@ export class InterviewSkill {
 
     const question = turn.utterance.trim();
     if (!question) return { reply: this.say(this.hint(session)), outcome: "not_understood" };
+    if (command.kind !== "question") {
+      return { reply: this.say("Не похоже на вопрос, поэтому я никуда это не отправила. Скажите вопрос полнее или скажите «завершить»."), outcome: "not_a_question" };
+    }
     if (question.length > QUESTION_LIMIT) {
       return { reply: this.say("Вопрос получился слишком длинным, я никуда его не отправила. Скажите короче."), outcome: "too_long" };
     }
@@ -485,7 +494,8 @@ export class InterviewSkill {
     switch (session.phase) {
       case "choose": return this.askChoice();
       case "question": return "Задайте вопрос о собеседовании или скажите «завершить».";
-      case "confirm": return "Скажите «да», чтобы отправить вопрос, или «завершить».";
+      // Not «да»: after this hint it would no longer answer the question about consent.
+      case "confirm": return "Скажите «повтори», чтобы снова услышать, кому уйдёт вопрос, или «завершить».";
       default: return "Скажите «другой вариант», «повтори», «новый вопрос» или «завершить».";
     }
   }

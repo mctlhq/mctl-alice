@@ -68,13 +68,16 @@ To add a model, implement `Provider` and add it to the list given to
   after a plain yes («да», «отправь», «согласен»); any other phrase sends
   nothing. The skill knows what it said, not whether the user listened to the
   end.
-- **Leaving by voice.** Many phrases end the conversation. A short one that only
-  sounds like leaving is asked about and is not sent to a model.
+- **What is sent.** Only a phrase that looks like a question: it asks or requests
+  something, or has at least four words. Many phrases end the conversation; one
+  that only sounds like leaving or thanks is not sent to a model.
 - **Three seconds.** The wait is counted from the arrival of the request. Dialogs
   allows 4.5 s for the whole exchange. A late answer is dropped; only the fact
-  and its cost are recorded, on the same call. While a model is
-  answering, only leaving or entering again changes the conversation, and both
-  abort the call; «повтори» waits for the same answer, so a session never has two calls at once.
+  and its cost are recorded, on the same call. While a model is answering, only
+  leaving or entering again changes the conversation, and both abort the call;
+  «повтори» waits for the same answer. After a timeout the provider is told to
+  stop; «повтори» then makes a new call, counted separately, even if the provider
+  has not stopped yet.
 - **Webhook secret.** Dialogs requests are not signed, so the last segment of the
   webhook address is a secret, new on every start. Open the simulator by the
   address `npm start` prints: it carries the secret after `#`.

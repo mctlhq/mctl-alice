@@ -1,7 +1,7 @@
 import type { ProviderRegistry } from "./providers/registry.ts";
 
 export type Command =
-  | { kind: "finish" | "other" | "repeat" | "newQuestion" | "help" | "abilities" | "yes" | "unclear" | "none" }
+  | { kind: "finish" | "other" | "repeat" | "newQuestion" | "help" | "abilities" | "yes" | "question" | "leaving" | "other_phrase" }
   | { kind: "choose"; providerId: string };
 
 /**
@@ -10,7 +10,7 @@ export type Command =
  * Russian, but leaving also works in English: it must never be sent out as a
  * question.
  */
-const PHRASES: Array<[Exclude<Command["kind"], "choose" | "unclear" | "none">, RegExp]> = [
+const PHRASES: Array<[Exclude<Command["kind"], "choose" | "question" | "leaving" | "other_phrase">, RegExp]> = [
   ["finish", new RegExp("^(ну )?(вс[её] )?((давай(те)?|я хочу|хочу|можно|пора) )?("
     + "(заверш|законч)(и|ить|ай|айте|им|ите)|выйти|выйди|выход|выходи|выходим|закрой|закрыть|прекрати|прекратить|останови|остановись"
     + ")( на этом)?( (из |этот |эту |это )?(навыка?|разговора?|интервью|тренировк[уи]|репетици[юи]|диалога?|сесси[юи]|сеанса?|работу)?)?$"
@@ -25,23 +25,27 @@ const PHRASES: Array<[Exclude<Command["kind"], "choose" | "unclear" | "none">, R
   ["yes", /^(да|(да )?(отправь|отправляй|отправить|согласен|согласна))$/],
 ];
 /**
- * A short phrase that mentions leaving but is not a known command: there is
- * no complete list of ways to say goodbye, and one that is missing here must
- * not be sent to a model as a question. A question about, say, how to finish a
- * story has a question word or is longer.
+ * What may be sent to a model. There is no complete list of ways to say
+ * goodbye, thank you or never mind, and one that is missing above must not go
+ * out as a question. So a phrase has to look like a question: it asks or
+ * requests something, or is at least four words long. One that mentions
+ * leaving without asking anything has to be longer still.
  */
-const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|закры|закро|хватит|стоп|прекра|останов|уйти|ухожу|отключ|выключ)/;
-const ASKING = /(^| )(как|что|чем|о ч[её]м|почему|зачем|когда|где|кто|кому|какой|какая|какое|какие|каким|какую|сколько|ли|стоит|нужно|надо)( |$)/;
+const ASKING = /(^| )(как|что|чем|чего|о ч[её]м|почему|зачем|когда|где|куда|кто|кому|какой|какая|какое|какие|каким|каких|какую|сколько|ли|стоит|нужно|надо|расскажи|объясни|подскажи|посоветуй|придумай|опиши|составь|сформулируй|покажи|ответь)(те)?( |$)/;
+const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|закрой|закрыть|хватит|стоп|прекра|останов|уйти|ухожу|отключ|выключ|до свидан|до встреч|до завтра|прощай|всего (доброго|хорошего)|пока( |$)|спасибо|благодар)/;
+
+function looksLikeQuestion(phrase: string): boolean {
+  return ASKING.test(phrase) || phrase.split(" ").length > (LEAVING.test(phrase) ? 5 : 3);
+}
 
 const CHOICE = /^(?:(?:выбираю|выбери|хочу|давай|пусть будет) )?(?:модель )?(\S+)(?: модель)?$/;
 
 export function parseCommand(raw: string, providers: ProviderRegistry): Command {
-  const phrase = raw.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ")
-    .replace(/\s+/g, " ").replace(/(^| )(пожалуйста|алиса)(?= |$)/g, "").trim();
+  const said = raw.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  const phrase = said.replace(/(^| )(пожалуйста|алиса|(большое )?спасибо( большое)?)(?= |$)/g, "").trim();
   for (const [kind, pattern] of PHRASES) if (pattern.test(phrase)) return { kind };
   const choice = CHOICE.exec(phrase);
   const provider = choice && providers.byAlias(choice[1]);
   if (provider) return { kind: "choose", providerId: provider.id };
-  const unclear = phrase.split(" ").length <= 5 && LEAVING.test(phrase) && !ASKING.test(phrase);
-  return { kind: unclear ? "unclear" : "none" };
+  return { kind: looksLikeQuestion(said) ? "question" : LEAVING.test(said) ? "leaving" : "other_phrase" };
 }

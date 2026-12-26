@@ -53,10 +53,12 @@ label{color:var(--soft)}
 <button type="button" id="again"><span class="l en">Enter the skill again</span><span class="l ru">Войти в навык заново</span></button></p>
 <script>
 const $ = (id) => document.getElementById(id);
+const NOT_ENDED = "the server may still hold it, press the button again / сервер ещё может его хранить, нажмите кнопку снова";
 const QUESTION = "Как объяснить на собеседовании, почему я сменил профессию?";
 // The webhook secret comes in the address printed at start and stays in the browser.
 const secret = location.hash.slice(1);
-let session, messageId, ended, busy = false;
+// ended: no more phrases here. live: the server may still hold the conversation.
+let session, messageId, ended, live = false, busy = false;
 
 function line(text, note, mine) {
   const li = document.createElement("li"), small = document.createElement("small");
@@ -92,12 +94,15 @@ function send(phrase, options) {
   });
 }
 
-/** Ends the conversation on the server, so nothing said in it stays there. */
-function leave() {
-  if (ended) return;
-  ended = true;
-  hints([]);
-  send("завершить", { keepalive: true }).catch(() => {}); // If this is lost too, the server forgets after ten minutes.
+/** Ends the conversation on the server, so nothing said in it stays there. False when that could not be confirmed. */
+async function leave() {
+  if (!live) return true;
+  try {
+    const res = await send("завершить", { keepalive: true });
+    // 404: the stand was restarted, and with it every conversation is gone.
+    if (res.status === 404 || (res.ok && (await res.json()).response.end_session)) live = false;
+  } catch {} // Still live, so the caller reports it and can try again.
+  return !live;
 }
 
 async function say(phrase) {
@@ -111,6 +116,7 @@ async function say(phrase) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const { response } = await res.json();
     ended = response.end_session;
+    if (ended) live = false;
     line(response.text, `${Math.round(performance.now() - started)} ms${ended ? ", end_session: true" : ""}`);
     const asksQuestion = response.text.endsWith("Задайте вопрос о собеседовании.");
     hints([...(asksQuestion ? [QUESTION] : []), ...response.buttons.map((b) => b.title)]);
@@ -122,8 +128,9 @@ async function say(phrase) {
     }
   } catch (error) {
     // Dialogs also ends the session when a reply does not arrive.
-    line(String(error.message), "error, session ended / ошибка, сессия завершена");
-    leave();
+    ended = true;
+    hints([]);
+    line(String(error.message), await leave() ? "error, session ended / ошибка, сессия завершена" : NOT_ENDED);
   } finally {
     busy = false;
   }
@@ -133,6 +140,7 @@ function enter() {
   session = crypto.randomUUID();
   messageId = 0;
   ended = false;
+  live = true;
   $("talk").replaceChildren();
   say("");
 }
@@ -142,7 +150,15 @@ $("form").onsubmit = (event) => {
   const phrase = $("phrase").value.trim();
   if (phrase && !busy && !ended) { $("phrase").value = ""; say(phrase); }
 };
-$("again").onclick = () => { if (!busy) { leave(); enter(); } };
+$("again").onclick = async () => {
+  if (busy) return;
+  busy = true;
+  const left = await leave();
+  busy = false;
+  // The old conversation stays on the page until the server has dropped it.
+  if (left) enter();
+  else line("Не удалось завершить прошлый разговор. / The previous conversation could not be ended.", NOT_ENDED);
+};
 addEventListener("pagehide", leave);
 addEventListener("pageshow", (event) => { if (event.persisted) enter(); });
 for (const b of document.querySelectorAll("[data-set-lang]")) b.onclick = () => {

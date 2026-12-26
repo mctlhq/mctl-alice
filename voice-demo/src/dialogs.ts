@@ -23,6 +23,8 @@ export interface Reply {
   buttons: string[];
   /** Providers this reply names as recipients. They count as named once the reply has been handed over. */
   names?: string[];
+  /** The provider this reply asks consent for; «да» is accepted once it has been handed over. */
+  asksConsent?: string;
 }
 
 const isObject = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);

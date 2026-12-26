@@ -42,22 +42,20 @@ interface Session {
   selected?: Provider;
   /** The provider waiting for the user's «да» in the confirm phase. */
   pending?: Provider;
+  /** The question about consent to `pending` has been handed over. */
+  consentAsked: boolean;
   question?: string;
   lastAsked?: Provider;
   /**
    * The model call in progress, at most one per session. Until it ends, only
-   * «завершить» changes the conversation, so an answer always meets the state
+   * leaving or entering again changes the conversation, and both abort it, so an answer always meets the state
    * it was asked in.
    */
   inFlight?: Promise<Outcome>;
   /** The last reply with a model answer, for «повтори»; empty after a failure. */
   lastAnswer?: Reply;
   answeredBy: Set<string>;
-  /**
-   * Providers named in a reply that was handed over, see `delivered`. Whether
-   * the speaker then played it cannot be observed; Dialogs ends the session
-   * when a reply does not reach it in time.
-   */
+  /** Providers named in a reply that was handed over, see `delivered`. */
   disclosed: Set<string>;
   cancel: AbortController;
 }
@@ -172,13 +170,19 @@ export class InterviewSkill {
 
   /**
    * The reply to this turn has been handed over to the connection. Only now do
-   * the recipients it names count as named; after a lost reply the skill asks
-   * for consent instead of sending the question.
+   * the recipients it names count as named and may «да» follow its question.
+   *
+   * No HTTP server can learn more than this: a response is not acknowledged.
+   * The rest is a guarantee of the platform. When a reply does not reach
+   * Dialogs within 4.5 seconds, Dialogs ends the session, so a later message
+   * in the same session means that Dialogs had the reply:
+   * https://yandex.ru/dev/dialogs/alice/doc/ru/wait-response
    */
   delivered(turn: Turn, reply: Reply): void {
     const session = this.sessions.get(turn.conversationKey);
     if (!session?.turns.has(turn.messageId)) return;
     for (const id of reply.names ?? []) session.disclosed.add(id);
+    if (reply.asksConsent !== undefined && reply.asksConsent === session.pending?.id) session.consentAsked = true;
   }
 
   /** Aggregates only: no texts, no users, no sessions. */
@@ -194,7 +198,7 @@ export class InterviewSkill {
   private open(key: string, now: number): Session {
     const session: Session = {
       key, ref: randomUUID(), phase: "choose", touchedAt: now, latestMessageId: -1, turns: new Map(),
-      answeredBy: new Set(), disclosed: new Set(), cancel: new AbortController(),
+      answeredBy: new Set(), disclosed: new Set(), consentAsked: false, cancel: new AbortController(),
     };
     this.sessions.set(key, session);
     return session;
@@ -222,6 +226,9 @@ export class InterviewSkill {
 
   /** Entering again keeps nothing: neither the replies, nor the model, nor who has been named. */
   private startOver(session: Session): void {
+    session.cancel.abort();
+    session.cancel = new AbortController();
+    session.inFlight = undefined;
     session.phase = "choose";
     this.forgetAll(session);
   }
@@ -251,14 +258,14 @@ export class InterviewSkill {
     if (turn.dangerous) {
       return { reply: this.say(`На это я ответить не могу и никуда это не отправила. ${this.hint(session)}`), outcome: "refused" };
     }
+    if (turn.isNew) {
+      this.startOver(session);
+      return { reply: this.say(`${INTRO} ${this.askChoice()}`, this.choiceButtons()), outcome: "started" };
+    }
     const command = parseCommand(turn.command, this.providers);
     if (session.inFlight) {
       if (command.kind === "repeat") return session.inFlight.then(({ reply }) => ({ reply, outcome: "answer_awaited" }));
       return { reply: this.say("Модель ещё отвечает. Скажите «повтори», чтобы услышать ответ, или «завершить»."), outcome: "still_answering" };
-    }
-    if (turn.isNew) {
-      this.startOver(session);
-      return { reply: this.say(`${INTRO} ${this.askChoice()}`, this.choiceButtons()), outcome: "started" };
     }
     // A session this process does not know: the stand was restarted. It starts from
     // the beginning whatever was said, so it takes a new choice and a new
@@ -287,6 +294,7 @@ export class InterviewSkill {
       case "repeat": return this.repeat(session, turn, deadlineAt);
       case "yes":
         if (session.phase === "confirm") {
+          if (!session.consentAsked) return this.askConsent(session, session.pending!);
           session.disclosed.add(session.pending!.id);
           return this.ask(session, turn, session.pending!, deadlineAt);
         }
@@ -357,15 +365,22 @@ export class InterviewSkill {
     // The request itself took too long to arrive: sending the question now
     // would only pay for an answer nobody hears.
     if (Date.now() >= deadlineAt) return { reply: this.failed(session, provider, "не успела ответить"), outcome: "no_time_to_ask" };
-    session.inFlight = this.call(session, turn, provider, deadlineAt).finally(() => { session.inFlight = undefined; });
-    return session.inFlight;
+    const answer = this.call(session, turn, provider, deadlineAt).finally(() => {
+      if (session.inFlight === answer) session.inFlight = undefined;
+    });
+    session.inFlight = answer;
+    return answer;
   }
 
   /** Naming the recipient here is a question: only «да» counts as consent. */
   private askConsent(session: Session, provider: Provider): Outcome {
     session.phase = "confirm";
     session.pending = provider;
-    return { reply: this.say(`${this.recipientOf(provider, "Вопрос")} Отправить?`, ["Да", "Завершить"]), outcome: "consent_asked" };
+    session.consentAsked = false;
+    return {
+      reply: { ...this.say(`${this.recipientOf(provider, "Вопрос")} Отправить?`, ["Да", "Завершить"]), asksConsent: provider.id },
+      outcome: "consent_asked",
+    };
   }
 
   /** Makes one model call. A turn gets here at most once: a repeated delivery is answered in `handle`. */
@@ -389,8 +404,9 @@ export class InterviewSkill {
     counted.settle(status, call.cost);
     this.log(logLine({ event: "call", session: session.ref, turn: turn.messageId, provider: provider.id, outcome: status, duration_ms: call.durationMs, cost: call.cost ? "known" : "unknown" }));
 
-    // The user may have ended the session while the model was thinking.
-    if (status === "cancelled" || this.isClosed(session)) return { reply: this.bye(), outcome: "answer_dropped" };
+    // The user left or entered again while the model was thinking. After a new
+    // entry the session lives on, so the old request must not end it.
+    if (status === "cancelled") return { reply: this.isClosed(session) ? this.bye() : this.say(OUTDATED), outcome: "answer_dropped" };
 
     if (status !== "ok") {
       return { reply: this.failed(session, provider, status === "timeout" ? "не успела ответить" : "сейчас недоступна"), outcome: `model_${status}` };

@@ -80,6 +80,42 @@ test("a recipient named in a reply that was lost does not count as named", async
   assert.match((await s.say(QUESTION, 2, { session: "again" })).text, /ответ а/);
 });
 
+test("«да» counts only after the question about consent was handed over", async (t) => {
+  const a = fake("a", () => ok("ответ а"));
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.say("", 0);
+  await s.skill.handle(parseTurn(dialogsRequest("Модель А", 1))!); // Lost.
+  await s.skill.handle(parseTurn(dialogsRequest(QUESTION, 2))!); // The question about consent is lost too.
+  assert.match((await s.say("да", 3)).text, /Отправить\?/);
+  assert.equal(a.requests.length, 0);
+  assert.match((await s.say("да", 4)).text, /ответ а/);
+});
+
+test("entering again during a call aborts it and keeps nothing of it", async (t) => {
+  const gate = deferred<ProviderResult>();
+  const a = fake("a", () => gate.promise);
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.enter();
+  const pending = s.say(QUESTION, 2);
+  await until(() => a.requests.length === 1);
+  const again = dialogsRequest("", 3);
+  again.session.new = true;
+  assert.match(((await (await s.post(JSON.stringify(again))).json()) as any).response.text, /^Здравствуйте/);
+  assert.equal(a.requests[0].signal.aborted, true);
+  const old = await pending;
+  assert.match(old.text, /устарел/);
+  assert.equal(old.end_session, false);
+  gate.resolve(ok("старый ответ"));
+  await until(() => s.totals()["demo-a"].late === 1);
+  for (const [phrase, id] of [[QUESTION, 2], ["повтори", 4]] as const) assert.doesNotMatch((await s.say(phrase, id)).text, /старый ответ/);
+  // The new entry works as usual, a call of its own included.
+  await s.say("Модель Б", 5);
+  assert.match((await s.say(QUESTION, 6)).text, /ответ б/);
+  assert.equal(a.requests.length, 1);
+});
+
 test("a third provider needs no change in the skill and is not called before consent", async (t) => {
   const a = fake("a", () => ok("ответ а"));
   const b = fake("b", () => ({ status: "unavailable", text: "", durationMs: 1 }));

@@ -70,8 +70,8 @@ To add a model, implement `Provider` and add it to the list given to
 - **Three seconds.** The wait is counted from the arrival of the request. Dialogs
   allows 4.5 s for the whole exchange. A late answer is dropped; only the fact
   and its cost are recorded, on the same call. While a model is
-  answering, only «завершить» changes the conversation and «повтори» waits for
-  the same answer, so a session never has two calls at once.
+  answering, only leaving or entering again changes the conversation, and both
+  abort the call; «повтори» waits for the same answer, so a session never has two calls at once.
 - **Webhook secret.** Dialogs requests are not signed, so the last segment of the
   webhook address is a secret, new on every start. Open the simulator by the
   address `npm start` prints: it carries the secret after `#`.

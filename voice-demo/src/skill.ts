@@ -325,6 +325,18 @@ export class InterviewSkill {
       return { reply: this.say(`${INTRO} ${this.askChoice()}`, this.choiceButtons()), outcome: "started" };
     }
     const command = parseCommand(turn.command, this.providers);
+    if (session.missed && session.selected && ["question", "other", "repeat", "yes"].includes(command.kind)) {
+      session.missed = false; // The user is told now.
+      // What was missed may have been «новый вопрос», so the old one goes too.
+      // The answer to it as well, if a model is still working on one.
+      this.abandonCall(session);
+      this.forgetQuestion(session);
+      session.phase = "question";
+      return {
+        reply: this.say(`Предыдущая реплика до меня не дошла, поэтому я ничего не отправила. Сейчас выбрана ${session.selected.name}. Задайте вопрос заново или выберите модель.`),
+        outcome: "gap",
+      };
+    }
     // Of what is said during a call only this changes the conversation, and it
     // aborts the call: its answer would no longer be the one asked for.
     if (session.inFlight && ["choose", "newQuestion", "refuse"].includes(command.kind)) this.abandonCall(session);
@@ -337,16 +349,6 @@ export class InterviewSkill {
     // question to reach a model.
     if (!session.last) {
       return { reply: this.say(`Начнём сначала: прежний разговор не сохранился. ${this.askChoice()}`, this.choiceButtons()), outcome: "context_lost" };
-    }
-    if (session.missed && session.selected && ["question", "other", "repeat", "yes"].includes(command.kind)) {
-      session.missed = false; // The user is told now.
-      // What was missed may have been «новый вопрос», so the old one goes too.
-      this.forgetQuestion(session);
-      session.phase = "question";
-      return {
-        reply: this.say(`Предыдущая реплика до меня не дошла, поэтому я ничего не отправила. Сейчас выбрана ${session.selected.name}. Задайте вопрос заново или выберите модель.`),
-        outcome: "gap",
-      };
     }
     // While consent is awaited, only «да» sends the question. These two would
     // otherwise send it to a provider that has been named earlier.

@@ -55,7 +55,9 @@ const DECLINING = /(^| )не (надо|нужно|нужны|нужен|нужн
 const ORDER_TO_STOP = /^(ну |вс[её] |давай )*(закрой|заверши|закончи|прекрати|останови|выключи|отключи|хватит|стоп|достаточно)(те|сь|тесь)?( |$)/;
 /** «Не надо» needs nothing, while «мне надо…» does. */
 const NEEDING = /(^| )(?<!(^| )не )(нужно|надо) /;
-const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|закрой|закрыть|хватит|стоп|прекра|останов|уйти|ухожу|отключ|выключ|до завтра|пока( |$)|спасибо|благодар)/;
+const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|закрой|закрыть|хватит|стоп|прекра|останов|уйти|ухожу|выхожу|отключ|выключ|до завтра|пока( |$)|спасибо|благодар)/;
+/** «Я ухожу, ведь ты уже объяснила, как…» is about leaving; «я ухожу с работы, как…» is not. */
+const I_AM_LEAVING = /^(ну |вс[её] |ладно )*(я )?(уже )?(ухожу|пошла?|пош[её]л|выхожу)( (?!с |со |из |от |в |на )|$)/;
 /** Said on parting only, so without a question it ends the conversation, whatever else is said. */
 const FAREWELL = /(^| )(до свидания|до встречи|прощай(те)?|всего (доброго|хорошего))( |$)/;
 /**
@@ -80,11 +82,16 @@ const CONJUNCTION = /(^| )(потому что|оттого что|так что
 /** A plain no, to «Отправить?» above all. */
 const NO = /^(нет|нет (нет|не надо|не нужно|не хочу|не отправляй)|не надо|не нужно|не хочу|не согласен|не согласна|не буду|отмена|отмени|отменить|передумала?|я передумала?)$/;
 
+/** «Нет, я передумал», «да нет, не стоит»: a no at the beginning, unless something is asked after it. */
+const NO_FIRST = /^(ну |да |лучше |ой )*нет( |$)/;
+/** Not agreeing «чтобы…» is a refusal even after a word that asks: «как мы договорились, я не согласен, чтобы…». */
+const NOT_AGREEING = /(^| )не (согласен|согласна|разрешаю|позволяю|хочу|желаю) чтобы( |$)/;
+
 const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " ").replace(CONJUNCTION, " "));
 
 /** The user does not want something sent, passed on or explained. */
 function refuses(phrase: string): boolean {
-  if (NO.test(phrase) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase) || FORBIDDING.test(phrase)) return true;
+  if (NO.test(phrase) || NOT_AGREEING.test(phrase) || (NO_FIRST.test(phrase) && !asks(phrase)) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase) || FORBIDDING.test(phrase)) return true;
   if (NEGATION.test(phrase) && OWN_WORDS.test(phrase)) return true;
   const declined = DECLINING.exec(phrase);
   return !!declined && !asks(phrase.slice(0, declined.index));
@@ -92,7 +99,7 @@ function refuses(phrase: string): boolean {
 
 function looksLikeQuestion(phrase: string): boolean {
   // The skill speaks Russian only, so «please stop the session» is not for a model either.
-  if (!/[а-яё]/.test(phrase) || ORDER_TO_STOP.test(phrase)) return false;
+  if (!/[а-яё]/.test(phrase) || ORDER_TO_STOP.test(phrase) || I_AM_LEAVING.test(phrase)) return false;
   const leaving = LEAVING.test(phrase);
   const farewell = FAREWELL.exec(phrase);
   if (farewell && !asks(phrase.slice(0, farewell.index))) return false;
@@ -113,6 +120,7 @@ export function parseCommand(raw: string, providers: ProviderRegistry): Command 
   // As it is first: the name itself may begin with «давай».
   const provider = providers.named(phrase) ?? providers.named(CHOICE.exec(phrase)?.[1] ?? "");
   if (provider) return { kind: "choose", providerId: provider.id };
-  if (refuses(said)) return { kind: "refuse" };
+  // Without the thanks too: «нет, спасибо».
+  if (refuses(said) || NO.test(phrase)) return { kind: "refuse" };
   return { kind: looksLikeQuestion(said) ? "question" : LEAVING.test(said) || FAREWELL.test(said) ? "leaving" : "other_phrase" };
 }

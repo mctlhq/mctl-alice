@@ -54,13 +54,15 @@ const ASKING = new RegExp(`(^| )${ASKING_WORD}( |$)`);
 const DECLINING = /(^| )не (надо|нужно|нужны|нужен|нужна|стоит|требуется|согласен|согласна|разрешаю|позволяю|даю|давал|давала|(хочу|желаю|буду) (это |ничего |больше )*(чтобы|знать|узнавать|слышать|слушать|спрашивать|обсуждать))( |$)/;
 /** An order to stop is for the skill, whatever is added to it: «закрой этот разговор, я уже решил, что отвечать». */
 const ORDER_TO_STOP = /^(ну |вс[её] |давай )*(закрой|заверши|закончи|прекрати|останови|выключи|отключи|хватит|стоп|достаточно)(те|сь|тесь)?( |$)/;
+/** «Не разглашать», «никому не говорить»: an order, unless something is asked. */
+const NOT_TO = /^((ничего|никому|никуда|это|этого) )*не \S+(ть|ти|чь)(ся)?( |$)/;
 /** «Не надо» needs nothing, while «мне надо…» does. */
 const NEEDING = /(^| )(?<!(^| )не )(нужно|надо) /;
 const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|закрой|закрыть|хватит|стоп|прекра|останов|уйти|ухожу|выхожу|отключ|выключ|до завтра|пока( |$)|спасибо|благодар)/;
 /** «Я ухожу, ведь ты уже объяснила, как…» is about leaving; «я ухожу с работы, как…» is not. */
 const I_AM_LEAVING = /^(ну |вс[её] |ладно )*(я )?(уже )?(ухожу|пошла?|пош[её]л|выхожу)( (?!с |со |из |от |в |на )|$)/;
 /** Said on parting only, so without a question it ends the conversation, whatever else is said. */
-const FAREWELL = /(^| )(до свидания|до встречи|прощай(те)?|всего (доброго|хорошего))( |$)/;
+const FAREWELL = /(^| )(до свидания|до встречи|прощай(те)?|всего (доброго|хорошего))(?= |$)/;
 /**
  * At the end of a phrase a farewell is about leaving even next to a question
  * word: «теперь я понял, как отвечать, до свидания». It may still be a
@@ -68,9 +70,10 @@ const FAREWELL = /(^| )(до свидания|до встречи|прощай(�
  * a farewell only there, elsewhere it means «while». The same goes for a
  * farewell with nothing asked before it, and for any other one that is not the
  * thing asked about: «до свидания, берегите себя», but not «как сказать до
- * свидания рекрутеру».
+ * свидания рекрутеру». «Как сказать» needs something to say, so what follows it
+ * is that, even «до свидания, берегите себя».
  */
-const FAREWELL_LAST = new RegExp(`${FAREWELL.source.replace("( |$)", "$")}|(^| )пока$`);
+const FAREWELL_LAST = new RegExp(`${FAREWELL.source.replace("(?= |$)", "$")}|(^| )пока$`);
 const ABOUT_FAREWELL = /(^| )(как (\S+ ){0,2}(сказать|говорить|написать|писать)|слова|фраза|фразу|на|после|вместо)$/;
 /**
  * Thanks, or having understood something, runs to the end of the phrase or to
@@ -101,6 +104,7 @@ const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " ").repl
 /** The user does not want something sent, passed on or explained. */
 function refuses(phrase: string): boolean {
   if (NO.test(phrase) || NOT_AGREEING.test(phrase) || I_FORBID.test(phrase) || FORGET.test(phrase) || (NO_FIRST.test(phrase) && !asks(phrase)) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase) || FORBIDDING.test(phrase)) return true;
+  if (NOT_TO.test(phrase) && !asks(phrase)) return true;
   if (NEGATION.test(phrase) && OWN_WORDS.test(phrase)) return true;
   const declined = DECLINING.exec(phrase);
   return !!declined && !asks(phrase.slice(0, declined.index));

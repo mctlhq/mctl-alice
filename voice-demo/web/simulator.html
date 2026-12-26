@@ -59,7 +59,8 @@ const QUESTION = "Как объяснить на собеседовании, п�
 const secret = location.hash.slice(1);
 // ended: no more phrases here. live: the server may still hold the conversation.
 // shown: the latest message whose reply is on the page. buttonsFrom: the latest one that brought buttons.
-let session, messageId, ended, live = false, restarting = false, shown = -1, buttonsFrom = -1;
+// broughtButtons: how many replies did.
+let session, messageId, ended, live = false, restarting = false, shown = -1, buttonsFrom = -1, broughtButtons = 0;
 
 function line(text, note, mine) {
   const li = document.createElement("li"), small = document.createElement("small");
@@ -120,6 +121,7 @@ async function say(phrase) {
   const outdated = () => session !== mine || ended;
   if (phrase) line(phrase, "", true);
   const id = messageId; // As send() takes it.
+  const broughtBefore = broughtButtons;
   const started = performance.now();
   try {
     const res = await send(phrase);
@@ -133,6 +135,8 @@ async function say(phrase) {
     // reply to something said before the last buttons is about a question that is
     // gone. Like any late answer it is dropped, neither shown nor spoken.
     if (id < buttonsFrom) return;
+    // Likewise «the model is still working», when its answer has overtaken it.
+    if (!ended && !response.buttons.length && broughtButtons > broughtBefore) return;
     // Out of date without that: it is shown, but takes no buttons or voice away.
     if (response.text.startsWith("Этот запрос уже устарел")) return line(response.text, "");
     line(response.text, `${Math.round(performance.now() - started)} ms${ended ? ", end_session: true" : ""}`);
@@ -146,7 +150,10 @@ async function say(phrase) {
       speechSynthesis.speak(u);
     }
     shown = Math.max(shown, id);
-    if (response.buttons.length) buttonsFrom = Math.max(buttonsFrom, id);
+    if (response.buttons.length) {
+      buttonsFrom = Math.max(buttonsFrom, id);
+      broughtButtons++;
+    }
   } catch (error) {
     if (outdated()) return;
     // Dialogs also ends the session when a reply does not arrive.

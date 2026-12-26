@@ -348,11 +348,12 @@ export class InterviewSkill {
       case "repeat": return this.repeat(session, turn, deadlineAt);
       case "yes":
         if (session.phase === "confirm") {
-          // «Да» answers the reply just before it. After anything else, a
-          // refusal or a hint included, consent is asked for again.
+          // «Да» answers the reply just before it, so its number has to be the
+          // next one. A gap means that something else was said in between and
+          // has not arrived yet. Otherwise consent is asked for again.
           // The command has lost its punctuation, so the utterance decides:
           // «да?» or «да…» does not agree to anything.
-          const answersConsent = PLAIN_ANSWER.test(turn.utterance) && session.consent?.asked && session.last.messageId === session.consent.messageId;
+          const answersConsent = PLAIN_ANSWER.test(turn.utterance) && session.consent?.asked && turn.messageId === session.consent.messageId + 1;
           if (!answersConsent) return this.askConsent(session, turn, session.pending!);
           session.disclosed.add(session.pending!.id);
           return this.ask(session, turn, session.pending!, deadlineAt);

@@ -50,6 +50,8 @@ const THANKS = /(^| )(спасибо|благодарю)( (большое|огр
 const asks = (phrase: string) => ASKING.test(phrase.replace(THANKS, " "));
 
 function looksLikeQuestion(phrase: string): boolean {
+  // The skill speaks Russian only, so «please stop the session» is not for a model either.
+  if (!/[а-яё]/.test(phrase)) return false;
   const leaving = LEAVING.test(phrase);
   if (FAREWELL_LAST.test(phrase) || (leaving && /(^| )(навыка?|отсюда)( |$)/.test(phrase))) return false;
   return asks(phrase) || (!leaving && (NEEDING.test(phrase) || phrase.split(" ").length > 3));
@@ -58,8 +60,9 @@ function looksLikeQuestion(phrase: string): boolean {
 const CHOICE = /^(?:(?:выбираю|выбери|хочу|давай|пусть будет) )?(?:модель )?(\S+)(?: модель)?$/;
 
 export function parseCommand(raw: string, providers: ProviderRegistry): Command {
-  const said = raw.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
-  const phrase = said.replace(/(^| )(пожалуйста|алиса|(большое )?спасибо( большое)?)(?= |$)/g, "").trim();
+  const said = raw.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ")
+    .replace(/(^| )(пожалуйста|алиса)(?= |$)/g, "").trim();
+  const phrase = said.replace(/(^| )(большое )?спасибо( большое)?(?= |$)/g, "").trim();
   for (const [kind, pattern] of PHRASES) if (pattern.test(phrase)) return { kind };
   if (FAREWELL.test(said) && !asks(said)) return { kind: "finish" };
   const choice = CHOICE.exec(phrase);

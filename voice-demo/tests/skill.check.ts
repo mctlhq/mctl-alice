@@ -852,7 +852,7 @@ test("goodbyes, thanks and remarks are not sent, and short questions are", async
     assert.equal((await s.say(phrase, 2, { session: phrase })).end_session, true, phrase);
   }
   await s.enter();
-  const remarks = ["спасибо", "Спасибо большое!", "Спасибо, что помогли мне сегодня с ответом", "благодарю за очень полезный и подробный совет", "Спасибо, теперь я понял, как отвечать, до свидания", "ну ладно", "круто", "Алиса", "интересно получилось вчера"];
+  const remarks = ["спасибо", "Спасибо большое!", "Спасибо, что помогли мне сегодня с ответом", "благодарю за очень полезный и подробный совет", "Спасибо, теперь я понял, как отвечать, до свидания", "Спасибо, теперь я понял, как отвечать, до свидания, Алиса", "please stop the session", "how do I leave this skill", "ну ладно", "круто", "Алиса", "интересно получилось вчера"];
   for (const [i, phrase] of remarks.entries()) {
     const reply = await s.say(phrase, 2 + i);
     assert.match(reply.text, /скажите «завершить»/, phrase);
@@ -879,13 +879,15 @@ test("«да» is consent only right after the question about it", async (t) => 
     assert.doesNotMatch((await s.say(phrase, 3 + 2 * i)).text, /Отправить\?/, phrase);
     assert.match((await s.say("да", 4 + 2 * i)).text, /Отправить\?/, phrase);
   }
+  // A gap in the numbers: message 11 was said in between and is still on its way.
+  assert.match((await s.say("да", 12)).text, /Отправить\?/);
   // So are the replies outside the conversation: an old message, and another phrase under a taken id.
   assert.match((await s.say(QUESTION, 2)).text, /устарел/);
-  assert.match((await s.say("да", 11)).text, /Отправить\?/);
-  assert.match((await s.say("другая фраза", 11)).text, /Не разобрала/);
-  assert.match((await s.say("да", 12)).text, /Отправить\?/);
+  assert.match((await s.say("да", 13)).text, /Отправить\?/);
+  assert.match((await s.say("другая фраза", 13)).text, /Не разобрала/);
+  assert.match((await s.say("да", 14)).text, /Отправить\?/);
   assert.equal(a.requests.length, 0);
-  assert.match((await s.say("да", 13)).text, /ответ а/);
+  assert.match((await s.say("да", 15)).text, /ответ а/);
 });
 
 test("a full stand turns new users away and keeps the conversations it has", async (t) => {

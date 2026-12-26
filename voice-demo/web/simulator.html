@@ -171,8 +171,11 @@ async function restart() {
   const left = await leave();
   busy = cameBack = false;
   // The old conversation stays on the page until the server has dropped it.
-  if (left) enter();
-  else line("Не удалось завершить прошлый разговор. / The previous conversation could not be ended.", NOT_ENDED);
+  if (left) return enter();
+  // The user has left it all the same: nothing more may be said in it.
+  ended = true;
+  hints([]);
+  line("Не удалось завершить прошлый разговор. / The previous conversation could not be ended.", NOT_ENDED);
 }
 $("again").onclick = restart;
 // Leaving the page cannot wait for the answer, so coming back to it checks again.

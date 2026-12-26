@@ -352,8 +352,8 @@ export class InterviewSkill {
         outcome: "gap",
       };
     }
-    // What was not understood may well have been a refusal: «пусть это
-    // останется между нами». No list of those is complete, so from here on the
+    // What was not understood may well have been a refusal: «это только
+    // для нас двоих». No list of those is complete, so from here on the
     // question goes nowhere without a new «да», whoever has been named.
     if (session.question !== undefined && ["question", "leaving", "other_phrase"].includes(command.kind)) session.doubted = true;
     // Of what is said during a call only this changes the conversation, and it

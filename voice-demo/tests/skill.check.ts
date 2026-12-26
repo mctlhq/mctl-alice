@@ -342,8 +342,10 @@ test("only «да» sends the question to a provider named in a confirmation", a
   await s.enter();
   await s.say(QUESTION, 2);
   await s.say("другой вариант", 3);
-  for (const [i, phrase] of ["другой вариант", "другой вариант", "помощь", "непонятно", "другой вариант"].entries()) await s.say(phrase, 4 + i);
-  assert.equal(c.requests.length, 0);
+  for (const [i, phrase] of ["другой вариант", "другой вариант", "помощь", "непонятно", "повтори"].entries()) await s.say(phrase, 4 + i);
+  // «Повтори» repeats the question about consent; it does not go back to B.
+  assert.match((await s.say("повтори", 8)).text, /Отправить\?/);
+  assert.deepEqual([a.requests.length, b.requests.length, c.requests.length], [1, 1, 0]);
   assert.match((await s.say("да", 9)).text, /ответ в/);
   assert.equal(c.requests.length, 1);
 });
@@ -407,7 +409,7 @@ test("an answer that blocks the thread past the deadline is late, not accepted",
 });
 
 test("an answer with nothing to say aloud counts as unavailable", async (t) => {
-  const answers = ["sil <[5000]>", '<speaker audio="x.opus">', "… — !"];
+  const answers = ["sil <[5000]>", '<speaker audio="x.opus">', "… — !", `${"!".repeat(451)} ответ`];
   const a = fake("a", () => ok(answers.shift()!));
   const s = await stand([a, fake("b", () => ok("ответ б"))]);
   t.after(s.close);
@@ -415,23 +417,107 @@ test("an answer with nothing to say aloud counts as unavailable", async (t) => {
   assert.match((await s.say(QUESTION, 2)).text, /сейчас недоступна/);
   assert.match((await s.say("повтори", 3)).text, /сейчас недоступна/);
   assert.match((await s.say("повтори", 4)).text, /сейчас недоступна/);
-  assert.deepEqual([s.totals()["demo-a"].ok, s.totals()["demo-a"].unavailable], [0, 3]);
+  assert.match((await s.say("повтори", 5)).text, /сейчас недоступна/);
+  assert.deepEqual([s.totals()["demo-a"].ok, s.totals()["demo-a"].unavailable], [0, 4]);
 });
 
-test("the ledger remembers a bounded number of calls and keeps exact totals", () => {
+test("a cost that arrives after any number of other calls is still counted, once", () => {
   const ledger = new CallLedger();
-  for (let i = 0; i < 5_000; i++) {
-    assert.equal(ledger.begin(`turn-${i}`, "demo-a"), true);
-    ledger.settle(`turn-${i}`, i % 2 ? "ok" : "timeout", i % 2 ? { amount: 1, currency: "USD" } : undefined);
-  }
-  assert.ok(ledger.size <= 1_000);
-  assert.equal(ledger.begin("turn-4999", "demo-a"), false);
-  assert.equal(ledger.late("turn-4998", { amount: 2, currency: "USD" }), true);
-  assert.equal(ledger.late("turn-4998", { amount: 2, currency: "USD" }), false);
+  const slow = ledger.begin("demo-a");
+  slow.settle("timeout");
+  for (let i = 0; i < 5_000; i++) ledger.begin("demo-a").settle("ok", { amount: 1, currency: "USD" });
+  slow.settle("ok", { amount: 100, currency: "USD" });
+  slow.late({ amount: 2, currency: "USD" });
+  slow.late({ amount: 2, currency: "USD" });
+  const odd = ledger.begin("demo-a");
+  odd.settle("ok", { amount: Number.NaN, currency: "USD" });
   assert.deepEqual(ledger.totals()["demo-a"], {
-    calls: 5_000, ok: 2_500, unavailable: 0, timeout: 2_500, cancelled: 0, pending: 0, late: 1,
-    cost: { known: { USD: 2_502 }, unknownCalls: 2_499 },
+    calls: 5_002, ok: 5_001, unavailable: 0, timeout: 1, cancelled: 0, pending: 0, late: 1,
+    cost: { known: { USD: 5_002 }, unknownCalls: 1 },
   });
+});
+
+test("«повтори» while the model is still answering waits for the same call", async (t) => {
+  const gate = deferred<ProviderResult>();
+  const a = fake("a", () => gate.promise);
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.enter();
+  const first = s.say(QUESTION, 2);
+  await until(() => a.requests.length === 1);
+  const again = s.say("повтори", 3);
+  const help = await s.say("помощь", 4); // Does not move the conversation on.
+  assert.match(help.text, /«завершить»/i);
+  gate.resolve(ok("единственный ответ"));
+  const [one, two] = await Promise.all([first, again]);
+  assert.match(one.text, /единственный ответ/);
+  assert.deepEqual(two, one);
+  assert.deepEqual(await s.say("повтори", 5), one);
+  assert.equal(a.requests.length, 1);
+  assert.equal(s.totals()["demo-a"].calls, 1);
+});
+
+test("a safety flag that cannot be read is refused, not taken as safe", async (t) => {
+  const a = fake("a", () => ok("ответ"));
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.enter();
+  for (const markup of [{ dangerous_context: "true" }, { dangerous_context: 1 }, { dangerous_context: null }, "dangerous", []]) {
+    const body = dialogsRequest(QUESTION, 2);
+    body.request.markup = markup;
+    assert.equal((await s.post(JSON.stringify(body))).status, 400);
+  }
+  assert.equal(a.requests.length, 0);
+  assert.match((await s.say(QUESTION, 2)).text, /ответ/);
+});
+
+test("a provider that returns something unexpected is unavailable and does not stop the stand", async (t) => {
+  const answers: any[] = [undefined, null, "text", { status: "ok", text: 5 }, { status: "odd", text: "x" }];
+  const a = fake("a", () => answers.shift());
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.enter();
+  await s.say(QUESTION, 2);
+  for (let i = 3; i <= 6; i++) assert.match((await s.say("повтори", i)).text, /сейчас недоступна/);
+  assert.equal(s.totals()["demo-a"].unavailable, 5);
+});
+
+test("a full stand turns new users away and keeps the conversations it has", async (t) => {
+  const a = fake("a", () => ok("ответ"));
+  const s = await stand([a, fake("b", () => ok("ответ б"))], { maxSessions: 2 });
+  t.after(s.close);
+  await s.enter({ session: "left" });
+  await s.say(QUESTION, 2, { session: "left" });
+  await s.say("завершить", 3, { session: "left" });
+  await s.enter({ session: "active" });
+  for (let i = 0; i < 5; i++) {
+    const turned = await s.say("", 0, { session: `extra-${i}` });
+    assert.match(turned.text, /Попробуйте позже/);
+    assert.equal(turned.end_session, true);
+  }
+  // The finished conversation is still closed, so its replay calls nobody.
+  for (const [i, phrase] of ["", "Модель А", QUESTION].entries()) {
+    assert.equal((await s.say(phrase, i, { session: "left" })).end_session, true);
+  }
+  assert.equal(a.requests.length, 1);
+  assert.match((await s.say(QUESTION, 2, { session: "active" })).text, /ответ/);
+});
+
+test("replayed requests of a forgotten conversation do not lead to a call", async (t) => {
+  const a = fake("a", () => ok("ответ"));
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  assert.match((await s.say("Модель А", 1)).text, /Начнём сначала/);
+  assert.match((await s.say(QUESTION, 2)).text, /Выберите/);
+  assert.equal(a.requests.length, 0);
+});
+
+test("a reused message id after leaving still ends the session", async (t) => {
+  const s = await stand(demoProviders());
+  t.after(s.close);
+  await s.enter();
+  await s.say("завершить", 2);
+  assert.equal((await s.say("другая фраза", 2)).end_session, true);
 });
 
 test("a request under another host name is refused on every route", async (t) => {

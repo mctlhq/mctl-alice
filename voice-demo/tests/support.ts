@@ -24,7 +24,7 @@ export function fake(which: "a" | "b", ask: (request: ProviderRequest) => Promis
 
 export const ok = (text: string, cost?: ProviderResult["cost"]): ProviderResult => ({ status: "ok", text, durationMs: 1, cost });
 
-export async function stand(providers: Provider[], options: { modelWaitMs?: number; sessionIdleMs?: number } = {}) {
+export async function stand(providers: Provider[], options: { modelWaitMs?: number; sessionIdleMs?: number; maxSessions?: number } = {}) {
   const lines: string[] = [];
   const log = (line: string) => { lines.push(line); };
   const skill = new InterviewSkill({ providers: new ProviderRegistry(providers), log, ...options });

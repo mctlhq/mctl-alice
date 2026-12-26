@@ -77,7 +77,8 @@ To add a model, implement `Provider` and add it to the list given to
   phrase is refused.
 - **Finishing.** The question, the answers and the choice are deleted, pending
   calls are aborted, and later requests in that session only get the farewell.
-  An idle session is deleted after ten minutes. This clears the skill's memory,
+  An idle session is deleted after ten minutes. With 1,000 sessions open the
+  stand turns new users away instead of forgetting anyone. This clears the skill's memory,
   not anything a real provider would keep.
 - **Cost.** A cost the provider did not report is counted as unknown, never as
   zero.

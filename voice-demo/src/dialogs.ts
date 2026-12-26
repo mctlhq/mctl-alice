@@ -36,18 +36,22 @@ export function parseTurn(body: unknown): Turn | null {
   // session.user_id is its deprecated predecessor.
   const application = isObject(session.application) ? session.application.application_id : session.user_id;
   if (!isId(application)) return null;
-  if (typeof request.type !== "string") return null;
+  if (typeof session.new !== "boolean" || typeof request.type !== "string") return null;
+  // The safety flag is present only when it applies. One that cannot be read
+  // is a malformed request, not a safe phrase.
+  const markup = request.markup ?? {};
+  if (!isObject(markup) || !["boolean", "undefined"].includes(typeof markup.dangerous_context)) return null;
   const isPhrase = request.type === "SimpleUtterance";
   if (isPhrase && (typeof request.command !== "string" || typeof request.original_utterance !== "string")) return null;
   return {
     // JSON keeps the parts apart whatever characters they contain.
     conversationKey: JSON.stringify([session.skill_id, application, session.session_id]),
     messageId: session.message_id,
-    isNew: session.new === true,
+    isNew: session.new,
     command: isPhrase ? request.command : "",
     utterance: isPhrase ? request.original_utterance : "",
     isPhrase,
-    dangerous: isObject(request.markup) && request.markup.dangerous_context === true,
+    dangerous: markup.dangerous_context === true,
   };
 }
 

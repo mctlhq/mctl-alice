@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { CallLedger, callWithDeadline } from "./calls.ts";
 import { parseCommand } from "./commands.ts";
 import { TEXT_LIMIT, shorten, speakable, type Reply, type Turn } from "./dialogs.ts";
-import { logLine, type LogRecord, type LogSink } from "./log.ts";
+import { logLine, type LogSink } from "./log.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
 import type { Provider } from "./providers/types.ts";
 
@@ -14,6 +14,8 @@ const MAX_TURNS = 50;
 const QUESTION_LIMIT = 500;
 /** About half a minute of speech. */
 const ANSWER_LIMIT = 450;
+/** More than enough to find ANSWER_LIMIT characters of speech; keeps clean-up of a huge answer quick. */
+const RAW_ANSWER_LIMIT = 10_000;
 
 type Phase = "choose" | "question" | "confirm" | "asked" | "closed";
 
@@ -35,6 +37,10 @@ interface Session {
   pending?: Provider;
   question?: string;
   lastAsked?: Provider;
+  /** The call the user is waiting for; «повтори» joins it instead of starting another. */
+  inFlight?: Promise<Outcome>;
+  /** Grows whenever the conversation moves on, so an answer to an earlier step can be told apart. */
+  step: number;
   /** The last reply with a model answer, for «повтори»; empty after a failure. */
   lastAnswer?: Reply;
   answeredBy: Set<string>;
@@ -54,9 +60,11 @@ export interface SkillOptions {
   log?: LogSink;
   modelWaitMs?: number;
   sessionIdleMs?: number;
+  maxSessions?: number;
 }
 
 const BYE = "Тренировка закончена, вопрос и ответы удалены из памяти навыка. До свидания!";
+const BUSY = "Сейчас слишком много разговоров сразу. Попробуйте позже.";
 const OUTDATED = "Этот запрос уже устарел. Продолжим с последнего шага.";
 const INTRO = "Здравствуйте! Это «Пробное интервью», демонстрационная версия. "
   + "Задайте вопрос о собеседовании, а потом сравните ответы двух моделей.";
@@ -70,6 +78,7 @@ export class InterviewSkill {
   private readonly log: LogSink;
   private readonly modelWaitMs: number;
   private readonly sessionIdleMs: number;
+  private readonly maxSessions: number;
   private readonly sessions = new Map<string, Session>();
   private readonly outcomes = new Map<string, number>();
   readonly ledger = new CallLedger();
@@ -79,6 +88,7 @@ export class InterviewSkill {
     this.log = options.log ?? (() => {});
     this.modelWaitMs = options.modelWaitMs ?? MODEL_WAIT_MS;
     this.sessionIdleMs = options.sessionIdleMs ?? SESSION_IDLE_MS;
+    this.maxSessions = options.maxSessions ?? MAX_SESSIONS;
   }
 
   /** `receivedAt` is when the request arrived, so a slow body does not extend the wait. */
@@ -94,7 +104,7 @@ export class InterviewSkill {
         return known.reply;
       }
       this.record(session, turn, "conflict");
-      return Promise.resolve(this.say("Не разобрала. Повторите, пожалуйста."));
+      return Promise.resolve(session.phase === "closed" ? this.bye() : this.say("Не разобрала. Повторите, пожалуйста."));
     }
     if (session?.phase === "closed") {
       this.record(session, turn, "after_close");
@@ -103,6 +113,13 @@ export class InterviewSkill {
     if (session && turn.messageId < session.latestMessageId) {
       this.record(session, turn, "stale");
       return Promise.resolve(this.say(OUTDATED));
+    }
+    if (!session && this.sessions.size >= this.maxSessions) {
+      // Dropping another session would cut off its user or, once it is closed,
+      // let its old requests start the conversation again.
+      this.count("busy");
+      this.log(logLine({ event: "turn", turn: turn.messageId, outcome: "busy" }));
+      return Promise.resolve({ text: BUSY, endSession: true, buttons: [] });
     }
     session ??= this.open(turn.conversationKey, receivedAt);
     session.touchedAt = receivedAt;
@@ -132,14 +149,8 @@ export class InterviewSkill {
   }
 
   private open(key: string, now: number): Session {
-    if (this.sessions.size >= MAX_SESSIONS) {
-      let oldest: string | undefined;
-      for (const [k, s] of this.sessions) if (oldest === undefined || s.touchedAt < this.sessions.get(oldest)!.touchedAt) oldest = k;
-      this.sessions.get(oldest!)!.cancel.abort();
-      this.sessions.delete(oldest!);
-    }
     const session: Session = {
-      ref: randomUUID(), phase: "choose", touchedAt: now, latestMessageId: -1, turns: new Map(),
+      ref: randomUUID(), phase: "choose", step: 0, touchedAt: now, latestMessageId: -1, turns: new Map(),
       answeredBy: new Set(), disclosed: new Set(), cancel: new AbortController(),
     };
     this.sessions.set(key, session);
@@ -167,6 +178,8 @@ export class InterviewSkill {
   }
 
   private forgetQuestion(session: Session): void {
+    session.step++;
+    session.inFlight = undefined;
     session.pending = session.question = session.lastAsked = session.lastAnswer = undefined;
     session.answeredBy.clear();
   }
@@ -183,7 +196,9 @@ export class InterviewSkill {
     const command = parseCommand(turn.command, this.providers);
     if (command.kind === "finish") return this.close(session);
     // A session this process does not know: restarted, or idle for too long.
-    if (session.turns.size === 0 && command.kind !== "choose") {
+    // It starts from the beginning whatever was said, so replayed requests of
+    // a forgotten conversation cannot lead to a call.
+    if (session.turns.size === 0) {
       return { reply: this.say(`Начнём сначала: прежний разговор не сохранился. ${this.askChoice()}`, this.choiceButtons()), outcome: "context_lost" };
     }
     switch (command.kind) {
@@ -261,7 +276,9 @@ export class InterviewSkill {
   }
 
   private repeat(session: Session, turn: Turn, deadlineAt: number): Outcome | Promise<Outcome> {
+    if (session.phase === "confirm") return this.askConsent(session, session.pending!);
     if (session.lastAnswer) return { reply: session.lastAnswer, outcome: "answer_repeated" };
+    if (session.inFlight) return session.inFlight.then(({ reply }) => ({ reply, outcome: "answer_awaited" }));
     if (session.question === undefined || !session.lastAsked) return { reply: this.say(this.hint(session)), outcome: "not_understood" };
     return this.ask(session, turn, session.lastAsked, deadlineAt);
   }
@@ -270,42 +287,52 @@ export class InterviewSkill {
    * The only place that sends text out. A provider the user has not been told
    * about in an earlier reply is named first, and nothing is sent until «да».
    */
-  private async ask(session: Session, turn: Turn, provider: Provider, deadlineAt: number): Promise<Outcome> {
-    if (!session.disclosed.has(provider.id)) {
-      session.phase = "confirm";
-      session.pending = provider;
-      // Naming the recipient here is a question: only «да» counts as consent.
-      return { reply: this.say(`${this.recipientOf(provider, "Вопрос")} Отправить?`, ["Да", "Завершить"]), outcome: "consent_asked" };
-    }
+  private ask(session: Session, turn: Turn, provider: Provider, deadlineAt: number): Outcome | Promise<Outcome> {
+    if (!session.disclosed.has(provider.id)) return this.askConsent(session, provider);
     session.phase = "asked";
     session.pending = undefined;
     session.lastAsked = provider;
     session.lastAnswer = undefined;
+    const step = ++session.step;
+    const answer = this.call(session, turn, provider, deadlineAt, step).finally(() => {
+      if (session.step === step) session.inFlight = undefined;
+    });
+    session.inFlight = answer;
+    return answer;
+  }
 
+  /** Naming the recipient here is a question: only «да» counts as consent. */
+  private askConsent(session: Session, provider: Provider): Outcome {
+    session.phase = "confirm";
+    session.pending = provider;
+    return { reply: this.say(`${this.recipientOf(provider, "Вопрос")} Отправить?`, ["Да", "Завершить"]), outcome: "consent_asked" };
+  }
+
+  /** Makes one model call. A turn gets here at most once: a repeated delivery is answered in `handle`. */
+  private async call(session: Session, turn: Turn, provider: Provider, deadlineAt: number, step: number): Promise<Outcome> {
     const turnId = `${session.ref}:${turn.messageId}`;
-    if (!this.ledger.begin(turnId, provider.id)) return { reply: this.say(this.hint(session)), outcome: "duplicate_call" };
+    const counted = this.ledger.begin(provider.id);
     const call = await callWithDeadline(
       provider,
       { sessionId: session.ref, turnId, model: provider.id, deadlineAt, text: session.question! },
       session.cancel.signal,
       (late, durationMs) => {
         // The text is gone already; only the fact and the cost are kept.
-        if (this.ledger.late(turnId, late.cost)) {
-          this.log(logLine({ event: "late", session: session.ref, turn: turn.messageId, provider: provider.id, outcome: late.status, duration_ms: durationMs, cost: late.cost ? "known" : "unknown" }));
-        }
+        counted.late(late.cost);
+        this.log(logLine({ event: "late", session: session.ref, turn: turn.messageId, provider: provider.id, outcome: late.status, duration_ms: durationMs, cost: late.cost ? "known" : "unknown" }));
       },
     );
-    // An answer made only of markup or punctuation has nothing to say aloud.
-    const spoken = call.status === "ok" ? speakable(call.text) : "";
+    // What will be heard decides: after markup is removed and the text is cut,
+    // there may be nothing left but punctuation.
+    const spoken = shorten(speakable(call.text.slice(0, RAW_ANSWER_LIMIT)), ANSWER_LIMIT);
     const status = call.status === "ok" && !/[\p{L}\p{N}]/u.test(spoken) ? "unavailable" : call.status;
-    this.ledger.settle(turnId, status, call.cost);
+    counted.settle(status, call.cost);
     this.log(logLine({ event: "call", session: session.ref, turn: turn.messageId, provider: provider.id, outcome: status, duration_ms: call.durationMs, cost: call.cost ? "known" : "unknown" }));
 
     // The user may have ended the session while the model was thinking.
     if (status === "cancelled" || this.isClosed(session)) return { reply: this.bye(), outcome: "answer_dropped" };
-    // Or said something newer: that turn owns the conversation now, and an
-    // answer to the older one must not be heard.
-    if (session.latestMessageId !== turn.messageId) return { reply: this.say(OUTDATED), outcome: "answer_superseded" };
+    // Or moved on to another question or model: this answer must not be heard.
+    if (session.step !== step) return { reply: this.say(OUTDATED), outcome: "answer_superseded" };
 
     if (status !== "ok") {
       const next = this.providers.next(provider.id, session.answeredBy);
@@ -322,9 +349,8 @@ export class InterviewSkill {
     const tail = next
       ? `Скажите «другой вариант», и ${this.disclose(session, next, "этот же вопрос", false)} Или скажите «завершить».`
       : "Скажите «новый вопрос» или «завершить».";
-    const room = Math.min(ANSWER_LIMIT, TEXT_LIMIT - head.length - tail.length - 2);
-    const answer = shorten(spoken, room);
-    const reply = this.say(`${head} ${answer} ${tail}`, [next ? "Другой вариант" : "Новый вопрос", "Завершить"]);
+    // The limits on names and on the answer keep the whole reply under TEXT_LIMIT.
+    const reply = this.say(`${head} ${spoken} ${tail}`, [next ? "Другой вариант" : "Новый вопрос", "Завершить"]);
     session.lastAnswer = reply;
     return { reply, outcome: "model_ok" };
   }
@@ -370,8 +396,11 @@ export class InterviewSkill {
   }
 
   private record(session: Session, turn: Turn, outcome: string, durationMs = 0): void {
+    this.count(outcome);
+    this.log(logLine({ event: "turn", session: session.ref, turn: turn.messageId, outcome, duration_ms: durationMs }));
+  }
+
+  private count(outcome: string): void {
     this.outcomes.set(outcome, (this.outcomes.get(outcome) ?? 0) + 1);
-    const record: LogRecord = { event: "turn", session: session.ref, turn: turn.messageId, outcome, duration_ms: durationMs };
-    this.log(logLine(record));
   }
 }

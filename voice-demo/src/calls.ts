@@ -2,16 +2,6 @@ import type { Cost, Provider, ProviderRequest, ProviderResult } from "./provider
 
 export type CallStatus = "ok" | "unavailable" | "timeout" | "cancelled";
 
-interface CallRecord {
-  totals: ProviderTotals;
-  pending: boolean;
-  late: boolean;
-  costKnown: boolean;
-}
-
-/** Enough to match late answers; older finished calls live on in the totals only. */
-const MAX_RECORDS = 1_000;
-
 export interface ProviderTotals {
   calls: number;
   ok: number;
@@ -25,72 +15,68 @@ export interface ProviderTotals {
   cost: { known: Record<string, number>; unknownCalls: number };
 }
 
+/** One counted call. Both steps take effect once, however often they are called. */
+export interface CountedCall {
+  settle(status: CallStatus, cost?: Cost): void;
+  /** Completes the same call when its answer comes after the wait. */
+  late(cost?: Cost): void;
+}
+
 /**
- * Counts model calls, one per turn id. A late answer completes its call
- * instead of adding one. Totals are kept as they change and only recent calls
- * are remembered, so neither memory nor reading the totals grows with use.
+ * Running totals of model calls. The ledger keeps no list of calls: whoever
+ * waits for a call holds its CountedCall, so a late cost is never lost and
+ * memory follows the calls in progress, not the calls ever made.
  */
 export class CallLedger {
-  private readonly records = new Map<string, CallRecord>();
   private readonly byProvider = new Map<string, ProviderTotals>();
 
-  /** How many calls are remembered one by one. */
-  get size(): number {
-    return this.records.size;
-  }
-
-  /** False when this call is already recorded; the caller must not make it again. */
-  begin(turnId: string, provider: string): boolean {
-    if (this.records.has(turnId)) return false;
-    let totals = this.byProvider.get(provider);
-    if (!totals) {
-      totals = {
+  begin(provider: string): CountedCall {
+    let found = this.byProvider.get(provider);
+    if (!found) {
+      found = {
         calls: 0, ok: 0, unavailable: 0, timeout: 0, cancelled: 0, pending: 0, late: 0,
         cost: { known: {}, unknownCalls: 0 },
       };
-      this.byProvider.set(provider, totals);
+      this.byProvider.set(provider, found);
     }
+    const totals = found;
     totals.calls++;
     totals.pending++;
     totals.cost.unknownCalls++;
-    this.records.set(turnId, { totals, pending: true, late: false, costKnown: false });
-    if (this.records.size > MAX_RECORDS) {
-      // A pending call ends within the wait, so the oldest finished one is near the front.
-      for (const [id, record] of this.records) if (!record.pending) { this.records.delete(id); break; }
-    }
-    return true;
-  }
-
-  settle(turnId: string, status: CallStatus, cost?: Cost): void {
-    const record = this.records.get(turnId);
-    if (!record?.pending) return;
-    record.pending = false;
-    record.totals.pending--;
-    record.totals[status]++;
-    this.addCost(record, cost);
-  }
-
-  /** Returns false when the late answer of this call was already recorded, or the call is no longer remembered. */
-  late(turnId: string, cost?: Cost): boolean {
-    const record = this.records.get(turnId);
-    if (!record || record.pending || record.late) return false;
-    record.late = true;
-    record.totals.late++;
-    this.addCost(record, cost);
-    return true;
+    let settled = false;
+    let late = false;
+    let costKnown = false;
+    const addCost = (cost: Cost | undefined): void => {
+      if (costKnown || !isCost(cost)) return;
+      costKnown = true;
+      totals.cost.known[cost.currency] = (totals.cost.known[cost.currency] ?? 0) + cost.amount;
+      totals.cost.unknownCalls--;
+    };
+    return {
+      settle(status, cost) {
+        if (settled) return;
+        settled = true;
+        totals.pending--;
+        totals[status]++;
+        addCost(cost);
+      },
+      late(cost) {
+        if (!settled || late) return;
+        late = true;
+        totals.late++;
+        addCost(cost);
+      },
+    };
   }
 
   totals(): Record<string, ProviderTotals> {
     return structuredClone(Object.fromEntries(this.byProvider));
   }
+}
 
-  private addCost(record: CallRecord, cost: Cost | undefined): void {
-    if (!cost || record.costKnown) return;
-    record.costKnown = true;
-    const { known } = record.totals.cost;
-    known[cost.currency] = (known[cost.currency] ?? 0) + cost.amount;
-    record.totals.cost.unknownCalls--;
-  }
+/** A malformed cost stays unknown; it must not spoil the sum. */
+function isCost(cost: Cost | undefined): cost is Cost {
+  return !!cost && Number.isFinite(cost.amount) && cost.amount >= 0 && /^[A-Z]{3}$/.test(cost.currency);
 }
 
 export interface CallOutcome {
@@ -132,18 +118,21 @@ export function callWithDeadline(
 
     // The async wrapper turns a synchronous throw into a rejection.
     (async () => provider.ask({ ...request, signal: abort.signal }))().then(
-      (result) => {
+      (result: ProviderResult | undefined) => {
+        // Providers are plugins: whatever they return, this handler must not throw.
+        const text = result?.status === "ok" && typeof result.text === "string" ? result.text : "";
+        const status = text.trim() ? "ok" : "unavailable";
+        const cost = isCost(result?.cost) ? result.cost : undefined;
         // A provider that blocks the thread holds the timer back too, so the
         // clock decides, not whichever callback happens to run first.
         if (!settled && Date.now() >= request.deadlineAt) finish("timeout");
         if (settled) {
           const durationMs = elapsed();
           // After the caller has seen the timeout and settled the call.
-          setImmediate(() => onLate({ status: result.status, cost: result.cost }, durationMs));
+          setImmediate(() => onLate({ status, cost }, durationMs));
           return;
         }
-        const ok = result.status === "ok" && typeof result.text === "string" && result.text.trim() !== "";
-        finish(ok ? "ok" : "unavailable", ok ? result.text : "", result.cost);
+        finish(status, text, cost);
       },
       // The error itself is not kept: its message may quote the request.
       () => { if (!settled) finish("unavailable"); },

@@ -94,13 +94,14 @@ const FAREWELL = /(^| )(до свидания|до встречи|прощай(�
 const WISH = "(всем|удачи|счастливо|спасибо|береги|берегите|увидимся|созвонимся|всего ((вам|тебе|всем) )?(доброго|хорошего)|(хорош|добр|приятн|удачн|отличн|прекрасн)(ого|его|ей|ой|ых|их) ((вам|тебе|всем) )?(дня|вечера|утра|отдыха|ночи|недели|выходных|\\S+$)|до (свидания|встречи|завтра))";
 const FAREWELL_LAST = new RegExp(`${FAREWELL.source.replace("(?= |$)", "$")}|(^| )пока($| ${WISH}( |$))`);
 /** «Ладно, пока», «пока, хорошего дня» on their own end the conversation; «пока хорошего предложения нет» does not. */
-const GOODBYE = new RegExp(`^(ну |ладно |хорошо |вс[её] |спасибо )*пока( ${WISH}( |$).*)?$`);
+const GOODBYE = new RegExp(`^(ну |ладно |хорошо |вс[её] |спасибо )*(пока( ${WISH}( |$).*)?|(всем )?пока|до завтра|до скорого|до связи|увидимся|счастливо)$`);
 /**
  * What makes a farewell the thing asked about, by what follows it: whom it is
  * said to, or where. No list of wishes is complete, so anything else, «береги
  * себя» or «хорошего дня», makes it a farewell to the skill.
  */
-const SAID_TO = /^ (рекрутер|работодател|начальни|руководител|директор|коллег|интервьюер|собеседни|команд|эйчар|кадрови|(в|на|по|при|после|перед|если|когда|или)( |$))/;
+const PEOPLE = "(рекрутер|работодател|начальни|руководител|директор|коллег|интервьюер|собеседни|команд|эйчар|кадрови)";
+const SAID_TO = new RegExp(`^ (${PEOPLE}|(в|на|по|при|после|перед|если|когда|или)( |$))`);
 const ABOUT_FAREWELL = /(^| )(как (\S+ ){0,2}(сказать|говорить|написать|писать)|слова|фраза|фразу|на|после|вместо)$/;
 /**
  * Thanks, or having understood something, runs to the end of the phrase or to
@@ -118,7 +119,7 @@ const CONJUNCTION = /(^| )(потому что|оттого что|так что
 const NO = /^(нет|нет (нет|не надо|не нужно|не хочу|не отправляй)|не надо|не нужно|не хочу|не согласен|не согласна|не буду|отмена|отмени|отменить|передумала?|я передумала?)$/;
 
 /** «Как отвечать на собеседовании? Нет, не надо»: what was asked is taken back. */
-const NO_LAST = /(^| )нет (спасибо|(лучше )?не (надо|нужно|стоит|хочу|отправляй))$/;
+const NO_LAST = /(^| )(нет (спасибо|(лучше )?не (надо|нужно|стоит|хочу|отправляй))|отмена|отбой)$/;
 /** «Нет, я передумал», «да нет, не стоит»: a no at the beginning, unless something is asked after it. */
 const NO_FIRST = /^(ну |да |лучше |ой )*нет( |$)/;
 /** «Я запрещаю отправку»: whoever says it means the skill, whatever is forbidden. */
@@ -132,17 +133,22 @@ const NOT_AGREEING = /(^| )не (согласен|согласна|разреш�
 
 const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " ").replace(CONJUNCTION, " "));
 
+/**
+ * Whether what follows is only told about: «как сказать, что я…», «как попросить
+ * рекрутера: …». «Если что, я…» introduces the user's own will.
+ */
+const TELLING = new RegExp(`(^| )(что|если|когда|почему|зачем)( \\S+)?$|(^| )(попросить|просить|потребовать|сказать|написать|ответить) ${PEOPLE}\\S*$`);
+const tellsAbout = (before: string) => asks(before) && TELLING.test(before) && !/(^| )если что( \S+)?$/.test(before);
+
 /** The user does not want something sent, passed on or explained. */
 function refuses(phrase: string): boolean {
-  if (NO.test(phrase) || NO_LAST.test(phrase) || FORGET.test(phrase) || FORGET_THIS.test(phrase) || (NO_FIRST.test(phrase) && !asks(phrase)) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase) || FORBIDDING.test(phrase)) return true;
+  if (NO.test(phrase) || NO_LAST.test(phrase) || FORGET.test(phrase) || (NO_FIRST.test(phrase) && !asks(phrase)) || REFUSING.test(phrase) || ABOUT_SENDING.test(phrase) || FORBIDDING.test(phrase)) return true;
   if (DO_NOT.test(phrase) || (NOT_TO.test(phrase) && !asks(phrase))) return true;
-  if (STOP_SENDING.test(phrase) || SECRET.test(phrase)) return true;
   // «Как сказать, что я не хочу, чтобы меня переводили» only tells about it.
   // «Как отвечать? Прошу не хранить это» and «если я прошу не хранить это, как…» do not.
-  for (const will of [NOT_AGREEING.exec(phrase), I_FORBID.exec(phrase), PLEA.exec(phrase)]) {
-    if (!will) continue;
-    const before = phrase.slice(0, will.index);
-    if (!asks(before) || !/(^| )(что|если|когда|почему|зачем)( \S+)?$/.test(before)) return true;
+  for (const pattern of [NOT_AGREEING, I_FORBID, PLEA, FORGET_THIS, STOP_SENDING, SECRET]) {
+    const will = pattern.exec(phrase);
+    if (will && !tellsAbout(phrase.slice(0, will.index))) return true;
   }
   if (NEGATION.test(phrase) && OWN_WORDS.test(phrase)) return true;
   const declined = DECLINING.exec(phrase);

@@ -109,6 +109,8 @@ function looksLikeQuestion(phrase: string): boolean {
 
 const CHOICE = /^(?:(?:выбираю|выбери|хочу|давай|пусть будет) )?(.+)$/;
 
+export const beginsWithNo = (raw: string) => NO_FIRST.test(normalise(raw));
+
 export function parseCommand(raw: string, providers: ProviderRegistry): Command {
   const said = normalise(raw).replace(/(^| )(пожалуйста|алиса)(?= |$)/g, "").trim();
   const phrase = said.replace(/(^| )(большое )?спасибо( большое)?(?= |$)/g, "").trim();

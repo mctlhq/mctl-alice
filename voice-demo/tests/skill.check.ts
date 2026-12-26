@@ -938,7 +938,7 @@ test("a refusal makes the skill forget the question, in the middle of consent as
   const a = fake("a", () => ok("ответ а"));
   const s = await stand([a, fake("b", () => ok("ответ б"))]);
   t.after(s.close);
-  for (const refusal of ["Нет", "Нет, спасибо", "Спасибо, не надо", "Отмена, спасибо", "Да нет", "Нет, я передумал", "Как мы договорились, я не согласен, чтобы ты передавала это другим", "Не надо", "Нет, не отправляй", "Не хочу", "Отмена", "Никому не показывай то, что я сказал"]) {
+  for (const refusal of ["Нет", "Нет, спасибо", "Спасибо, не надо", "Отмена, спасибо", "Да нет", "Нет, я передумал", "Нет, мне уже объяснили, как отвечать на собеседовании", "Как мы договорились, я не согласен, чтобы ты передавала это другим", "Не надо", "Нет, не отправляй", "Не хочу", "Отмена", "Никому не показывай то, что я сказал"]) {
     const ids = { session: refusal };
     await s.say("", 0, ids);
     await s.skill.handle(parseTurn(dialogsRequest("Модель А", 1, ids))!); // Lost, so consent is needed.
@@ -970,6 +970,18 @@ test("a new question, another model or a refusal during a call aborts it and is 
     assert.match((await s.say("другой вариант", 4)).text, /Задайте вопрос/, phrase);
     assert.match((await s.say("Как вести себя", 5)).text, new RegExp(`ответ ${model}`), phrase);
   }
+});
+
+test("the warning about a gap counts only once it has been handed over", async (t) => {
+  const a = fake("a", () => ok("ответ а"));
+  const s = await stand([a, fake("b", () => ok("ответ б"))]);
+  t.after(s.close);
+  await s.enter();
+  // Message 2, «Модель Б», is missing, and the warning about it is lost too.
+  await s.skill.handle(parseTurn(dialogsRequest(QUESTION, 3))!);
+  assert.match((await s.say(QUESTION, 4)).text, /не дошла/);
+  assert.equal(a.requests.length, 0);
+  assert.match((await s.say(QUESTION, 5)).text, /ответ а/);
 });
 
 test("after a gap even «повтори» does not bring the answer to the old question", async (t) => {

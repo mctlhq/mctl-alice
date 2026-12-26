@@ -23,6 +23,8 @@ export interface Reply {
   buttons: string[];
   /** Providers this reply names as recipients. They count as named once the reply has been handed over. */
   names?: string[];
+  /** This reply warns that a message was missed. The warning counts once it has been handed over. */
+  warnsOfGap?: boolean;
 }
 
 const isObject = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);

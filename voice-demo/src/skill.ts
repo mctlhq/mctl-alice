@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { CallLedger, callWithDeadline } from "./calls.ts";
-import { parseCommand } from "./commands.ts";
+import { beginsWithNo, parseCommand } from "./commands.ts";
 import { TEXT_LIMIT, shorten, speakable, type Reply, type Turn } from "./dialogs.ts";
 import { logLine, type LogSink } from "./log.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
@@ -224,7 +224,8 @@ export class InterviewSkill {
 
   /**
    * The reply to this turn has been handed over to the connection. Only now do
-   * the recipients it names count as named and may «да» follow its question.
+   * the recipients it names count as named, a warning in it as given, and may
+   * «да» follow its question.
    *
    * No HTTP server can learn more than this: a response is not acknowledged.
    * The rest is a guarantee of the platform. When a reply does not reach
@@ -241,6 +242,7 @@ export class InterviewSkill {
     // it late could turn a question about consent into consent.
     if (turn.messageId !== session.latestMessageId) return;
     for (const id of reply.names ?? []) session.disclosed.add(id);
+    if (reply.warnsOfGap) session.missed = false;
     if (session.consent?.messageId === turn.messageId) session.consent.asked = true;
   }
 
@@ -324,16 +326,22 @@ export class InterviewSkill {
     if (turn.isNew) {
       return { reply: this.say(`${INTRO} ${this.askChoice()}`, this.choiceButtons()), outcome: "started" };
     }
-    const command = parseCommand(turn.command, this.providers);
+    const said = parseCommand(turn.command, this.providers);
+    // To «Отправить?» a no is a no, whatever is told or asked after it.
+    const command = session.phase === "confirm" && beginsWithNo(turn.command) ? { kind: "refuse" as const } : said;
     if (session.missed && session.selected && ["question", "other", "repeat", "yes"].includes(command.kind)) {
-      session.missed = false; // The user is told now.
+      // `missed` is cleared in `delivered`: until the user can have heard the
+      // warning, the next question gets it as well.
       // What was missed may have been «новый вопрос», so the old one goes too.
       // The answer to it as well, if a model is still working on one.
       this.abandonCall(session);
       this.forgetQuestion(session);
       session.phase = "question";
       return {
-        reply: this.say(`Предыдущая реплика до меня не дошла, поэтому я ничего не отправила. Сейчас выбрана ${session.selected.name}. Задайте вопрос заново или выберите модель.`),
+        reply: {
+          ...this.say(`Предыдущая реплика до меня не дошла, поэтому я ничего не отправила. Сейчас выбрана ${session.selected.name}. Задайте вопрос заново или выберите модель.`),
+          warnsOfGap: true,
+        },
         outcome: "gap",
       };
     }

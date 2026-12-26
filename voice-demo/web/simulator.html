@@ -127,6 +127,9 @@ async function say(phrase) {
     if (outdated()) return;
     ended = response.end_session;
     if (ended) live = false;
+    // The reply to a question that something newer has replaced. It may come
+    // last, so it must not take away the newer buttons or cut off the newer voice.
+    if (response.text.startsWith("Этот запрос уже устарел")) return line(response.text, "");
     line(response.text, `${Math.round(performance.now() - started)} ms${ended ? ", end_session: true" : ""}`);
     const asksQuestion = response.text.endsWith("Задайте вопрос о собеседовании.");
     hints([...(asksQuestion ? [QUESTION] : []), ...response.buttons.map((b) => b.title)]);

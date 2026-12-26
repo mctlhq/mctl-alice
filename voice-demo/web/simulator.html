@@ -190,6 +190,7 @@ async function restart() {
   // and the button tries again.
   ended = true;
   hints([]);
+  speechSynthesis.cancel();
   const left = await leave();
   restarting = false;
   if (left) enter();

@@ -240,8 +240,11 @@ export function parseCommand(raw: string, providers: ProviderRegistry): Command 
 }
 
 const QUOTED = /«[^»]*»|"[^"]*"|“[^”]*”|„[^“”]*[“”]/g;
-/** A capital may be all that begins a typed sentence: «как отвечать на собеседовании До завтра». Names do so too, hence the list. */
-const SENTENCE_END = /[.?!…]+|(?<=\p{Ll})\s+(?=(?:До|Пока|Прощай|Прощайте|Всего|Всем|Увидимся|Я|Не|Нет|Стоп|Хватит|Вс[её]|Отмена|Забудь|Удали|Останови|Прошу)\s)/u;
+/**
+ * A capital may be all that begins a typed sentence: «как отвечать на собеседовании До завтра». Names do so too, hence the list.
+ * A comma is enough before «не хочу»: «как отвечать, не хочу» against «как отвечать не хочу».
+ */
+const SENTENCE_END = /[.?!…]+|,\s*(?=(?:(?:уже|больше|лучше) )?не (?:надо|нужно|хочу|буду|стоит)(?:,? спасибо)?\s*(?:[.!…]|$))|(?<=\p{Ll})\s+(?=(?:До|Пока|Прощай|Прощайте|Всего|Всем|Увидимся|Я|Не|Нет|Стоп|Хватит|Вс[её]|Отмена|Забудь|Удали|Останови|Прошу)\s)/u;
 
 /** What introduces a quote: «как сказать рекрутеру „…“», «что ответить на „…“». Anything between makes the quote the user's own words. */
 const QUOTING = new RegExp(`(^|[\\s,])(((с|по|рас)?каза(ть|л|ли)|говорить|говорят|ответить|отвечать|написать|писать|попросить)(\\s+${PEOPLE}\\S*)?|фраз\\S*|слов\\S*|вопрос\\S*|на)[\\s:]*$`, "iu");

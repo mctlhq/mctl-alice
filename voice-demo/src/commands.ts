@@ -45,7 +45,7 @@ const FORBIDDING = /(^| )(не (\S+ )?(\S*(ай|яй|уй)|говори|пока
  * forbids too, whatever the verb: «то, что я сказал, никуда не пиши». Not
  * knowing or understanding something forbids nothing.
  */
-const NEGATION = /(^| )(не (?!знаю|понимаю|понятно|ясно|уверена?( |$))|нельзя( |$)|никому( |$)|никуда( |$))/;
+const NEGATION = /(^| )(не (?!знаю|понимаю|понятно|ясно|уверена?( |$))|нельзя( |$)|против( |$)|никому( |$)|никуда( |$))/;
 const OWN_WORDS = /(^| )((что|о ч[её]м|как) я (\S+ )?(сказала?|говорила?|говорю|спросила?|спрашивала?|спрашиваю|рассказала?)|(мои|моих|моими) (слова|слов|словами|данные|данных)|(мой|моего) (вопрос|вопроса|текст|текста|голос|голоса))( |$)/;
 const ASKING_WORD = "(как|что|чем|чего|о ч[её]м|почему|зачем|когда|где|куда|кто|кому|какой|какая|какое|какие|каким|каких|какую|сколько|ли|стоит|(расскажи|объясни|подскажи|посоветуй|придумай|опиши|составь|сформулируй|покажи|ответь)(те)?)";
 const ASKING = new RegExp(`(^| )${ASKING_WORD}( |$)`);
@@ -63,10 +63,11 @@ const FAREWELL = /(^| )(до свидания|до встречи|прощай(�
 /**
  * At the end of a phrase a farewell is about leaving even next to a question
  * word: «теперь я понял, как отвечать, до свидания». It may still be a
- * question about farewells, so the user is asked rather than let go. The same
+ * question about farewells, so the user is asked rather than let go. «Пока» is
+ * a farewell only there, elsewhere it means «while». The same
  * goes for a farewell with nothing asked before it.
  */
-const FAREWELL_LAST = new RegExp(FAREWELL.source.replace("( |$)", "$"));
+const FAREWELL_LAST = new RegExp(`${FAREWELL.source.replace("( |$)", "$")}|(^| )пока$`);
 /**
  * Thanks, or having understood something, runs to the end of the phrase or to
  * «а» with a question right after it. «Спасибо, теперь я понял, как отвечать»
@@ -87,7 +88,7 @@ const NO_FIRST = /^(ну |да |лучше |ой )*нет( |$)/;
 /** «Я запрещаю отправку»: whoever says it means the skill, whatever is forbidden. */
 const I_FORBID = /(^| )(запрещаю|возражаю|я против (этого|чтобы|(\S+ )?(отправки|передачи|пересылки|хранения)))( |$)/;
 /** «Забудь», «сотри мой вопрос»: an order to the skill at any moment, not only at «Отправить?». */
-const FORGET = /^(ну |вс[её] |лучше |нет |тогда )*(забудь|забудьте|сотри|сотрите|удали|удалите|убери|уберите|отмени|отмените)( |$)/;
+const FORGET = /^(ну |вс[её] |лучше |нет |тогда )*(забудь|забудьте|сотри|сотрите|удали|удалите|убери|уберите|отмени|отмените|оставь|оставьте)( |$)/;
 /** Not agreeing «чтобы…» is a refusal even after a word that asks: «как мы договорились, я не согласен, чтобы…». */
 const NOT_AGREEING = /(^| )не (согласен|согласна|разрешаю|позволяю|хочу|желаю) чтобы( |$)/;
 

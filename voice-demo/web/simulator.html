@@ -134,7 +134,8 @@ async function say(phrase) {
     // Only a reply given while a model is still working has no buttons, so a
     // reply to something said before the last buttons is about a question that is
     // gone. Like any late answer it is dropped, neither shown nor spoken.
-    if (id < buttonsFrom) return;
+    // The end is always shown: nothing said later goes on after it.
+    if (!ended && id < buttonsFrom) return;
     // Likewise «the model is still working», when its answer has overtaken it.
     if (!ended && !response.buttons.length && broughtButtons > broughtBefore) return;
     // Out of date without that: it is shown, but takes no buttons or voice away.

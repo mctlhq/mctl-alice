@@ -54,8 +54,8 @@ const ASKING = new RegExp(`(^| )${ASKING_WORD}( |$)`);
 const DECLINING = /(^| )не (надо|нужно|нужны|нужен|нужна|стоит|требуется|согласен|согласна|разрешаю|позволяю|даю|давал|давала|(хочу|желаю|буду) (это |ничего |больше )*(чтобы|знать|узнавать|слышать|слушать|спрашивать|обсуждать))( |$)/;
 /** An order to stop is for the skill, whatever is added to it: «закрой этот разговор, я уже решил, что отвечать». */
 const ORDER_TO_STOP = /^(ну |вс[её] |давай )*(закрой|заверши|закончи|прекрати|останови|выключи|отключи|хватит|стоп|достаточно)(те|сь|тесь)?( |$)/;
-/** «Не разглашать», «никому не говорить»: an order, unless something is asked. */
-const NOT_TO = /^((ничего|никому|никуда|это|этого) )*не \S+(ть|ти|чь)(ся)?( |$)/;
+/** «Не разглашать», «не выноси это за пределы разговора»: an order, unless something is asked. */
+const NOT_TO = /^((ничего|никому|никуда|это|этого|прошу|просьба|тебя|вас|только|но|и) )*не (?!(мои|твои|свои|наши|ваши|эти|они|если|или|почти|очень|теперь|здесь|есть|весь|только)( |$))\S+(и|ите|ь|ьте)(ся|сь)?( |$)/;
 /** «Не надо» needs nothing, while «мне надо…» does. */
 const NEEDING = /(^| )(?<!(^| )не )(нужно|надо) /;
 const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|закрой|закрыть|хватит|стоп|прекра|останов|уйти|ухожу|выхожу|отключ|выключ|до завтра|пока( |$)|спасибо|благодар)/;
@@ -70,10 +70,10 @@ const FAREWELL = /(^| )(до свидания|до встречи|прощай(�
  * a farewell only there, elsewhere it means «while». The same goes for a
  * farewell with nothing asked before it, and for any other one that is not the
  * thing asked about: «до свидания, берегите себя», but not «как сказать до
- * свидания рекрутеру». «Как сказать» needs something to say, so what follows it
- * is that, even «до свидания, берегите себя».
+ * свидания рекрутеру». Wishes after it make it a farewell even then.
  */
 const FAREWELL_LAST = new RegExp(`${FAREWELL.source.replace("(?= |$)", "$")}|(^| )пока$`);
+const WISHES = /(^| )(\S+(йте|ите|имся|емся)|всем|удачи|счастливо|пока|спасибо)( |$)/;
 const ABOUT_FAREWELL = /(^| )(как (\S+ ){0,2}(сказать|говорить|написать|писать)|слова|фраза|фразу|на|после|вместо)$/;
 /**
  * Thanks, or having understood something, runs to the end of the phrase or to
@@ -116,7 +116,8 @@ function looksLikeQuestion(phrase: string): boolean {
   const leaving = LEAVING.test(phrase);
   for (const farewell of phrase.matchAll(new RegExp(FAREWELL, "g"))) {
     const before = phrase.slice(0, farewell.index);
-    if (!asks(before) || !ABOUT_FAREWELL.test(before)) return false;
+    const after = phrase.slice(farewell.index + farewell[0].length);
+    if (!asks(before) || !ABOUT_FAREWELL.test(before) || WISHES.test(after)) return false;
   }
   if (FAREWELL_LAST.test(phrase) || (leaving && /(^| )(навыка?|отсюда)( |$)/.test(phrase))) return false;
   return asks(phrase) || (!leaving && NEEDING.test(phrase));

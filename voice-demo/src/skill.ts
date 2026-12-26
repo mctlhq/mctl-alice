@@ -215,7 +215,8 @@ export class InterviewSkill {
       // Only a reply given while a model is still working has no buttons. That
       // is how the simulator knows that the answer to come is awaited.
       if (reply.buttons.length || reply.endSession || current.inFlight) return reply;
-      return { ...reply, buttons: ["Завершить"] };
+      // After an answer they are those of the answer: it can still be compared.
+      return { ...reply, buttons: (current.phase === "asked" && current.lastAnswer?.buttons) || ["Завершить"] };
     });
     if (!this.isClosed(current)) {
       const stored: StoredTurn = { messageId: turn.messageId, fingerprint: print, reply };
@@ -234,7 +235,15 @@ export class InterviewSkill {
   private interject(session: Session, turn: Turn, outcome: string, text: string): Reply {
     session.consent = undefined;
     const said = understand(turn.command, turn.utterance, this.providers);
-    if (session.question !== undefined && (said.kind === "refuse" || (said.kind === "leaving" && said.surely))) this.takeBack(session);
+    if (session.question !== undefined && (said.kind === "refuse" || (said.kind === "leaving" && said.surely))) {
+      this.takeBack(session);
+      // The latest reply may be the answer to that question. It is not kept
+      // for another delivery either.
+      if (session.last) {
+        session.last.reply = Promise.resolve(this.say(OUTDATED));
+        session.last.ready = undefined;
+      }
+    }
     this.record(session, turn, outcome);
     return this.say(text);
   }

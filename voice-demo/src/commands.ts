@@ -97,7 +97,9 @@ const FAREWELL = /(^| )(до свидания|до встречи|прощай(�
 const WISH = "(всем|удачи|счастливо|спасибо|береги|берегите|увидимся|созвонимся|всего ((вам|тебе|всем) )?(доброго|хорошего)|(хорош|добр|приятн|удачн|отличн|прекрасн)(ого|его|ей|ой|ых|их) ((вам|тебе|всем) )?(дня|вечера|утра|отдыха|ночи|недели|выходных|\\S+$)|до (свидания|встречи|завтра))";
 const FAREWELL_LAST = new RegExp(`${FAREWELL.source.replace("(?= |$)", "$")}|(^| )(пока$|(пока|до завтра|до скорого|до связи) ${WISH}( |$)|до (скорого|связи)$)`);
 /** «Ладно, пока», «пока, хорошего дня» on their own end the conversation; «пока хорошего предложения нет» does not. */
-const GOODBYE = new RegExp(`^(ну |ладно |хорошо |вс[её] |спасибо )*((всем )?пока|(пока|до завтра|до скорого|до связи) ${WISH}( |$).*|до завтра|до скорого|до связи|увидимся|счастливо)$`);
+const GOODBYE = new RegExp(`^(ну |ладно |хорошо |вс[её] |спасибо )*((всем )?пока|(пока|до завтра|до скорого|до связи) ${WISH}( |$).*|до завтра|до скорого|до связи|увидимся|счастливо|(я )?(уже )?(ухожу|пошла?|пош[её]л|выхожу))$`);
+/** «Как отвечать на собеседовании я ухожу», but not «как сказать начальнику, что я ухожу». */
+const LEAVING_LAST = /(^| )я (уже )?(ухожу|пошла?|пош[её]л|выхожу)$/;
 /**
  * What makes a farewell the thing asked about, by what follows it: whom it is
  * said to, or where. No list of wishes is complete, so anything else, «береги
@@ -174,6 +176,8 @@ function looksLikeQuestion(phrase: string): boolean {
   // The skill speaks Russian only, so «please stop the session» is not for a model either.
   if (!/[а-яё]/.test(phrase) || ORDER_TO_STOP.test(phrase) || I_AM_LEAVING.test(phrase)) return false;
   const leaving = LEAVING.test(phrase);
+  const going = LEAVING_LAST.exec(phrase);
+  if (going && !tellsAbout(phrase.slice(0, going.index))) return false;
   for (const farewell of phrase.matchAll(new RegExp(FAREWELL, "g"))) {
     const before = phrase.slice(0, farewell.index);
     const after = phrase.slice(farewell.index + farewell[0].length);
@@ -227,8 +231,8 @@ export function parseCommand(raw: string, providers: ProviderRegistry): Command 
 }
 
 const QUOTED = /«[^»]*»|"[^"]*"|“[^”]*”|„[^“”]*[“”]/g;
-/** What introduces a quote in the same sentence: «как сказать рекрутеру „…“», «что ответить на „…“». */
-const QUOTING = /(^|[\s,])((с|по|рас)?каза(ть|л|ли)|говорить|говорят|ответить|отвечать|написать|писать|попросить|фраз\S*|слов\S*|вопрос\S*|на)([\s,:]+[^\s.?!…]+){0,2}[\s,:]*$/iu;
+/** What introduces a quote: «как сказать рекрутеру „…“», «что ответить на „…“». Anything between makes the quote the user's own words. */
+const QUOTING = new RegExp(`(^|[\\s,])(((с|по|рас)?каза(ть|л|ли)|говорить|говорят|ответить|отвечать|написать|писать|попросить)(\\s+${PEOPLE}\\S*)?|фраз\\S*|слов\\S*|вопрос\\S*|на)[\\s:]*$`, "iu");
 
 /** The utterance with a word in place of each quote, so that what stands around it does not move together. */
 const withoutQuotes = (utterance: string) =>

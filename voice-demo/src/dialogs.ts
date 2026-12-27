@@ -37,8 +37,9 @@ export function parseTurn(body: unknown): Turn | null {
   if (!isId(session.session_id) || !isId(session.skill_id)) return null;
   if (!Number.isSafeInteger(session.message_id) || session.message_id < 0) return null;
   // application_id is always present; user_id only for a signed-in user, and
-  // session.user_id is its deprecated predecessor.
-  const application = isObject(session.application) ? session.application.application_id : session.user_id;
+  // session.user_id is its deprecated predecessor. One that is there but cannot
+  // be read is a malformed request, not an old one.
+  const application = session.application === undefined ? session.user_id : isObject(session.application) && session.application.application_id;
   if (!isId(application)) return null;
   if (typeof session.new !== "boolean" || typeof request.type !== "string") return null;
   // The safety flag is present only when it applies. One that cannot be read

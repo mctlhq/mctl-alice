@@ -10,6 +10,9 @@ export const RECIPIENT_LIMIT = 200;
 
 const LOOK_ALIKES = new Map(Object.entries({ a: "а", c: "с", e: "е", h: "н", k: "к", m: "м", o: "о", p: "р", t: "т", x: "х", y: "у" }));
 
+const inRussian = (words: string) =>
+  words.replace(/(?<![^ ])[а-яёacehkmoptxy]+(?![^ ])/g, (word) => word.replace(/[a-z]/g, (letter) => LOOK_ALIKES.get(letter)!));
+
 /**
  * As Dialogs sends a command: lower case, words only, one space between them.
  * Typed text may look the same and be written otherwise, so stress marks and
@@ -20,12 +23,14 @@ const LOOK_ALIKES = new Map(Object.entries({ a: "а", c: "с", e: "е", h: "н",
 export function normalise(text: string): string {
   const words = text.normalize("NFC").replace(/[\u0300\u0301\u00ad\u200b-\u200d\u2060\ufeff]/g, "")
     .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  if (!/[а-яё]/.test(words)) return words;
-  return words.replace(/(?<![^ ])[а-яёacehkmoptxy]+(?![^ ])/g, (word) => word.replace(/[a-z]/g, (letter) => LOOK_ALIKES.get(letter)!));
+  return /[а-яё]/.test(words) ? inRussian(words) : words;
 }
 
-/** What is said to choose a model, without the word «модель» itself. */
-const spoken = (text: string) => normalise(text).replace(/^модель | модель$/g, "");
+/**
+ * What is said to choose a model, without the word «модель» itself. A name of
+ * look-alikes, «Echo», is the same on its own as in «модель Echo».
+ */
+const spoken = (text: string) => inRussian(normalise(text)).replace(/^модель | модель$/g, "");
 
 /** An ordered list of providers. Adding a model means adding an entry here. */
 export class ProviderRegistry {

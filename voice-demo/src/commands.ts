@@ -85,6 +85,8 @@ const NOT_A_WORD = /(^| )(никому ни (слова|звука)|ни сло�
 const IN_CONFIDENCE = /(^| )(это |(?<!(^| )это )(?=\S))(строго|только|исключительно|сугубо|совершенно) (между нами|конфиденциально|секретно)$/;
 /** «Как отвечать на собеседовании не разглашать детали», but not «можно ли не разглашать зарплату». */
 const NOT_TO_TELL = /(?<!(^| )(ли|как|можно|или|чтобы|лучше|почему|зачем|что))(^| )не (разглаша|распространя|пересказыва|выноси|выдава)(ть|й|йте|те)?( |$)/;
+/** «Не шли это»: the verb looks like the past tense, so what is not to be sent decides. */
+const NOT_SEND = /(^| )не (по|пере|ото|вы)?шли(те)? (это|этого|этот|эти|мой|мои|мо[её]|никому|никуда|дальше|модел\S*)( |$)/;
 /** «Чтобы ты никому не рассказала»: a wish about the skill. */
 const SO_THAT_YOU = /(^| )чтобы (ты|вы) (\S+ ){0,3}не /;
 /** «Останови отправку» is about the question on its way, not about leaving; an order wherever it stands. */
@@ -159,7 +161,7 @@ const NO_MORE = /(^| )я (больше )?не (хочу|буду|могу) (бо
 const NOT_AGREEING = /(^| )не (согласен|согласна|разрешаю|позволяю|хочу|желаю) чтобы( |$)/;
 
 /** «Рекрутер знает, где я живу» tells; «рекрутер знает, что меня уволили, как быть» still asks after it. */
-const SOMEBODY_KNOWS = new RegExp(`(^| )(?<!(^| )не )(знает|знают|помнит|помнят|понимает|понимают|видит|видят) ${ASKING_WORD}(?= |$)`, "g");
+const SOMEBODY_KNOWS = new RegExp(`(^| )(?<!(^| )не )(знает|знают|помнит|помнят|понимает|понимают|видит|видят) ${ASKING_WORD}(( \\S+){0,6} (и|или) ${ASKING_WORD})*(?= |$)`, "g");
 
 const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " ").replace(SOMEBODY_KNOWS, " ").replace(CONJUNCTION, " "));
 
@@ -171,7 +173,7 @@ const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " ").repl
 const TELLING = new RegExp(`(^| )(что|если|когда|почему|зачем)( (очень|я|мы|он|она|они|меня|мне|нас|нам))?$|(^| )(попросить|просить|потребовать|сказать|написать|ответить) ${PEOPLE}\\S*$`);
 const tellsAbout = (before: string) => asks(before) && TELLING.test(before) && !/(^| )(если|знаешь|знаете|вот|слушай|слушайте) что( \S+)?$/.test(before);
 
-const WILL = [REFUSING, ABOUT_SENDING, FORBIDDING, NO_CONSENT, NOT_AGREEING, I_FORBID, PLEA, FORGET_THIS, STOP_SENDING, SECRET, CHANGED_MIND, NO_MORE, NO_NEED, NOT_A_WORD, IN_CONFIDENCE, NOT_TO_TELL, SO_THAT_YOU].map((pattern) => new RegExp(pattern, "g"));
+const WILL = [REFUSING, ABOUT_SENDING, FORBIDDING, NO_CONSENT, NOT_AGREEING, I_FORBID, PLEA, FORGET_THIS, STOP_SENDING, SECRET, CHANGED_MIND, NO_MORE, NO_NEED, NOT_A_WORD, IN_CONFIDENCE, NOT_TO_TELL, NOT_SEND, SO_THAT_YOU].map((pattern) => new RegExp(pattern, "g"));
 
 /** The user does not want something sent, passed on or explained. */
 function refuses(phrase: string): boolean {

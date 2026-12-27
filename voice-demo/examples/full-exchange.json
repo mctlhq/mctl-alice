@@ -1,0 +1,229 @@
+[
+  {
+    "request": {
+      "meta": {
+        "locale": "ru-RU",
+        "timezone": "Europe/Moscow",
+        "client_id": "local-demo/1.0",
+        "interfaces": {}
+      },
+      "session": {
+        "new": true,
+        "message_id": 0,
+        "session_id": "demo-session-1",
+        "skill_id": "demo-skill",
+        "application": {
+          "application_id": "demo-application-1"
+        }
+      },
+      "request": {
+        "type": "SimpleUtterance",
+        "command": "",
+        "original_utterance": "",
+        "nlu": {
+          "tokens": [],
+          "entities": [],
+          "intents": {}
+        }
+      },
+      "version": "1.0"
+    },
+    "response": {
+      "response": {
+        "text": "Здравствуйте! Это «Пробное интервью», демонстрационная версия. Задайте вопрос о собеседовании, а потом сравните ответы двух моделей. Выберите: модель А или модель Б.",
+        "tts": "Здравствуйте! Это «Пробное интервью», демонстрационная версия. Задайте вопрос о собеседовании, а потом сравните ответы двух моделей. Выберите: модель А или модель Б.",
+        "buttons": [
+          {
+            "title": "Модель А",
+            "hide": true
+          },
+          {
+            "title": "Модель Б",
+            "hide": true
+          }
+        ],
+        "end_session": false
+      },
+      "version": "1.0"
+    }
+  },
+  {
+    "request": {
+      "meta": {
+        "locale": "ru-RU",
+        "timezone": "Europe/Moscow",
+        "client_id": "local-demo/1.0",
+        "interfaces": {}
+      },
+      "session": {
+        "new": false,
+        "message_id": 1,
+        "session_id": "demo-session-1",
+        "skill_id": "demo-skill",
+        "application": {
+          "application_id": "demo-application-1"
+        }
+      },
+      "request": {
+        "type": "SimpleUtterance",
+        "command": "модель а",
+        "original_utterance": "Модель А",
+        "nlu": {
+          "tokens": [],
+          "entities": [],
+          "intents": {}
+        }
+      },
+      "version": "1.0"
+    },
+    "response": {
+      "response": {
+        "text": "Выбрана модель А. Ваш вопрос уйдёт модели А. Получатель: демонстрационный сервис А, это имитация внутри стенда. Если потом скажете «другой вариант», этот же вопрос уйдёт модели Б. Получатель: демонстрационный сервис Б, это имитация внутри стенда. Задайте вопрос о собеседовании.",
+        "tts": "Выбрана модель А. Ваш вопрос уйдёт модели А. Получатель: демонстрационный сервис А, это имитация внутри стенда. Если потом скажете «другой вариант», этот же вопрос уйдёт модели Б. Получатель: демонстрационный сервис Б, это имитация внутри стенда. Задайте вопрос о собеседовании.",
+        "buttons": [
+          {
+            "title": "Завершить",
+            "hide": true
+          }
+        ],
+        "end_session": false
+      },
+      "version": "1.0"
+    }
+  },
+  {
+    "request": {
+      "meta": {
+        "locale": "ru-RU",
+        "timezone": "Europe/Moscow",
+        "client_id": "local-demo/1.0",
+        "interfaces": {}
+      },
+      "session": {
+        "new": false,
+        "message_id": 2,
+        "session_id": "demo-session-1",
+        "skill_id": "demo-skill",
+        "application": {
+          "application_id": "demo-application-1"
+        }
+      },
+      "request": {
+        "type": "SimpleUtterance",
+        "command": "как объяснить на собеседовании почему я сменил профессию",
+        "original_utterance": "Как объяснить на собеседовании, почему я сменил профессию?",
+        "nlu": {
+          "tokens": [],
+          "entities": [],
+          "intents": {}
+        }
+      },
+      "version": "1.0"
+    },
+    "response": {
+      "response": {
+        "text": "Демонстрационный ответ модели А. Начните с причины, а не с оправдания. Скажите, что вас привлекло в новой профессии, приведите один результат на прежнем месте и покажите, как этот опыт поможет здесь. Скажите «другой вариант», и этот же вопрос уйдёт модели Б. Получатель: демонстрационный сервис Б, это имитация внутри стенда. Или скажите «завершить».",
+        "tts": "Демонстрационный ответ модели А. Начните с причины, а не с оправдания. Скажите, что вас привлекло в новой профессии, приведите один результат на прежнем месте и покажите, как этот опыт поможет здесь. Скажите «другой вариант», и этот же вопрос уйдёт модели Б. Получатель: демонстрационный сервис Б, это имитация внутри стенда. Или скажите «завершить».",
+        "buttons": [
+          {
+            "title": "Другой вариант",
+            "hide": true
+          },
+          {
+            "title": "Завершить",
+            "hide": true
+          }
+        ],
+        "end_session": false
+      },
+      "version": "1.0"
+    }
+  },
+  {
+    "request": {
+      "meta": {
+        "locale": "ru-RU",
+        "timezone": "Europe/Moscow",
+        "client_id": "local-demo/1.0",
+        "interfaces": {}
+      },
+      "session": {
+        "new": false,
+        "message_id": 3,
+        "session_id": "demo-session-1",
+        "skill_id": "demo-skill",
+        "application": {
+          "application_id": "demo-application-1"
+        }
+      },
+      "request": {
+        "type": "SimpleUtterance",
+        "command": "другой вариант",
+        "original_utterance": "Другой вариант",
+        "nlu": {
+          "tokens": [],
+          "entities": [],
+          "intents": {}
+        }
+      },
+      "version": "1.0"
+    },
+    "response": {
+      "response": {
+        "text": "Демонстрационный ответ модели Б. Расскажите короткую историю из трёх частей: чем вы занимались, в какой момент поняли, что хотите другого, и что уже сделали для перехода. Не критикуйте прошлую работу. Скажите «новый вопрос» или «завершить».",
+        "tts": "Демонстрационный ответ модели Б. Расскажите короткую историю из трёх частей: чем вы занимались, в какой момент поняли, что хотите другого, и что уже сделали для перехода. Не критикуйте прошлую работу. Скажите «новый вопрос» или «завершить».",
+        "buttons": [
+          {
+            "title": "Новый вопрос",
+            "hide": true
+          },
+          {
+            "title": "Завершить",
+            "hide": true
+          }
+        ],
+        "end_session": false
+      },
+      "version": "1.0"
+    }
+  },
+  {
+    "request": {
+      "meta": {
+        "locale": "ru-RU",
+        "timezone": "Europe/Moscow",
+        "client_id": "local-demo/1.0",
+        "interfaces": {}
+      },
+      "session": {
+        "new": false,
+        "message_id": 4,
+        "session_id": "demo-session-1",
+        "skill_id": "demo-skill",
+        "application": {
+          "application_id": "demo-application-1"
+        }
+      },
+      "request": {
+        "type": "SimpleUtterance",
+        "command": "завершить",
+        "original_utterance": "Завершить",
+        "nlu": {
+          "tokens": [],
+          "entities": [],
+          "intents": {}
+        }
+      },
+      "version": "1.0"
+    },
+    "response": {
+      "response": {
+        "text": "Тренировка закончена, вопрос и ответы удалены из памяти навыка. До свидания!",
+        "tts": "Тренировка закончена, вопрос и ответы удалены из памяти навыка. До свидания!",
+        "buttons": [],
+        "end_session": true
+      },
+      "version": "1.0"
+    }
+  }
+]

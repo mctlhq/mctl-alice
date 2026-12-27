@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<title>Voice demo stand</title>
+<style>
+:root{color-scheme:light dark;--bg:#fbfaf7;--ink:#1d1c1a;--soft:#66625b;--line:#dcd8cf;--card:#fff;--accent:#1f5c4d;--on:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#171614;--ink:#f0ede6;--soft:#aaa59b;--line:#38352f;--card:#201f1c;--accent:#7cc7b2;--on:#10231e}}
+:root:not([data-lang="ru"]) .l.ru,:root[data-lang="ru"] .l.en{display:none}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:720px;padding:28px 20px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+h1{font-size:26px;margin:0 0 6px}
+p{margin:0 0 14px;color:var(--soft)}
+a{color:var(--accent)}
+nav{display:flex;flex-wrap:wrap;gap:6px 18px;margin-bottom:20px;font-size:15px}
+#talk{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+#talk li{padding:12px 0;border-bottom:1px solid var(--line)}
+#talk .me{color:var(--soft)}
+#talk small{color:var(--soft);display:block}
+form{display:flex;gap:10px;margin:18px 0 10px}
+input{flex:1;min-width:0;font:inherit;color:inherit;background:var(--card);border:1px solid var(--soft);border-radius:8px;padding:11px 13px}
+button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 14px;cursor:pointer}
+form button{background:var(--accent);color:var(--on);border-color:transparent}
+button:disabled{opacity:.5}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+#hints{display:flex;flex-wrap:wrap;gap:8px;min-height:44px}
+label{color:var(--soft)}
+</style>
+<script>
+(() => {
+  let lang = new URLSearchParams(location.search).get("lang");
+  try { lang ??= localStorage.getItem("lang"); } catch {}
+  if (lang === "ru") { document.documentElement.dataset.lang = "ru"; document.documentElement.lang = "ru"; }
+})();
+</script>
+</head>
+<body>
+<h1><span class="l en">Voice demo stand</span><span class="l ru">Стенд голосового навыка</span></h1>
+<p><span class="l en">Type what you would say to the Station. The page sends the same requests as Yandex Dialogs to this computer only. Both models are simulated, and the skill understands Russian only.</span><span class="l ru">Печатайте то, что сказали бы Станции. Страница шлёт такие же запросы, как Яндекс Диалоги, только на этот компьютер. Обе модели имитированы, навык понимает только русский.</span></p>
+<nav>
+  <a href="/pilot"><span class="l en">Pilot page draft</span><span class="l ru">Черновик страницы пилота</span></a>
+  <a href="/report"><span class="l en">Report</span><span class="l ru">Отчёт</span></a>
+  <a href="/stats"><span class="l en">Counters</span><span class="l ru">Счётчики</span></a>
+  <button type="button" data-set-lang="en" lang="en">English</button>
+  <button type="button" data-set-lang="ru" lang="ru">Русский</button>
+</nav>
+<ol id="talk" aria-live="polite"></ol>
+<form id="form"><input id="phrase" aria-label="Phrase / Фраза" autocomplete="off" lang="ru" maxlength="1000"><button><span class="l en">Say</span><span class="l ru">Сказать</span></button></form>
+<div id="hints"></div>
+<p><label><input type="checkbox" id="aloud" style="flex:none"> <span class="l en">Read replies aloud with this browser's voice</span><span class="l ru">Читать ответы вслух голосом браузера</span></label>
+<button type="button" id="again"><span class="l en">Enter the skill again</span><span class="l ru">Войти в навык заново</span></button></p>
+<script>
+const $ = (id) => document.getElementById(id);
+const NOT_ENDED = "the server may still hold it, press the button again / сервер ещё может его хранить, нажмите кнопку снова";
+const QUESTION = "Как объяснить на собеседовании, почему я сменил профессию?";
+// The webhook secret comes in the address printed at start and stays in the browser.
+const secret = location.hash.slice(1);
+// ended: no more phrases here. live: the server may still hold the conversation.
+// shown: the latest message whose reply is on the page. buttonsFrom: the latest one that brought buttons,
+// goneFrom: and none of them about a question asked before. broughtButtons: how many replies brought some.
+let session, messageId, ended, live = false, restarting = false, shown = -1, buttonsFrom = -1, goneFrom = -1, broughtButtons = 0;
+// Offered as long as the last question is still there.
+const ABOUT_QUESTION = ["Повтори", "Другой вариант", "Новый вопрос"];
+
+function line(text, note, mine) {
+  const li = document.createElement("li"), small = document.createElement("small");
+  if (mine) li.className = "me";
+  small.textContent = note;
+  li.append(text, small);
+  $("talk").append(li);
+  li.scrollIntoView({ block: "nearest" });
+}
+
+function hints(titles) {
+  $("hints").replaceChildren(...titles.map((title) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = title;
+    b.onclick = () => say(title);
+    return b;
+  }));
+}
+
+function send(phrase, options) {
+  // Taken before sending: if the reply is lost, the server may still have used this id.
+  const id = messageId++;
+  return fetch(`/dialogs/${secret}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      session: { new: id === 0, message_id: id, session_id: session, skill_id: "demo-skill", application: { application_id: "browser-simulator" } },
+      request: { type: "SimpleUtterance", command: phrase.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(), original_utterance: phrase },
+      version: "1.0",
+    }),
+    ...options,
+  });
+}
+
+/** Ends the conversation on the server, so nothing said in it stays there. False when that could not be confirmed. */
+async function leave() {
+  if (!live) return true;
+  // Another call may end this conversation first and a new one begin; a late
+  // answer about the old one says nothing about the new one.
+  const leaving = session;
+  let left = false;
+  try {
+    const res = await send("завершить", { keepalive: true });
+    // 404: the stand was restarted, and with it every conversation is gone. A
+    // page keeps the secret it was opened with, so one with a wrong secret has
+    // never reached a conversation, and there is nothing to end either.
+    if (res.status === 404 || (res.ok && (await res.json()).response.end_session)) left = true;
+  } catch {} // Still live, so the caller reports it and can try again.
+  if (session !== leaving) return true;
+  if (left) live = false;
+  return !live;
+}
+
+/** Phrases are not held back while a model answers: leaving has to work at any moment. */
+async function say(phrase) {
+  if (ended) return;
+  const mine = session;
+  // A reply counts only while its conversation is the current one and goes on.
+  const outdated = () => session !== mine || ended;
+  if (phrase) line(phrase, "", true);
+  const id = messageId; // As send() takes it.
+  const broughtBefore = broughtButtons;
+  const started = performance.now();
+  try {
+    const res = await send(phrase);
+    if (res.status === 404) throw new Error("Open the simulator address printed by npm start. / Откройте адрес симулятора, который вывела команда npm start.");
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const { response } = await res.json();
+    if (outdated()) return;
+    ended = response.end_session;
+    if (ended) live = false;
+    // Only a reply given while a model is still working has no buttons. Once a
+    // later reply has brought some that are not about a question, that question
+    // is gone, and like any late answer this one is neither shown nor spoken.
+    // The end is always shown: nothing said later goes on after it.
+    if (!ended && id < goneFrom) return;
+    // Likewise «the model is still working», when its answer has overtaken it.
+    if (!ended && !response.buttons.length && broughtButtons > broughtBefore) return;
+    // Out of date without that: it is shown, but takes no buttons or voice away.
+    if (response.text.startsWith("Этот запрос уже устарел")) return line(response.text, "");
+    line(response.text, `${Math.round(performance.now() - started)} ms${ended ? ", end_session: true" : ""}`);
+    const asksQuestion = response.text.endsWith("Задайте вопрос о собеседовании.");
+    // An answer that something newer has overtaken is shown, but the newer buttons stay.
+    if (ended || id >= buttonsFrom) hints([...(asksQuestion ? [QUESTION] : []), ...response.buttons.map((b) => b.title)]);
+    if ($("aloud").checked) {
+      const u = new SpeechSynthesisUtterance(response.tts);
+      u.lang = "ru-RU";
+      // An answer that comes after the reply to something newer waits its turn.
+      // The end waits for nothing.
+      if (ended || id > shown) speechSynthesis.cancel();
+      speechSynthesis.speak(u);
+    }
+    shown = Math.max(shown, id);
+    if (response.buttons.length) {
+      buttonsFrom = Math.max(buttonsFrom, id);
+      if (!response.buttons.some((b) => ABOUT_QUESTION.includes(b.title))) goneFrom = Math.max(goneFrom, id);
+      broughtButtons++;
+    }
+  } catch (error) {
+    if (outdated()) return;
+    // Dialogs also ends the session when a reply does not arrive.
+    ended = true;
+    hints([]);
+    const left = await leave();
+    if (session === mine) line(String(error.message), left ? "error, session ended / ошибка, сессия завершена" : NOT_ENDED);
+  }
+}
+
+function enter() {
+  session = crypto.randomUUID();
+  messageId = 0;
+  shown = buttonsFrom = goneFrom = -1;
+  ended = false;
+  live = true;
+  $("talk").replaceChildren();
+  say("");
+}
+
+$("form").onsubmit = (event) => {
+  event.preventDefault();
+  const phrase = $("phrase").value.trim();
+  if (phrase && !ended) { $("phrase").value = ""; say(phrase); }
+};
+/** Starts a new conversation once the server has dropped the old one. */
+async function restart() {
+  if (restarting) return;
+  restarting = true;
+  // The user has left the old one already: nothing more may be said in it, and
+  // an answer still on its way is not wanted. Whether the server has dropped it
+  // is another matter: `live` stays true until it confirms, the page says so,
+  // and the button tries again.
+  ended = true;
+  hints([]);
+  speechSynthesis.cancel();
+  const left = await leave();
+  restarting = false;
+  if (left) enter();
+  else line("Не удалось завершить прошлый разговор. / The previous conversation could not be ended.", NOT_ENDED);
+}
+$("again").onclick = restart;
+// Leaving the page cannot wait for the answer, so coming back to it checks again.
+// Whoever turns reading aloud off wants silence now, not after this answer.
+$("aloud").addEventListener("change", () => { if (!$("aloud").checked) speechSynthesis.cancel(); });
+addEventListener("pagehide", leave);
+addEventListener("pageshow", (event) => { if (event.persisted) restart(); });
+for (const b of document.querySelectorAll("[data-set-lang]")) b.onclick = () => {
+  document.documentElement.lang = document.documentElement.dataset.lang = b.dataset.setLang;
+  try { localStorage.setItem("lang", b.dataset.setLang); } catch {}
+};
+enter();
+</script>
+</body>
+</html>

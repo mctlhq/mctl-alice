@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en" data-variant="a">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<!-- The browser itself blocks requests and form submission from this draft. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Mock Interview: pilot page draft</title>
+<style>
+:root{color-scheme:light dark;--bg:#fbfaf7;--ink:#1d1c1a;--soft:#66625b;--line:#dcd8cf;--card:#fff;--accent:#1f5c4d;--on:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#171614;--ink:#f0ede6;--soft:#aaa59b;--line:#38352f;--card:#201f1c;--accent:#7cc7b2;--on:#10231e}}
+:root:not([data-lang="ru"]) .l.ru,:root[data-lang="ru"] .l.en{display:none}
+:root:not([data-variant="b"]) .v.b,:root[data-variant="b"] .v.a{display:none}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 system-ui,sans-serif}
+.draft{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:10px 16px;border-bottom:1px dashed var(--soft);color:var(--soft);font-size:14px}
+.draft button{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:6px;padding:4px 10px;cursor:pointer}
+.draft button[aria-pressed="true"]{color:var(--ink);border-color:var(--ink)}
+main{max-width:720px;margin:0 auto;padding:56px 20px 72px}
+h1{font-size:clamp(30px,6vw,46px);line-height:1.12;letter-spacing:-.02em;margin:0 0 18px;text-wrap:balance}
+h2{font-size:21px;margin:44px 0 12px}
+.lead{font-size:20px;color:var(--soft);margin:0 0 28px;max-width:34em}
+.offer{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center}
+.price{font-weight:600}
+.cta{font:600 18px/1 system-ui,sans-serif;background:var(--accent);color:var(--on);border:0;border-radius:10px;padding:17px 26px;cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.done{margin:20px 0 0;padding:16px 18px;border:1px solid var(--accent);border-radius:10px;background:var(--card)}
+.talk{margin:0;padding:0;list-style:none;border-top:1px solid var(--line)}
+.talk li{display:grid;grid-template-columns:8.5em 1fr;gap:4px 16px;padding:14px 0;border-bottom:1px solid var(--line)}
+.talk b{font-weight:600;color:var(--soft)}
+.note{color:var(--soft);font-size:15px}
+@media (max-width:520px){.talk li{grid-template-columns:1fr}}
+</style>
+<script>
+// Before first paint: the variant and the language from the address, then the saved language.
+(() => {
+  const root = document.documentElement, q = new URLSearchParams(location.search);
+  root.dataset.variant = q.get("v") === "b" ? "b" : "a";
+  let lang = q.get("lang");
+  try { lang ??= localStorage.getItem("lang"); } catch {}
+  if (lang === "ru") { root.dataset.lang = "ru"; root.lang = "ru"; }
+})();
+</script>
+</head>
+<body>
+<div class="draft">
+  <span class="l en">Local draft. Not published, collects nothing.</span><span class="l ru">Локальный черновик. Не опубликован, ничего не собирает.</span>
+  <span>
+    <button type="button" data-set-variant="a"><span class="l en">Variant A</span><span class="l ru">Вариант A</span></button>
+    <button type="button" data-set-variant="b"><span class="l en">Variant B</span><span class="l ru">Вариант B</span></button>
+  </span>
+  <span>
+    <button type="button" data-set-lang="en" lang="en">English</button>
+    <button type="button" data-set-lang="ru" lang="ru">Русский</button>
+  </span>
+</div>
+<main>
+  <h1>
+    <span class="v a"><span class="l en">Compare the answers of two neural networks on your own Station</span><span class="l ru">Сравните ответы двух нейросетей на своей Станции</span></span>
+    <span class="v b"><span class="l en">Practise for a job interview out loud</span><span class="l ru">Потренируйтесь перед собеседованием голосом</span></span>
+  </h1>
+  <p class="lead">
+    <span class="v a"><span class="l en">Ask one question by voice, hear one model, then say «другой вариант» (“another option”) and hear the second.</span><span class="l ru">Задайте вопрос голосом, послушайте одну модель, скажите «другой вариант» и услышите вторую.</span></span>
+    <span class="v b"><span class="l en">Ask how to answer a difficult interview question, hear a suggestion, then a second one.</span><span class="l ru">Спросите, как ответить на трудный вопрос на собеседовании, и услышите подсказку, а затем ещё одну.</span></span>
+  </p>
+  <!-- The offer below is shared by both variants: price and scenario must stay the same. -->
+  <div class="offer">
+    <button type="button" class="cta" id="join"><span class="l en">Join the pilot</span><span class="l ru">Хочу в пилот</span></button>
+    <span class="price"><span class="l en">[price] ₽ per month</span><span class="l ru">[цена] ₽ в месяц</span></span>
+  </div>
+  <div role="status" id="status"><p class="done" id="done" hidden>
+    <span class="l en">Thank you! This is a draft page: your request was not sent and nothing was saved.</span>
+    <span class="l ru">Спасибо! Это черновик страницы: заявка никуда не отправлена, и ничего не сохранено.</span>
+  </p></div>
+
+  <h2><span class="l en">How it sounds</span><span class="l ru">Как это звучит</span></h2>
+  <ul class="talk">
+    <li><b class="l en">You</b><b class="l ru">Вы</b><span class="l en">“How do I explain in an interview why I changed my profession?”</span><span class="l ru">«Как объяснить на собеседовании, почему я сменил профессию?»</span></li>
+    <li><b class="l en">Model A</b><b class="l ru">Модель А</b><span class="l en">Start with the reason, not an excuse. Say what drew you to the new profession…</span><span class="l ru">Начните с причины, а не с оправдания. Скажите, что вас привлекло в новой профессии…</span></li>
+    <li><b class="l en">You</b><b class="l ru">Вы</b><span class="l en">«Другой вариант» (“another option”)</span><span class="l ru">«Другой вариант»</span></li>
+    <li><b class="l en">Model B</b><b class="l ru">Модель Б</b><span class="l en">Tell a short story in three parts: what you did, when you knew you wanted something else…</span><span class="l ru">Расскажите короткую историю из трёх частей: чем вы занимались, в какой момент поняли, что хотите другого…</span></li>
+    <li><b class="l en">You</b><b class="l ru">Вы</b><span class="l en">«Завершить» (“finish”)</span><span class="l ru">«Завершить»</span></li>
+  </ul>
+  <p class="note"><span class="l en">The answers are sample text, not the output of a real model.</span><span class="l ru">Ответы в примере написаны заранее, это не вывод настоящей модели.</span></p>
+
+  <h2><span class="l en">What you need</span><span class="l ru">Что понадобится</span></h2>
+  <p><span class="l en">An ordinary Yandex Station with Alice. No reflashing and no extra devices. The skill speaks and understands Russian only.</span><span class="l ru">Обычная Яндекс Станция с Алисой. Без перепрошивки и дополнительных устройств. Навык говорит и понимает только по-русски.</span></p>
+  <h2><span class="l en">Where your words go</span><span class="l ru">Куда уходят ваши слова</span></h2>
+  <p><span class="l en">Before the first question to each model, the skill says who will receive the text. Say «завершить» (“finish”) and the skill removes the conversation from its memory.</span><span class="l ru">Перед первым вопросом к каждой модели навык говорит, кто получит текст. Скажите «завершить», и навык удалит разговор из своей памяти.</span></p>
+</main>
+<script>
+(() => {
+  const root = document.documentElement, done = document.getElementById("done");
+  const sync = () => {
+    for (const b of document.querySelectorAll("[data-set-variant]")) b.setAttribute("aria-pressed", b.dataset.setVariant === root.dataset.variant);
+    for (const b of document.querySelectorAll("[data-set-lang]")) b.setAttribute("aria-pressed", b.dataset.setLang === (root.dataset.lang ?? "en"));
+    document.title = root.dataset.lang === "ru" ? "Пробное интервью: черновик страницы пилота" : "Mock Interview: pilot page draft";
+  };
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    if (button.id === "join") done.hidden = false; // Nothing is sent or stored.
+    if (button.dataset.setVariant) { root.dataset.variant = button.dataset.setVariant; done.hidden = true; }
+    if (button.dataset.setLang) {
+      root.lang = root.dataset.lang = button.dataset.setLang;
+      try { localStorage.setItem("lang", root.lang); } catch {}
+    }
+    sync();
+  });
+  sync();
+})();
+</script>
+</body>
+</html>

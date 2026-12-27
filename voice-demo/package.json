@@ -1,0 +1,14 @@
+{
+  "name": "mctl-voice-demo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local demo stand for a Yandex Dialogs skill that compares two model answers (simulated providers only)",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "node --test \"tests/*.check.ts\"",
+    "exchange": "node src/exchange.ts",
+    "exchange:update": "node src/exchange.ts --write"
+  }
+}

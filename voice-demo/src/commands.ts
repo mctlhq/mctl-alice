@@ -281,7 +281,7 @@ const QUOTED = /«[^»]*»|"[^"]*"|“[^”]*”|„[^“”]*[“”]/g;
  * A capital may be all that begins a typed sentence: «как отвечать на собеседовании До завтра». Names do so too, hence the list.
  * A comma is enough before «не хочу»: «как отвечать, не хочу» against «как отвечать не хочу».
  */
-const SENTENCE_END = /[.?!…]+|,\s*(?=(?:(?:уже|больше|лучше) )?не (?:надо|нужно|хочу|буду|стоит)(?:,? (?:[Сс]пасибо|[Пп]ожалуйста|[Аа]лиса))*\s*(?:[.!…]|$))|(?<=\p{Ll})\s+(?=(?:До|Пока|Прощай|Прощайте|Всего|Всем|Увидимся|Я|Не|Нет|Стоп|Хватит|Вс[её]|Отмена|Забудь|Удали|Останови|Прошу|Это|Мы|Пусть|Оставь|Оставим|Сохрани|Храни|Никому|Ничего|Между|Только|Лучше|Давай|Спасибо)\s)/u;
+const SENTENCE_END = /[.?!…]+|,\s*(?=(?:(?:уже|больше|лучше) )?не (?:надо|нужно|хочу|буду|стоит)(?:,? (?:[Сс]пасибо|[Пп]ожалуйста|[Аа]лиса))*\s*(?:[.!…]|$))|(?<=\p{Ll})\s+(?=(?:До|Пока|Прощай|Прощайте|Всего|Всем|Увидимся|Я|Не|Нет|Стоп|Хватит|Вс[её]|Отмена|Забудь|Удали|Останови|Прошу|Это|Мы|Пусть|Оставь|Оставим|Сохрани|Храни|Никому|Ничего|Между|Только|Лучше|Давай|Спасибо)[\s,:—-])/u;
 
 /** What introduces a quote: «как сказать рекрутеру „…“», «что ответить на „…“». Anything between makes the quote the user's own words. */
 const QUOTING = new RegExp(`(^|[\\s,])(((с|по|рас)?каза(ть|л|ли)|говорить|говорят|ответить|отвечать|написать|писать|попросить)(\\s+${PEOPLE}\\S*)?|(фраз|слов|вопрос)\\p{L}*|на)[\\s:]*$`, "iu");
@@ -298,7 +298,13 @@ const withoutQuotes = (utterance: string) =>
  */
 export function understand(phrase: string, typed: string, providers: ProviderRegistry): Command {
   const command = parseCommand(phrase, providers);
-  if (!["question", "refuse", "leaving"].includes(command.kind)) return command;
+  // Dialogs sends both, and they should say the same. If they do not, a no or a
+  // goodbye in the utterance counts whatever the command is.
+  if (!["question", "refuse", "leaving"].includes(command.kind)) {
+    const said = parseCommand(typed, providers);
+    if (said.kind === "refuse" || (said.kind === "leaving" && said.surely)) return said;
+    return said.kind === "finish" && command.kind !== "finish" ? { kind: "leaving", surely: true } : command;
+  }
   // «До завтра!!!!»: the same sign over and over says nothing more and must not
   // hide the rest. Quotes stay as they are, or they would pair up differently.
   const utterance = typed.replace(/([^\p{L}\p{N}"«»“”„])\1+/gu, "$1");

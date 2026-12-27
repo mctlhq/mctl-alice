@@ -350,11 +350,13 @@ export class InterviewSkill {
     // Only what was said after the question is about it: an old refusal that is
     // delivered again must not take back a newer question, nor must the question itself.
     if (session.question === undefined || turn.messageId < session.questionId) return false;
-    if (turn.utterance.trim() === session.question && turn.command === session.questionCommand) {
-      // Unless Dialogs flags it this time: such a question goes to nobody else.
-      if (turn.dangerous) this.takeBack(session);
-      return turn.dangerous;
+    const again = turn.utterance.trim() === session.question;
+    // A question that Dialogs flags this time goes to nobody else.
+    if (again && turn.dangerous) {
+      this.takeBack(session);
+      return true;
     }
+    if (again && turn.command === session.questionCommand) return false;
     const said = understand(turn.command, turn.utterance, this.providers);
     // Under the id of «Отправить?» or a later one it may be the answer to that,
     // and there most of what is not a yes is a no.
@@ -421,6 +423,8 @@ export class InterviewSkill {
     // для нас двоих». No list of those is complete, so from here on the
     // question goes nowhere without a new «да», whoever has been named.
     if (session.question !== undefined && ["question", "leaving", "other_phrase"].includes(command.kind)) session.doubted = true;
+    // Nor does it go on a command that the utterance does not bear out.
+    if ((command.kind === "other" || command.kind === "repeat") && parseCommand(turn.utterance, this.providers).kind !== command.kind) session.doubted = true;
     // Who is surely leaving wants neither the answer nor the question kept, even
     // if the skill still has to hear «завершить» to end the conversation.
     if (command.kind === "leaving" && command.surely && session.question !== undefined) {

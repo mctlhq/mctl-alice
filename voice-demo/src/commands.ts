@@ -239,8 +239,8 @@ export function parseCommand(raw: string, providers: ProviderRegistry): Command 
   // Without the thanks too: «нет, спасибо», «как отвечать, не надо, спасибо».
   if (refuses(said) || refuses(phrase)) return { kind: "refuse" };
   if (looksLikeQuestion(said)) return { kind: "question" };
-  if (!LEAVING.test(said) && !FAREWELL.test(said)) return { kind: "other_phrase" };
-  return I_AM_LEAVING.test(said) || ORDER_TO_STOP.test(said) || FAREWELL.test(said) ? { kind: "leaving", surely: true } : { kind: "leaving" };
+  if ([I_AM_LEAVING, ORDER_TO_STOP, FAREWELL, FAREWELL_LAST, LEAVING_LAST].some((pattern) => pattern.test(said))) return { kind: "leaving", surely: true };
+  return { kind: LEAVING.test(said) ? "leaving" : "other_phrase" };
 }
 
 const QUOTED = /«[^»]*»|"[^"]*"|“[^”]*”|„[^“”]*[“”]/g;
@@ -285,6 +285,10 @@ export function understand(phrase: string, utterance: string, providers: Provide
   // And one after a comma, which may also belong to the question: «как
   // отвечать, это строго конфиденциально». «…, если я не хочу» surely does.
   const refusedAside = own.split(",").slice(1).some((clause) =>
-    !/^\s*(если|что|чтобы|когда|почему|потому|зачем|хотя|котор\S*)\s/iu.test(clause) && ["refuse", "finish"].includes(parseCommand(clause, providers).kind));
-  return refusedBefore || refusedAside || after.includes("other_phrase") ? { kind: "question", unsure: true } : { kind: "question" };
+    !/^\s*(если|что|чтобы|когда|почему|потому|зачем|хотя|котор\S*)\s/iu.test(clause)
+    // «Это только для нас двоих» may be one in words the skill does not know.
+    && ["refuse", "finish", ...(/^\s*(вс[её] )?(это|пусть)\s/iu.test(clause) ? ["other_phrase"] : [])].includes(parseCommand(clause, providers).kind));
+  // Only the quote asks: «я записал фразу „как отвечать“», «помоги с вопросом „…“».
+  const askedInQuotes = own !== utterance && parseCommand(own, providers).kind !== "question";
+  return refusedBefore || refusedAside || askedInQuotes || after.includes("other_phrase") ? { kind: "question", unsure: true } : { kind: "question" };
 }

@@ -237,22 +237,11 @@ export class InterviewSkill {
    */
   private interject(session: Session, turn: Turn, outcome: string, text: string): Reply {
     session.consent = undefined;
-    const said = understand(turn.command, turn.utterance, this.providers);
-    // Only what was said after the question is about it: an old refusal that is
-    // delivered again must not take back a newer question, nor must the question itself.
-    const aboutIt = session.question !== undefined && turn.messageId >= session.questionId && turn.utterance.trim() !== session.question;
-    if (aboutIt && ["question", "leaving", "other_phrase"].includes(said.kind)) session.doubted = true;
-    // Under the id of «Отправить?» or a later one it may be the answer to that,
-    // and there most of what is not a yes is a no.
-    const declined = session.phase === "confirm" && turn.messageId >= session.consentId && turnsDown(turn.command, said.kind);
-    if (aboutIt && (declined || said.kind === "refuse" || (said.kind === "leaving" && said.surely))) {
-      this.takeBack(session);
+    if (this.heed(session, turn) && session.last) {
       // The latest reply may be the answer to that question. It is not kept
       // for another delivery either.
-      if (session.last) {
-        session.last.reply = Promise.resolve(this.say(OUTDATED));
-        session.last.ready = undefined;
-      }
+      session.last.reply = Promise.resolve(this.say(OUTDATED));
+      session.last.ready = undefined;
     }
     this.record(session, turn, outcome);
     return this.say(text);
@@ -347,6 +336,26 @@ export class InterviewSkill {
     return ["Повтори", ...(this.providers.next(session.lastAsked.id, session.answeredBy) ? ["Другой вариант"] : []), "Завершить"];
   }
 
+  /**
+   * What a phrase that is not acted upon still means for the question held:
+   * a refusal takes it back (true), something unclear needs a new «да».
+   */
+  private heed(session: Session, turn: Turn): boolean {
+    // Only what was said after the question is about it: an old refusal that is
+    // delivered again must not take back a newer question, nor must the question itself.
+    if (session.question === undefined || turn.messageId < session.questionId || turn.utterance.trim() === session.question) return false;
+    const said = understand(turn.command, turn.utterance, this.providers);
+    // Under the id of «Отправить?» or a later one it may be the answer to that,
+    // and there most of what is not a yes is a no.
+    const declined = session.phase === "confirm" && turn.messageId >= session.consentId && turnsDown(turn.command, said.kind);
+    if (declined || said.kind === "refuse" || (said.kind === "leaving" && said.surely)) {
+      this.takeBack(session);
+      return true;
+    }
+    if (["question", "leaving", "other_phrase"].includes(said.kind)) session.doubted = true;
+    return false;
+  }
+
   /** The question is not to be sent any more, nor its answer waited for. A question is only held after a choice. */
   private takeBack(session: Session): void {
     this.abandonCall(session);
@@ -377,6 +386,7 @@ export class InterviewSkill {
     if (turn.isNew) this.startOver(session);
     if (!turn.isPhrase) return { reply: this.say(this.hint(session)), outcome: "unsupported_type" };
     if (turn.dangerous) {
+      this.heed(session, turn);
       return { reply: this.say(`На это я ответить не могу и никуда это не отправила. ${this.hint(session)}`), outcome: "refused" };
     }
     if (turn.isNew) {
@@ -462,7 +472,8 @@ export class InterviewSkill {
           // has not arrived yet. Otherwise consent is asked for again.
           // The command has lost its punctuation, so the utterance decides:
           // «да?» or «да…» does not agree to anything.
-          const answersConsent = PLAIN_ANSWER.test(turn.utterance) && session.consent?.asked && turn.messageId === session.consent.messageId + 1;
+          // It also has to say the same as the command.
+          const answersConsent = PLAIN_ANSWER.test(turn.utterance) && parseCommand(turn.utterance, this.providers).kind === "yes" && session.consent?.asked && turn.messageId === session.consent.messageId + 1;
           if (!answersConsent) return this.askConsent(session, turn, session.pending!);
           session.disclosed.add(session.pending!.id);
           session.doubted = false;

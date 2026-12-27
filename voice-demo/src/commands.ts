@@ -51,7 +51,7 @@ const ABOUT_SENDING = new RegExp(`(^| )(запрещаю|запрещено|пр
 /** «Не отправляй», or «не надо», «не хочу» and the like with sending anywhere after it. */
 const REFUSING = new RegExp(`(^| )(не|нельзя) (((это|этого|мой|мои|ничего|никуда|никому) )*|(надо|нужно|хочу|стоит|смей|вздумай) (.* )?)${SENDING}( |$)|(^| )нельзя (.* )?${SENDING}( |$)`);
 /** Telling the skill not to do something with one's words, by any verb: «никому не показывай то, что я сказал»; «я никому не сказал» tells. */
-const FORBIDDING = /(^| )(не (\S+ )?(\S*(ай|яй|уй)|говори|покажи|расскажи|сообщи|делись)(те|тесь|ся)?|никому (\S+ )*не(?! \S+л[аи]?( |$))|не (\S+ )*никому)( |$)/;
+const FORBIDDING = /(^| )(не (\S+ )?(\S*(ай|яй|уй)|говори|покажи|расскажи|сообщи|делись)(те|тесь|ся)?|никому (\S+ )*не(?! (?!(по)?шли )\S+л[аи]?( |$))|не (\S+ )*никому)( |$)/;
 /**
  * No list of such verbs is complete, so a negation next to the user's own words
  * forbids too, whatever the verb: «то, что я сказал, никуда не пиши». Not
@@ -81,6 +81,8 @@ const SECRET = /(^| )((сохрани|храни|держи|оставь|пус�
 const BETWEEN_US = /^((это|вс[её] это) (\S+ ){0,2}(между нами|секрет|тайна|конфиденциально)|((строго|только|исключительно) )?(между нами|конфиденциально|по секрету)|(об этом )?(никому ни (слова|звука)|ни слова (никому|никому больше)))$/;
 /** The same after a question; «я никому ни слова не сказал» only tells. */
 const NOT_A_WORD = /(^| )(никому ни (слова|звука)|ни слова никому)(?! не )( |$)/;
+/** «Как отвечать на собеседовании это строго конфиденциально». */
+const IN_CONFIDENCE = /(^| )(это |(?<!(^| )это )(?=\S))(строго|только|исключительно|сугубо|совершенно) (между нами|конфиденциально|секретно)$/;
 /** «Останови отправку» is about the question on its way, not about leaving; an order wherever it stands. */
 const STOP_SENDING = /(^(ну |вс[её] |давай )*(заверши|закончи|хватит|стоп|достаточно)|(^| )(прекрати|прекращай|останови))(те)? (\S+ ){0,2}(отправ|переда|пересыл|посыл|запрос|вопрос|ответ|отвеч|модел)/;
 /** «Не надо» needs nothing, while «мне надо…» does. */
@@ -162,7 +164,7 @@ const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " ").repl
 const TELLING = new RegExp(`(^| )(что|если|когда|почему|зачем)( (очень|я|мы|он|она|они|меня|мне|нас|нам))?$|(^| )(попросить|просить|потребовать|сказать|написать|ответить) ${PEOPLE}\\S*$`);
 const tellsAbout = (before: string) => asks(before) && TELLING.test(before) && !/(^| )(если|знаешь|знаете|вот|слушай|слушайте) что( \S+)?$/.test(before);
 
-const WILL = [REFUSING, ABOUT_SENDING, FORBIDDING, NO_CONSENT, NOT_AGREEING, I_FORBID, PLEA, FORGET_THIS, STOP_SENDING, SECRET, CHANGED_MIND, NO_MORE, NO_NEED, NOT_A_WORD].map((pattern) => new RegExp(pattern, "g"));
+const WILL = [REFUSING, ABOUT_SENDING, FORBIDDING, NO_CONSENT, NOT_AGREEING, I_FORBID, PLEA, FORGET_THIS, STOP_SENDING, SECRET, CHANGED_MIND, NO_MORE, NO_NEED, NOT_A_WORD, IN_CONFIDENCE].map((pattern) => new RegExp(pattern, "g"));
 
 /** The user does not want something sent, passed on or explained. */
 function refuses(phrase: string): boolean {
@@ -285,7 +287,7 @@ export function understand(phrase: string, utterance: string, providers: Provide
   const before = sentences.slice(0, Math.max(0, kinds.indexOf("question")));
   const refusedBefore = before.some((sentence, i) => kinds[i] === "refuse" && !NO.test(withoutAddress(sentence)));
   // And one after a comma, which may also belong to the question: «как
-  // отвечать, это строго конфиденциально». «…, если я не хочу» surely does.
+  // отвечать, я ухожу по делам». «…, если я не хочу» surely does.
   const refusedAside = own.split(",").slice(1).some((clause) => {
     if (/^\s*(если|что|чтобы|когда|почему|потому|зачем|хотя|котор\S*)\s/iu.test(clause)) return false;
     const said = parseCommand(clause, providers);

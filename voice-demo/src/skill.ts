@@ -347,15 +347,16 @@ export class InterviewSkill {
    * a refusal or a flag on the question itself takes it back (true), something unclear needs a new «да».
    */
   private heed(session: Session, turn: Turn): boolean {
-    // Only what was said after the question is about it: an old refusal that is
-    // delivered again must not take back a newer question, nor must the question itself.
-    if (session.question === undefined || turn.messageId < session.questionId) return false;
+    if (session.question === undefined) return false;
     const again = turn.utterance.trim() === session.question;
-    // A question that Dialogs flags this time goes to nobody else.
+    // A question that Dialogs flags this time goes to nobody else, whichever message it comes under.
     if (again && turn.dangerous) {
       this.takeBack(session);
       return true;
     }
+    // Otherwise only what was said after the question is about it: an old refusal
+    // delivered again must not take back a newer question, nor must the question itself.
+    if (turn.messageId < session.questionId) return false;
     if (again && turn.command === session.questionCommand) return false;
     const said = understand(turn.command, turn.utterance, this.providers);
     // Under the id of «Отправить?» or a later one it may be the answer to that,

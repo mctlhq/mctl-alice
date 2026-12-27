@@ -1208,6 +1208,16 @@ test("a flagged refusal takes the question back, and «да» has to be said as 
     assert.match(((await (await s.post(JSON.stringify(flagged))).json()) as any).response.text, /ответить не могу/);
     assert.match((await s.say("другой вариант", 4, ids)).text, reply, phrase);
   }
+  // A refusal in the command counts even if the utterance repeats the question.
+  const odd = { session: "odd" };
+  await s.enter(odd);
+  await s.say(QUESTION, 2, odd);
+  await s.say("повтори", 3, odd);
+  const repeated = dialogsRequest(QUESTION, 3, odd);
+  repeated.request.command = "не отправляй";
+  repeated.request.markup = { dangerous_context: true };
+  await s.post(JSON.stringify(repeated));
+  assert.match((await s.say("другой вариант", 4, odd)).text, /Задайте вопрос/);
   // Still about the last one: a command that does not match what was said is no consent.
   const mixed = dialogsRequest("нет", 5, { session: "Это только для нас двоих" });
   mixed.request.command = "да";

@@ -343,7 +343,8 @@ export class InterviewSkill {
   private heed(session: Session, turn: Turn): boolean {
     // Only what was said after the question is about it: an old refusal that is
     // delivered again must not take back a newer question, nor must the question itself.
-    if (session.question === undefined || turn.messageId < session.questionId || turn.utterance.trim() === session.question) return false;
+    if (session.question === undefined || turn.messageId < session.questionId) return false;
+    if (turn.utterance.trim() === session.question && parseCommand(turn.command, this.providers).kind === "question") return false;
     const said = understand(turn.command, turn.utterance, this.providers);
     // Under the id of «Отправить?» or a later one it may be the answer to that,
     // and there most of what is not a yes is a no.

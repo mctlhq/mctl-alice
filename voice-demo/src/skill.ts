@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { CallLedger, callWithDeadline } from "./calls.ts";
-import { parseCommand, turnsDown, understand } from "./commands.ts";
+import { parseCommand, turnsDown, understand, type Command } from "./commands.ts";
 import { TEXT_LIMIT, shorten, speakable, type Reply, type Turn } from "./dialogs.ts";
 import { logLine, type LogSink } from "./log.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
@@ -337,6 +337,11 @@ export class InterviewSkill {
     return ["Повтори", ...(this.providers.next(session.lastAsked.id, session.answeredBy) ? ["Другой вариант"] : []), "Завершить"];
   }
 
+  /** A no to «Отправить?», in the command or, should the two not say the same, in the utterance. */
+  private declines(turn: Turn, said: Command): boolean {
+    return turnsDown(turn.command, said.kind) || turnsDown(turn.utterance, parseCommand(turn.utterance, this.providers).kind);
+  }
+
   /**
    * What a phrase that is not acted upon still means for the question held:
    * a refusal or a flag on the question itself takes it back (true), something unclear needs a new «да».
@@ -353,7 +358,7 @@ export class InterviewSkill {
     const said = understand(turn.command, turn.utterance, this.providers);
     // Under the id of «Отправить?» or a later one it may be the answer to that,
     // and there most of what is not a yes is a no.
-    const declined = session.phase === "confirm" && turn.messageId >= session.consentId && turnsDown(turn.command, said.kind);
+    const declined = session.phase === "confirm" && turn.messageId >= session.consentId && this.declines(turn, said);
     if (declined || said.kind === "refuse" || (said.kind === "leaving" && said.surely)) {
       this.takeBack(session);
       return true;
@@ -400,10 +405,7 @@ export class InterviewSkill {
     }
     const said = understand(turn.command, turn.utterance, this.providers);
     // «Отправить?» is waiting for an answer, and most of what is not a yes is a no.
-    // It counts from the utterance as well, should the two not say the same.
-    const no = session.phase === "confirm"
-      && (turnsDown(turn.command, said.kind) || turnsDown(turn.utterance, parseCommand(turn.utterance, this.providers).kind));
-    const command = no ? { kind: "refuse" as const } : said;
+    const command = session.phase === "confirm" && this.declines(turn, said) ? { kind: "refuse" as const } : said;
     if (session.missed && session.selected && ["question", "other", "repeat", "yes"].includes(command.kind)) {
       // `missed` is cleared in `delivered`: until the user can have heard the
       // warning, the next question gets it as well.

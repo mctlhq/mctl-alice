@@ -1227,6 +1227,22 @@ test("a flagged refusal takes the question back, and «да» has to be said as 
   mixed.request.command = "да";
   assert.match(((await (await s.post(JSON.stringify(mixed))).json()) as any).response.text, /вопрос не храню/);
   assert.match((await s.say("Да!", 6, { session: "Это только для нас двоих" })).text, /Задайте вопрос/);
+  // The same under the id of «Отправить?» itself.
+  const late = { session: "late" };
+  await s.enter(late);
+  await s.say(QUESTION, 2, late);
+  await s.say("Не очень", 3, late);
+  assert.match((await s.say("другой вариант", 4, late)).text, /Отправить\?/);
+  const mixedLate = dialogsRequest("нет", 4, late);
+  mixedLate.request.command = "да";
+  assert.match(((await (await s.post(JSON.stringify(mixedLate))).json()) as any).response.text, /Не разобрала/);
+  assert.match((await s.say("повтори", 5, late)).text, /Задайте вопрос/);
+  // A question in the command only is not sent either.
+  for (const [i, [utterance, reply]] of ([["Завершить", /^Чтобы выйти, скажите/], ["Хорошая погода", /Отправить\?/]] as const).entries()) {
+    const other = dialogsRequest(utterance, 6 + i, late);
+    other.request.command = "как отвечать";
+    assert.match(((await (await s.post(JSON.stringify(other))).json()) as any).response.text, reply, utterance);
+  }
   // The question itself, flagged this time, goes to nobody else.
   const same = { session: "same" };
   await s.enter(same);

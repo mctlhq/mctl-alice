@@ -306,7 +306,10 @@ export function understand(phrase: string, typed: string, providers: ProviderReg
   const own = withoutQuotes(utterance);
   // The two should say the same. If they do not, the one that sends less counts.
   const whole = parseCommand(utterance, providers);
-  if (own === utterance && command.kind === "question" && (whole.kind === "refuse" || whole.kind === "leaving")) return whole;
+  if (own === utterance && command.kind === "question" && whole.kind !== "question") {
+    if (whole.kind === "refuse" || whole.kind === "leaving") return whole;
+    return whole.kind === "finish" ? { kind: "leaving", surely: true } : { kind: "question", unsure: true };
+  }
   if (command.kind !== "question" && (own === utterance || parseCommand(own, providers).kind !== "question")) return command;
   const sentences = own.split(SENTENCE_END).filter((sentence) => /\p{L}/u.test(sentence));
   const kinds = sentences.map((sentence) => {

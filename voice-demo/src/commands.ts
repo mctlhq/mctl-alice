@@ -165,7 +165,10 @@ const NOT_AGREEING = /(^| )не (согласен|согласна|разреш�
 /** «Рекрутер знает, где я живу» tells; «рекрутер знает, что меня уволили, как быть» still asks after it. */
 const SOMEBODY_KNOWS = new RegExp(`(^| )(?<!(^| )не )(знает|знают|помнит|помнят|понимает|понимают|видит|видят) ${ASKING_WORD}(( \\S+){0,6} (и|или) ${ASKING_WORD})*(?= |$)`, "g");
 
-const asks = (phrase: string) => ASKING.test(phrase.replace(STATEMENT, " ").replace(SOMEBODY_KNOWS, " ").replace(CONJUNCTION, " "));
+/** «Спасибо за ответ, как рассказать о себе»: thanks for the last answer and the next question, as the infinitive shows. */
+const THANKS_FIRST = new RegExp(`^(большое )?(спасибо|благодарю)( большое)?( за (?!то )\\S+( \\S+)?)? (?=${ASKING_WORD} (мне |лучше )?\\S+(ть|ти|чь)(ся)?( |$))`);
+
+const asks = (phrase: string) => ASKING.test(phrase.replace(THANKS_FIRST, "").replace(STATEMENT, " ").replace(SOMEBODY_KNOWS, " ").replace(CONJUNCTION, " "));
 
 /**
  * Whether what follows is only told about: «как сказать, что я…», «как попросить
@@ -281,8 +284,9 @@ const withoutQuotes = (utterance: string) =>
 export function understand(phrase: string, typed: string, providers: ProviderRegistry): Command {
   const command = parseCommand(phrase, providers);
   if (!["question", "refuse", "leaving"].includes(command.kind)) return command;
-  // «До завтра!!!!»: the same sign over and over says nothing more and must not hide the rest.
-  const utterance = typed.replace(/([^\p{L}\p{N}])\1+/gu, "$1");
+  // «До завтра!!!!»: the same sign over and over says nothing more and must not
+  // hide the rest. Quotes stay as they are, or they would pair up differently.
+  const utterance = typed.replace(/([^\p{L}\p{N}"«»“”„])\1+/gu, "$1");
   if (utterance.length > PHRASE_LIMIT) return command.kind === "question" ? { kind: "question", unsure: true } : command;
   const own = withoutQuotes(utterance);
   // The two should say the same. If they do not, the one that sends less counts.

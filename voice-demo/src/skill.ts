@@ -57,8 +57,9 @@ interface Session {
   /** The message that first led to «Отправить?» about this question; whatever comes after it may answer that. */
   consentId: number;
   question?: string;
-  /** The message that asked it. */
+  /** The message that asked it, and its command: with both the same it is the question delivered again. */
   questionId: number;
+  questionCommand?: string;
   /** Something was said about this question that the skill did not understand; only «да» sends it now. */
   doubted: boolean;
   lastAsked?: Provider;
@@ -278,7 +279,7 @@ export class InterviewSkill {
 
   /** For tests: what is still held in memory about conversations. */
   inspect(): Array<{ phase: Phase; holdsText: boolean }> {
-    return [...this.sessions.values()].map((s) => ({ phase: s.phase, holdsText: s.question !== undefined || s.lastAnswer !== undefined }));
+    return [...this.sessions.values()].map((s) => ({ phase: s.phase, holdsText: s.question !== undefined || s.questionCommand !== undefined || s.lastAnswer !== undefined }));
   }
 
   private open(key: string, now: number): Session {
@@ -344,7 +345,7 @@ export class InterviewSkill {
     // Only what was said after the question is about it: an old refusal that is
     // delivered again must not take back a newer question, nor must the question itself.
     if (session.question === undefined || turn.messageId < session.questionId) return false;
-    if (turn.utterance.trim() === session.question && parseCommand(turn.command, this.providers).kind === "question") return false;
+    if (turn.utterance.trim() === session.question && turn.command === session.questionCommand) return false;
     const said = understand(turn.command, turn.utterance, this.providers);
     // Under the id of «Отправить?» or a later one it may be the answer to that,
     // and there most of what is not a yes is a no.
@@ -376,7 +377,7 @@ export class InterviewSkill {
   }
 
   private forgetQuestion(session: Session): void {
-    session.pending = session.consent = session.question = session.lastAsked = session.lastAnswer = undefined;
+    session.pending = session.consent = session.question = session.questionCommand = session.lastAsked = session.lastAnswer = undefined;
     session.doubted = false;
     session.answeredBy.clear();
   }
@@ -494,6 +495,7 @@ export class InterviewSkill {
     }
     session.question = question;
     session.questionId = turn.messageId;
+    session.questionCommand = turn.command;
     session.doubted = !!command.unsure;
     return this.ask(session, turn, session.selected!, deadlineAt);
   }

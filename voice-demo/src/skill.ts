@@ -404,6 +404,10 @@ export class InterviewSkill {
     // if the skill still has to hear «завершить» to end the conversation.
     if (command.kind === "leaving" && command.surely && session.question !== undefined) {
       this.takeBack(session);
+      return {
+        reply: this.say("Прежний вопрос удалён из памяти навыка, ответа на него не будет. Чтобы выйти, скажите «завершить». Если вы хотели что-то спросить, скажите это полнее."),
+        outcome: "leaving_unclear",
+      };
     }
     // «Повтори вопрос» may ask to hear it, so it sends nothing without «да».
     if (command.kind === "repeat" && command.ofQuestion && session.question !== undefined && !session.lastAnswer && !session.inFlight) session.doubted = true;

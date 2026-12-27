@@ -100,7 +100,7 @@ const NEEDING = /(^| )(?<!(^| )не )(нужно|надо) /;
 /** What is needed may be something of the skill rather than advice: «мне нужно, чтобы…», «мне надо сохранить это в тайне». */
 const WISH_FOR_SKILL = /(^| )(нужно|надо) (.* )?(чтобы|в тайне|втайне|в секрете|между нами|конфиденциальн\S*|никому|никто)( |$)/;
 /** «Мне нужна помощь, это между нами», whatever is asked for. «Почему всё это между нами» asks about it. */
-const IN_SECRET = /(^| )(?<!(^| )(почему|зачем|что) (вс[её] )?это )(между нами|по секрету)( |$)/;
+const IN_SECRET = /(^| )(?<!(^| )(почему|зачем|что) (вс[её] )?это )(между нами|по секрету|(только )?для нас двоих|только для нас|не для (чужих|посторонних))( |$)/;
 const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|закрой|закрыть|хватит|стоп|прекра|останов|уйти|ухожу|выхожу|отключ|выключ|до завтра|пока( |$)|спасибо|благодар)/;
 /** «Я ухожу, ведь ты уже объяснила, как…» is about leaving; «я ухожу с работы, как…» is not. */
 const I_AM_LEAVING = /^(ну |вс[её] |ладно )*(я )?(уже )?(ухожу|пошла?|пош[её]л|выхожу)( (?!с |со |из |от |в |на )|$)/;
@@ -182,10 +182,11 @@ const asks = (phrase: string) => ASKING.test(phrase.replace(THANKS_FIRST, "").re
 /**
  * Whether what follows is only told about: «как сказать, что я…», «как попросить
  * рекрутера: …». «Если что, я…», «знаешь что, …» and «если
- * можно, …» introduce the user's own will.
+ * можно, …» introduce the user's own will, and so does «помоги, если я прошу
+ * не…».
  */
 const TELLING = new RegExp(`(^| )(что|если|когда|почему|зачем)( (очень|я|мы|он|она|они|меня|мне|нас|нам))?$|(^| )(попросить|просить|потребовать|сказать|написать|ответить) ${PEOPLE}\\S*$`);
-const tellsAbout = (before: string) => asks(before) && TELLING.test(before) && !/(^| )(если|знаешь|знаете|вот|слушай|слушайте) что( \S+)?$/.test(before);
+const tellsAbout = (before: string) => asks(before) && TELLING.test(before) && !/(^| )((если|знаешь|знаете|вот|слушай|слушайте) что|(помоги|проверь|оцени|потренируй|назови|перечисли|научи)(те)? (если|когда))( \S+)?$/.test(before);
 
 const WILL = [REFUSING, ABOUT_SENDING, FORBIDDING, NO_CONSENT, NOT_AGREEING, I_FORBID, PLEA, FORGET_THIS, STOP_SENDING, SECRET, CHANGED_MIND, NO_MORE, NO_NEED, NOT_A_WORD, IN_CONFIDENCE, NOT_TO_TELL, NOT_SEND, NOT_THIS_TALK, SO_THAT_YOU].map((pattern) => new RegExp(pattern, "g"));
 
@@ -231,6 +232,7 @@ const CHOICE = /^(?:(?:выбираю|выбери|хочу|давай|пуст�
 const withoutAddress = (raw: string) => normalise(raw).replace(/(^| )(пожалуйста|алиса)(?= |$)/g, "").trim();
 
 const UNHEARD = /(^| )не (поняла?|расслышала?|услышала?|слышу|слышно|понятно|ясно)(?= |$)/g;
+const POLITE = /(^| )(извини|извините|прости|простите|я|вас|тебя|вы|ты|что|вопрос|сказала?|сказали|спросила?|спросили|ой|ну|а|совсем|немного|плохо|кажется|опять|снова)(?= |$)/g;
 const AGAINST = /(^| )(нет|ни|не|никогда|никому|никуда|нельзя|против|отказываюсь|передума\S*|оставь|забудь|удали|сотри|отмен\S*)( |$)/;
 
 /**
@@ -247,7 +249,9 @@ export function turnsDown(raw: string, kind: Command["kind"]): boolean {
   const rest = said.replace(UNHEARD, " ").trim();
   if (AGAINST.test(rest)) return true;
   if (rest !== said && /(^| )(повтори|повторите|ещ[её] раз)( |$)/.test(rest)) return false;
-  return !isCommand && rest.split(/ +/).length > 2;
+  // «Извините, я не понял вас»: nothing else is said, only politely.
+  const more = rest === said ? rest : rest.replace(POLITE, " ").trim();
+  return !isCommand && more.split(/ +/).length > 2;
 }
 
 export function parseCommand(raw: string, providers: ProviderRegistry): Command {

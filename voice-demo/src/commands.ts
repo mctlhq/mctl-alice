@@ -84,7 +84,7 @@ const NOT_A_WORD = /(^| )(никому ни (слова|звука)|ни сло�
 /** «Как отвечать на собеседовании это строго конфиденциально». */
 const IN_CONFIDENCE = /(^| )(это |(?<!(^| )это )(?=\S))(строго|только|исключительно|сугубо|совершенно) (между нами|конфиденциально|секретно)$/;
 /** «Как отвечать на собеседовании не разглашать детали», but not «можно ли не разглашать зарплату». */
-const NOT_TO_TELL = /(?<!(^| )(ли|как|можно|или|чтобы|лучше|почему|зачем|что))(^| )не (разглаша|распространя|пересказыва|выноси|выдава)(ть|й|йте|те)?( |$)/;
+const NOT_TO_TELL = /(?<!(^| )(ли|как|можно|или|чтобы|лучше|почему|зачем|что))(^| )не (разглаша|распространя|пересказыва|выноси|выдава|сохраня|храни|запомина)(ть|й|йте|те)?( |$)/;
 /** «Не шли это»: the verb looks like the past tense, so what is not to be sent decides. */
 const NOT_SEND = /(^| )не (по|пере|ото|вы)?шли(те)? (это|этого|этот|эти|мой|мои|мо[её]|никому|никуда|дальше|модел\S*)( |$)/;
 /** «Чтобы ты никому не рассказала»: a wish about the skill. */
@@ -167,8 +167,8 @@ const NOT_AGREEING = /(^| )не (согласен|согласна|разреш�
 /** «Рекрутер знает, где я живу» tells; «рекрутер знает, что меня уволили, как быть» still asks after it. */
 const SOMEBODY_KNOWS = new RegExp(`(^| )(?<!(^| )не )(знает|знают|помнит|помнят|понимает|понимают|видит|видят) ${ASKING_WORD}(( \\S+){0,6} (и|или) ${ASKING_WORD})*(?= |$)`, "g");
 
-/** «Спасибо за ответ, как рассказать о себе»: thanks for the last answer and the next question, as the infinitive shows. «Спасибо, что объяснили, как отвечать» only thanks. */
-const THANKS_FIRST = new RegExp(`^(большое )?(спасибо|благодарю)( большое)?( за (?!то )\\S+( \\S+)?)? (?=(а )?${ASKING_WORD} (?!(же |мне )?(приятно|хорошо|здорово|полезно|интересно|удобно) )((?!\\S+л[аио]?(сь|ся)? )\\S+ ){0,3}\\S+(ть|ти|чь)(ся)?( |$))`);
+/** «Спасибо за ответ, как рассказать о себе»: thanks for the last answer and the next question, as the infinitive shows. «Спасибо, что объясняешь, как отвечать» only thanks. */
+const THANKS_FIRST = new RegExp(`^(большое )?(спасибо|благодарю)( большое)?( за (?!то )\\S+( \\S+)?)? (?=(а )?${ASKING_WORD} (?!(\\S+ ){0,3}(приятно|хорошо|здорово|полезно|интересно|удобно|рада?) )((?!\\S+(л[аио]?|шь|[её]те|ите)(сь|ся)? )\\S+ ){0,3}\\S+(ть|ти|чь)(ся)?( |$))`);
 
 /** «Знаю, что спросят про опыт, как ответить»: what is known first and the question after it, but not «знаю, что говорить и как отвечать». */
 const KNOWN_FIRST = new RegExp(`(^| )(знаю|понимаю|помню) что (\\S+ ){1,8}?(?<!(^| )(и|или) )(?=${ASKING_WORD} (мне |лучше )?\\S+(ть|ти|чь)(ся)?( |$))`);
@@ -312,9 +312,9 @@ export function understand(phrase: string, typed: string, providers: ProviderReg
   // So does a refusal before it, unless it is a plain no to something else.
   const before = sentences.slice(0, Math.max(0, kinds.indexOf("question")));
   const refusedBefore = before.some((sentence, i) => kinds[i] === "refuse" && !NO.test(withoutAddress(sentence)));
-  // And one after a comma, which may also belong to the question: «как
+  // And one after a comma or a dash, which may also belong to the question: «как
   // отвечать, я ухожу по делам». «…, если я не хочу» surely does.
-  const refusedAside = own.split(",").slice(1).some((clause) => {
+  const refusedAside = own.split(/,|\s[-–—]+\s/).slice(1).some((clause) => {
     if (/^\s*(если|что|чтобы|когда|почему|потому|зачем|хотя|котор\S*)\s/iu.test(clause)) return false;
     const said = parseCommand(clause, providers);
     if (said.kind === "refuse" || said.kind === "finish" || (said.kind === "leaving" && said.surely)) return true;

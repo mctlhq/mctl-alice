@@ -253,7 +253,7 @@ export function parseCommand(raw: string, providers: ProviderRegistry): Command 
   if (provider) return { kind: "choose", providerId: provider.id };
   // Without the thanks too: «нет, спасибо», «как отвечать, не надо, спасибо».
   if (refuses(said) || refuses(phrase)) return { kind: "refuse" };
-  if (looksLikeQuestion(said)) return WISH_FOR_SKILL.test(said) && !asks(said) ? { kind: "question", unsure: true } : { kind: "question" };
+  if (looksLikeQuestion(said)) return WISH_FOR_SKILL.test(said) && (!asks(said) || /(^| )(нужно|надо) чтобы /.test(said)) ? { kind: "question", unsure: true } : { kind: "question" };
   if ([I_AM_LEAVING, ORDER_TO_STOP, FAREWELL, FAREWELL_LAST, LEAVING_LAST].some((pattern) => pattern.test(said))) return { kind: "leaving", surely: true };
   return { kind: LEAVING.test(said) ? "leaving" : "other_phrase" };
 }
@@ -278,9 +278,12 @@ const withoutQuotes = (utterance: string) =>
  * отправляйте резюме“». Every sentence after a question counts on its own, so
  * «как отвечать? до завтра.» is not sent, though it sounds like one question.
  */
-export function understand(phrase: string, utterance: string, providers: ProviderRegistry): Command {
+export function understand(phrase: string, typed: string, providers: ProviderRegistry): Command {
   const command = parseCommand(phrase, providers);
-  if (utterance.length > PHRASE_LIMIT || !["question", "refuse", "leaving"].includes(command.kind)) return command;
+  if (!["question", "refuse", "leaving"].includes(command.kind)) return command;
+  // «До завтра!!!!»: the same sign over and over says nothing more and must not hide the rest.
+  const utterance = typed.replace(/([^\p{L}\p{N}])\1+/gu, "$1");
+  if (utterance.length > PHRASE_LIMIT) return command.kind === "question" ? { kind: "question", unsure: true } : command;
   const own = withoutQuotes(utterance);
   // The two should say the same. If they do not, the one that sends less counts.
   const whole = parseCommand(utterance, providers);

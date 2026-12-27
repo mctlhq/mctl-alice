@@ -339,13 +339,17 @@ export class InterviewSkill {
 
   /**
    * What a phrase that is not acted upon still means for the question held:
-   * a refusal takes it back (true), something unclear needs a new «да».
+   * a refusal or a flag on the question itself takes it back (true), something unclear needs a new «да».
    */
   private heed(session: Session, turn: Turn): boolean {
     // Only what was said after the question is about it: an old refusal that is
     // delivered again must not take back a newer question, nor must the question itself.
     if (session.question === undefined || turn.messageId < session.questionId) return false;
-    if (turn.utterance.trim() === session.question && turn.command === session.questionCommand) return false;
+    if (turn.utterance.trim() === session.question && turn.command === session.questionCommand) {
+      // Unless Dialogs flags it this time: such a question goes to nobody else.
+      if (turn.dangerous) this.takeBack(session);
+      return turn.dangerous;
+    }
     const said = understand(turn.command, turn.utterance, this.providers);
     // Under the id of «Отправить?» or a later one it may be the answer to that,
     // and there most of what is not a yes is a no.
@@ -396,7 +400,10 @@ export class InterviewSkill {
     }
     const said = understand(turn.command, turn.utterance, this.providers);
     // «Отправить?» is waiting for an answer, and most of what is not a yes is a no.
-    const command = session.phase === "confirm" && turnsDown(turn.command, said.kind) ? { kind: "refuse" as const } : said;
+    // It counts from the utterance as well, should the two not say the same.
+    const no = session.phase === "confirm"
+      && (turnsDown(turn.command, said.kind) || turnsDown(turn.utterance, parseCommand(turn.utterance, this.providers).kind));
+    const command = no ? { kind: "refuse" as const } : said;
     if (session.missed && session.selected && ["question", "other", "repeat", "yes"].includes(command.kind)) {
       // `missed` is cleared in `delivered`: until the user can have heard the
       // warning, the next question gets it as well.

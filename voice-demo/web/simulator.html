@@ -107,7 +107,9 @@ async function leave() {
   let left = false;
   try {
     const res = await send("завершить", { keepalive: true });
-    // 404: the stand was restarted, and with it every conversation is gone.
+    // 404: the stand was restarted, and with it every conversation is gone. A
+    // page keeps the secret it was opened with, so one with a wrong secret has
+    // never reached a conversation, and there is nothing to end either.
     if (res.status === 404 || (res.ok && (await res.json()).response.end_session)) left = true;
   } catch {} // Still live, so the caller reports it and can try again.
   if (session !== leaving) return true;

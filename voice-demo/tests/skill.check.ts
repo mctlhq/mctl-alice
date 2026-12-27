@@ -1209,7 +1209,7 @@ test("a flagged refusal takes the question back, and «да» has to be said as 
     assert.match((await s.say("другой вариант", 4, ids)).text, reply, phrase);
   }
   // A refusal in the command counts even if the utterance repeats the question.
-  for (const [command, reply] of [["не отправляй", /Задайте вопрос/], ["как это не отдавать другим", /Отправить\?/], [dialogsRequest(QUESTION, 2).request.command, /ответ б/]] as const) {
+  for (const [command, reply] of [["не отправляй", /Задайте вопрос/], ["как это не отдавать другим", /Отправить\?/], [dialogsRequest(QUESTION, 2).request.command, /Задайте вопрос/]] as const) {
     const odd = { session: `odd ${command}` };
     await s.enter(odd);
     await s.say(QUESTION, 2, odd);
@@ -1225,10 +1225,17 @@ test("a flagged refusal takes the question back, and «да» has to be said as 
   // Still about the last one: a command that does not match what was said is no consent.
   const mixed = dialogsRequest("нет", 5, { session: "Это только для нас двоих" });
   mixed.request.command = "да";
-  assert.match(((await (await s.post(JSON.stringify(mixed))).json()) as any).response.text, /Отправить\?/);
+  assert.match(((await (await s.post(JSON.stringify(mixed))).json()) as any).response.text, /вопрос не храню/);
+  assert.match((await s.say("Да!", 6, { session: "Это только для нас двоих" })).text, /Задайте вопрос/);
+  // The question itself, flagged this time, goes to nobody else.
+  const same = { session: "same" };
+  await s.enter(same);
+  await s.say(QUESTION, 2, same);
+  const nowFlagged = dialogsRequest(QUESTION, 2, same);
+  nowFlagged.request.markup = { dangerous_context: true };
+  await s.post(JSON.stringify(nowFlagged));
+  assert.match((await s.say("другой вариант", 3, same)).text, /Задайте вопрос/);
   assert.equal(b.requests.length, 0);
-  await s.say("Да!", 6, { session: "Это только для нас двоих" });
-  assert.equal(b.requests.length, 1);
 });
 
 test("a huge phrase is turned away without looking into it", async (t) => {

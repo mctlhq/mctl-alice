@@ -284,10 +284,13 @@ export function understand(phrase: string, utterance: string, providers: Provide
   const refusedBefore = before.some((sentence, i) => kinds[i] === "refuse" && !NO.test(withoutAddress(sentence)));
   // And one after a comma, which may also belong to the question: «как
   // отвечать, это строго конфиденциально». «…, если я не хочу» surely does.
-  const refusedAside = own.split(",").slice(1).some((clause) =>
-    !/^\s*(если|что|чтобы|когда|почему|потому|зачем|хотя|котор\S*)\s/iu.test(clause)
-    // «Это только для нас двоих» may be one in words the skill does not know.
-    && ["refuse", "finish", ...(/^\s*(вс[её] )?(это|пусть)\s/iu.test(clause) ? ["other_phrase"] : [])].includes(parseCommand(clause, providers).kind));
+  const refusedAside = own.split(",").slice(1).some((clause) => {
+    if (/^\s*(если|что|чтобы|когда|почему|потому|зачем|хотя|котор\S*)\s/iu.test(clause)) return false;
+    const said = parseCommand(clause, providers);
+    if (said.kind === "refuse" || said.kind === "finish" || (said.kind === "leaving" && said.surely)) return true;
+    // «Это только для нас двоих», «между нами и никем больше»: one in words the skill does not know.
+    return said.kind === "other_phrase" && /^\s*(вс[её] )?(это|пусть)\s|между нами|секрет|тайн|конфиденц|приватн/iu.test(clause);
+  });
   // Only the quote asks: «помоги с вопросом „почему вы ушли“».
   const askedInQuotes = own !== utterance && parseCommand(own, providers).kind !== "question";
   return refusedBefore || refusedAside || askedInQuotes || after.includes("other_phrase") ? { kind: "question", unsure: true } : { kind: "question" };

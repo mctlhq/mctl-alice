@@ -2,7 +2,7 @@ import { normalise, type ProviderRegistry } from "./providers/registry.ts";
 
 export type Command =
   | { kind: "finish" | "other" | "newQuestion" | "help" | "abilities" | "yes" | "refuse" | "other_phrase" }
-  /** `unsure`: something typed around it may be a refusal. */
+  /** `unsure`: it may be a refusal, or something typed around it may. */
   | { kind: "question"; unsure?: true }
   /** `surely`: «я ухожу, потому что…» and not just «спасибо». */
   | { kind: "leaving"; surely?: true }
@@ -76,7 +76,7 @@ const DO_NOT = new RegExp(NOT_TO.source.replace("\\S+(", "(?!(объясн|по�
 /** «Я очень прошу не выносить это…, как мы договаривались»: a plea is an order too, unless it is only told about. */
 const PLEA = /(^| )(прошу|попрошу|просьба|умоляю|требую) (\S+ ){0,3}не( |$)/;
 /** «Сохрани в тайне, что я рассказал»: secrecy asked of the skill, after a question too. «Как сохранить это в тайне» asks for advice. */
-const SECRET = /(^| )((сохрани|храни|держи|оставь|пусть|оставим|сохраним)(те)?) (\S+ ){0,6}(в тайне|втайне|в секрете|при себе|между нами|конфиденциальн\S*)( |$)/;
+const SECRET = /(^| )((сохрани|храни|держи|оставь|пусть|оставим|сохраним|осталось|останется|оставалось)(те)?) (\S+ ){0,6}(в тайне|втайне|в секрете|при себе|между нами|конфиденциальн\S*)( |$)/;
 /** «Это строго между нами», said as a whole. */
 const BETWEEN_US = /^((это|вс[её] это) (\S+ ){0,2}(между нами|секрет|тайна|конфиденциально)|((строго|только|исключительно) )?(между нами|конфиденциально|по секрету)|(об этом )?(никому ни (слова|звука)|ни слова (никому|никому больше)))$/;
 /** The same after a question; «я никому ни слова не сказал» only tells. */
@@ -93,6 +93,8 @@ const SO_THAT_YOU = /(^| )чтобы (ты|вы) (\S+ ){0,3}не /;
 const STOP_SENDING = /(^(ну |вс[её] |давай )*(заверши|закончи|хватит|стоп|достаточно)|(^| )(прекрати|прекращай|останови))(те)? (\S+ ){0,2}(отправ|переда|пересыл|посыл|запрос|вопрос|ответ|отвеч|модел)/;
 /** «Не надо» needs nothing, while «мне надо…» does. */
 const NEEDING = /(^| )(?<!(^| )не )(нужно|надо) /;
+/** What is needed may be something of the skill rather than advice: «мне нужно, чтобы…», «мне надо сохранить это в тайне». */
+const WISH_FOR_SKILL = /(^| )(нужно|надо) (.* )?(чтобы|в тайне|втайне|в секрете|между нами|конфиденциальн\S*|никому|никто)( |$)/;
 const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|закрой|закрыть|хватит|стоп|прекра|останов|уйти|ухожу|выхожу|отключ|выключ|до завтра|пока( |$)|спасибо|благодар)/;
 /** «Я ухожу, ведь ты уже объяснила, как…» is about leaving; «я ухожу с работы, как…» is not. */
 const I_AM_LEAVING = /^(ну |вс[её] |ладно )*(я )?(уже )?(ухожу|пошла?|пош[её]л|выхожу)( (?!с |со |из |от |в |на )|$)/;
@@ -251,7 +253,7 @@ export function parseCommand(raw: string, providers: ProviderRegistry): Command 
   if (provider) return { kind: "choose", providerId: provider.id };
   // Without the thanks too: «нет, спасибо», «как отвечать, не надо, спасибо».
   if (refuses(said) || refuses(phrase)) return { kind: "refuse" };
-  if (looksLikeQuestion(said)) return { kind: "question" };
+  if (looksLikeQuestion(said)) return WISH_FOR_SKILL.test(said) && !asks(said) ? { kind: "question", unsure: true } : { kind: "question" };
   if ([I_AM_LEAVING, ORDER_TO_STOP, FAREWELL, FAREWELL_LAST, LEAVING_LAST].some((pattern) => pattern.test(said))) return { kind: "leaving", surely: true };
   return { kind: LEAVING.test(said) ? "leaving" : "other_phrase" };
 }
@@ -309,5 +311,5 @@ export function understand(phrase: string, utterance: string, providers: Provide
   });
   // Only the quote asks: «помоги с вопросом „почему вы ушли“».
   const askedInQuotes = own !== utterance && parseCommand(own, providers).kind !== "question";
-  return refusedBefore || refusedAside || askedInQuotes || after.includes("other_phrase") ? { kind: "question", unsure: true } : { kind: "question" };
+  return (command.kind === "question" && command.unsure) || refusedBefore || refusedAside || askedInQuotes || after.includes("other_phrase") ? { kind: "question", unsure: true } : { kind: "question" };
 }

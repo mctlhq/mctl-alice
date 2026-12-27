@@ -87,6 +87,8 @@ const IN_CONFIDENCE = /(^| )(это |(?<!(^| )это )(?=\S))(строго|то�
 const NOT_TO_TELL = /(?<!(^| )(ли|как|можно|или|чтобы|лучше|почему|зачем|что))(^| )не (разглаша|распространя|пересказыва|выноси|выдава|сохраня|храни|запомина)(ть|й|йте|те)?( |$)/;
 /** «Не шли это»: the verb looks like the past tense, so what is not to be sent decides. */
 const NOT_SEND = /(^| )не (по|пере|ото|вы)?шли(те)? (это|этого|этот|эти|мой|мои|мо[её]|никому|никуда|дальше|модел\S*)( |$)/;
+/** «…не публиковать этот разговор», whatever the verb: it is about what is said here. «Я решил не продолжать этот разговор» tells. */
+const NOT_THIS_TALK = /(?<!(^| )(ли|как|можно|или|чтобы|лучше|почему|зачем|что|\S+л[аи]?))(^| )не \S+(ть|ти|чь)(ся)? (этот|этого|наш|мой|эту|нашу|мои|эти) (разговор|разговора|диалог|вопрос|запрос|текст|беседу|слова|данные)( |$)/;
 /** «Чтобы ты никому не рассказала»: a wish about the skill. */
 const SO_THAT_YOU = /(^| )чтобы (ты|вы) (\S+ ){0,3}не /;
 /** «Останови отправку» is about the question on its way, not about leaving; an order wherever it stands. */
@@ -97,6 +99,8 @@ const REQUEST = /^(а|и) (если|вдруг) |(^| )(?<!(^| )не )(нужен
 const NEEDING = /(^| )(?<!(^| )не )(нужно|надо) /;
 /** What is needed may be something of the skill rather than advice: «мне нужно, чтобы…», «мне надо сохранить это в тайне». */
 const WISH_FOR_SKILL = /(^| )(нужно|надо) (.* )?(чтобы|в тайне|втайне|в секрете|между нами|конфиденциальн\S*|никому|никто)( |$)/;
+/** «Мне нужна помощь, это между нами», whatever is asked for. «Почему всё это между нами» asks about it. */
+const IN_SECRET = /(^| )(?<!(^| )(почему|зачем|что) (вс[её] )?это )(между нами|по секрету)( |$)/;
 const LEAVING = /(^| )(заверш|законч|выйти|выйд|выход|закрой|закрыть|хватит|стоп|прекра|останов|уйти|ухожу|выхожу|отключ|выключ|до завтра|пока( |$)|спасибо|благодар)/;
 /** «Я ухожу, ведь ты уже объяснила, как…» is about leaving; «я ухожу с работы, как…» is not. */
 const I_AM_LEAVING = /^(ну |вс[её] |ладно )*(я )?(уже )?(ухожу|пошла?|пош[её]л|выхожу)( (?!с |со |из |от |в |на )|$)/;
@@ -183,7 +187,7 @@ const asks = (phrase: string) => ASKING.test(phrase.replace(THANKS_FIRST, "").re
 const TELLING = new RegExp(`(^| )(что|если|когда|почему|зачем)( (очень|я|мы|он|она|они|меня|мне|нас|нам))?$|(^| )(попросить|просить|потребовать|сказать|написать|ответить) ${PEOPLE}\\S*$`);
 const tellsAbout = (before: string) => asks(before) && TELLING.test(before) && !/(^| )(если|знаешь|знаете|вот|слушай|слушайте) что( \S+)?$/.test(before);
 
-const WILL = [REFUSING, ABOUT_SENDING, FORBIDDING, NO_CONSENT, NOT_AGREEING, I_FORBID, PLEA, FORGET_THIS, STOP_SENDING, SECRET, CHANGED_MIND, NO_MORE, NO_NEED, NOT_A_WORD, IN_CONFIDENCE, NOT_TO_TELL, NOT_SEND, SO_THAT_YOU].map((pattern) => new RegExp(pattern, "g"));
+const WILL = [REFUSING, ABOUT_SENDING, FORBIDDING, NO_CONSENT, NOT_AGREEING, I_FORBID, PLEA, FORGET_THIS, STOP_SENDING, SECRET, CHANGED_MIND, NO_MORE, NO_NEED, NOT_A_WORD, IN_CONFIDENCE, NOT_TO_TELL, NOT_SEND, NOT_THIS_TALK, SO_THAT_YOU].map((pattern) => new RegExp(pattern, "g"));
 
 /** The user does not want something sent, passed on or explained. */
 function refuses(phrase: string): boolean {
@@ -226,7 +230,7 @@ const CHOICE = /^(?:(?:выбираю|выбери|хочу|давай|пуст�
 /** What was said without turning to anyone: «Алиса, нет» is «нет». */
 const withoutAddress = (raw: string) => normalise(raw).replace(/(^| )(пожалуйста|алиса)(?= |$)/g, "").trim();
 
-const UNHEARD = /(^| )не (поняла?|расслышала?|услышала?|слышу|слышно|понятно|ясно)( |$)/;
+const UNHEARD = /(^| )не (поняла?|расслышала?|услышала?|слышу|слышно|понятно|ясно)(?= |$)/g;
 const AGAINST = /(^| )(нет|ни|не|никогда|никому|никуда|нельзя|против|отказываюсь|передума\S*|оставь|забудь|удали|сотри|отмен\S*)( |$)/;
 
 /**
@@ -242,7 +246,7 @@ export function turnsDown(raw: string, kind: Command["kind"]): boolean {
   // «Я не понял, я против» says both, so what is said besides decides.
   const rest = said.replace(UNHEARD, " ").trim();
   if (AGAINST.test(rest)) return true;
-  if (UNHEARD.test(said) && /(^| )(повтори|повторите|ещ[её] раз)( |$)/.test(rest)) return false;
+  if (rest !== said && /(^| )(повтори|повторите|ещ[её] раз)( |$)/.test(rest)) return false;
   return !isCommand && rest.split(/ +/).length > 2;
 }
 
@@ -261,7 +265,10 @@ export function parseCommand(raw: string, providers: ProviderRegistry): Command 
   if (provider) return { kind: "choose", providerId: provider.id };
   // Without the thanks too: «нет, спасибо», «как отвечать, не надо, спасибо».
   if (refuses(said) || refuses(phrase)) return { kind: "refuse" };
-  if (looksLikeQuestion(said)) return WISH_FOR_SKILL.test(said) && (!asks(said) || /(^| )(нужно|надо) чтобы /.test(said)) ? { kind: "question", unsure: true } : { kind: "question" };
+  if (looksLikeQuestion(said)) {
+    const wish = WISH_FOR_SKILL.test(said) && (!asks(said) || /(^| )(нужно|надо) чтобы /.test(said));
+    return wish || IN_SECRET.test(said) ? { kind: "question", unsure: true } : { kind: "question" };
+  }
   if ([I_AM_LEAVING, ORDER_TO_STOP, FAREWELL, FAREWELL_LAST, LEAVING_LAST].some((pattern) => pattern.test(said))) return { kind: "leaving", surely: true };
   return { kind: LEAVING.test(said) ? "leaving" : "other_phrase" };
 }

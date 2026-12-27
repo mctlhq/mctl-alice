@@ -8,8 +8,20 @@ import type { Provider } from "./types.ts";
 export const NAME_LIMIT = 40;
 export const RECIPIENT_LIMIT = 200;
 
-/** As Dialogs sends a command: lower case, words only, one space between them. */
-export const normalise = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const LOOK_ALIKES = new Map(Object.entries({ a: "а", b: "в", c: "с", e: "е", h: "н", k: "к", m: "м", o: "о", p: "р", t: "т", x: "х", y: "у" }));
+
+/**
+ * As Dialogs sends a command: lower case, words only, one space between them.
+ * Typed text may look the same and be written otherwise, so stress marks and
+ * invisible characters go, and in a Russian phrase a word of nothing but
+ * look-alikes, «He» with Latin letters, is taken for the Russian one.
+ */
+export function normalise(text: string): string {
+  const words = text.normalize("NFC").replace(/[\u0300\u0301\u00ad\u200b-\u200d\u2060\ufeff]/g, "")
+    .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  if (!/[а-яё]/.test(words)) return words;
+  return words.replace(/(?<![^ ])[а-яёabcehkmoptxy]+(?![^ ])/g, (word) => word.replace(/[a-z]/g, (letter) => LOOK_ALIKES.get(letter)!));
+}
 
 /** What is said to choose a model, without the word «модель» itself. */
 const spoken = (text: string) => normalise(text).replace(/^модель | модель$/g, "");

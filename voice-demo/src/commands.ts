@@ -280,6 +280,9 @@ export function understand(phrase: string, utterance: string, providers: Provide
   const command = parseCommand(phrase, providers);
   if (utterance.length > PHRASE_LIMIT || !["question", "refuse", "leaving"].includes(command.kind)) return command;
   const own = withoutQuotes(utterance);
+  // The two should say the same. If they do not, the one that sends less counts.
+  const whole = parseCommand(utterance, providers);
+  if (own === utterance && command.kind === "question" && (whole.kind === "refuse" || whole.kind === "leaving")) return whole;
   if (command.kind !== "question" && (own === utterance || parseCommand(own, providers).kind !== "question")) return command;
   const sentences = own.split(SENTENCE_END).filter((sentence) => /\p{L}/u.test(sentence));
   const kinds = sentences.map((sentence) => {

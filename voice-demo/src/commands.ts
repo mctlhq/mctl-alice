@@ -282,5 +282,9 @@ export function understand(phrase: string, utterance: string, providers: Provide
   // So does a refusal before it, unless it is a plain no to something else.
   const before = sentences.slice(0, Math.max(0, kinds.indexOf("question")));
   const refusedBefore = before.some((sentence, i) => kinds[i] === "refuse" && !NO.test(withoutAddress(sentence)));
-  return refusedBefore || after.includes("other_phrase") ? { kind: "question", unsure: true } : { kind: "question" };
+  // And one after a comma, which may also belong to the question: «как
+  // отвечать, это строго конфиденциально». «…, если я не хочу» surely does.
+  const refusedAside = own.split(",").slice(1).some((clause) =>
+    !/^\s*(если|что|чтобы|когда|почему|потому|зачем|хотя|котор\S*)\s/iu.test(clause) && ["refuse", "finish"].includes(parseCommand(clause, providers).kind));
+  return refusedBefore || refusedAside || after.includes("other_phrase") ? { kind: "question", unsure: true } : { kind: "question" };
 }

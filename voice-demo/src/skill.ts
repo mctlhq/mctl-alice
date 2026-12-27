@@ -54,7 +54,7 @@ interface Session {
    * request for consent, delivered again, was about another question.
    */
   consent?: { messageId: number; asked: boolean };
-  /** The message that led to the latest «Отправить?»; unlike `consent` it outlives an interjection. */
+  /** The message that first led to «Отправить?» about this question; whatever comes after it may answer that. */
   consentId: number;
   question?: string;
   /** The message that asked it. */
@@ -554,10 +554,10 @@ export class InterviewSkill {
 
   /** Naming the recipient here is a question: only «да» counts as consent. */
   private askConsent(session: Session, turn: Turn, provider: Provider): Outcome {
+    if (session.phase !== "confirm") session.consentId = turn.messageId;
     session.phase = "confirm";
     session.pending = provider;
     session.consent = { messageId: turn.messageId, asked: false };
-    session.consentId = turn.messageId;
     return { reply: this.say(`${this.recipientOf(provider, "Вопрос")} Отправить?`, ["Да", "Нет", "Завершить"]), outcome: "consent_asked" };
   }
 

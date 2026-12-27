@@ -880,7 +880,7 @@ test("goodbyes, thanks and remarks are not sent, and short questions are", async
 
   // What is typed after a question may say more about it or refuse in words the
   // skill does not know, so it asks.
-  for (const phrase of ["Как быть? Меня не взяли на работу.", "Как быть? Не взяли на работу.", "Как отвечать на собеседовании? Это только для нас двоих.", "Как отвечать на собеседовании Это только для нас двоих", "Это строго конфиденциально. Как отвечать на собеседовании"]) {
+  for (const phrase of ["Как быть? Меня не взяли на работу.", "Как быть? Не взяли на работу.", "Как отвечать на собеседовании? Это только для нас двоих.", "Как отвечать на собеседовании Это только для нас двоих", "Это строго конфиденциально. Как отвечать на собеседовании", "Как отвечать на собеседовании, это строго конфиденциально", "Как отвечать на собеседовании, до завтра"]) {
     const before: number = a.requests.length;
     assert.match((await s.say(phrase, id++)).text, /Отправить\?/, phrase);
     assert.equal(a.requests.length, before, phrase);
@@ -1078,7 +1078,7 @@ test("a refusal takes the question back even under a message id that is taken or
   await s.say("помощь", 5, later);
   assert.match((await s.say(QUESTION, 2, later)).text, /устарел/);
   assert.match((await s.say("повтори", 6, later)).text, /Отправить\?/);
-  await s.say("помощь", 7, later);
+  await s.say("повтори", 7, later);
   assert.match((await s.say("Пожалуй, не сейчас", 6, later)).text, /устарел/);
   assert.match((await s.say("повтори", 8, later)).text, /Задайте вопрос/);
   // A refusal of an older question, delivered again, leaves the new one alone.

@@ -205,6 +205,8 @@ async function restart() {
 }
 $("again").onclick = restart;
 // Leaving the page cannot wait for the answer, so coming back to it checks again.
+// Whoever turns reading aloud off wants silence now, not after this answer.
+$("aloud").addEventListener("change", () => { if (!$("aloud").checked) speechSynthesis.cancel(); });
 addEventListener("pagehide", leave);
 addEventListener("pageshow", (event) => { if (event.persisted) restart(); });
 for (const b of document.querySelectorAll("[data-set-lang]")) b.onclick = () => {

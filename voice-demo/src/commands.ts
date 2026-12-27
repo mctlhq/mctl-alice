@@ -123,7 +123,7 @@ const FAREWELL_LAST = new RegExp(`${FAREWELL.source.replace("(?= |$)", "$")}|(^|
 /** «Ладно, пока», «пока, хорошего дня» on their own end the conversation; «пока хорошего предложения нет» does not. */
 const GOODBYE = new RegExp(`^(ну |ладно |хорошо |вс[её] |спасибо )*((всем )?пока|(пока|до завтра|до скорого|до связи) ${WISH}( |$).*|до завтра|до скорого|до связи|увидимся|счастливо|(я )?(уже )?(ухожу|пошла?|пош[её]л|выхожу))$`);
 /** «Как отвечать на собеседовании я ухожу», «как отвечать стоп я устал» or «… stop», but not «как сказать начальнику, что я ухожу». */
-const LEAVING_LAST = /(^| )(я (уже )?(ухожу|пошла?|пош[её]л|выхожу)|(стоп|stop)( (я|мне|вс[её]|хватит|больше|не) .*)?|(?<!(^| )(такое|значит|слово) )(finish|exit|quit))$/;
+const LEAVING_LAST = /(^| )(я (уже )?(ухожу|пошла?|пош[её]л|выхожу)|(стоп|stop)( (я|мне|вс[её]|хватит|больше|не) .*)?|(?<!(^| )(такое|значит|слово) )(stop|finish|exit|quit|cancel|bye|goodbye)( (please|now|it|this|the|session|skill|thanks|thank|you))*)$/;
 /**
  * What makes a farewell the thing asked about, by what follows it: whom it is
  * said to, or where. No list of wishes is complete, so anything else, «береги
@@ -165,6 +165,8 @@ const CHANGED_MIND = /(^| )я передумала?$/;
 const NO_NEED = /(?<!(^| )(\S+(ть|ти|чь)(ся)?|или))(^| )((уже|больше|лучше) )?не (надо|нужно|хочу|буду|стоит)$/;
 /** «Стоп, я больше не хочу продолжать». */
 const NO_MORE = /(^| )я (больше )?не (хочу|буду|могу) (больше )?продолжать$/;
+/** «Я отзываю согласие на отправку»; «как сказать, что я отзываю согласие» asks. */
+const WITHDRAWING = /(^| )(отзываю|забираю|снимаю|аннулирую|отменяю) (\S+ ){0,2}(согласие|разрешение|вопрос|запрос|просьбу)( |$)/;
 /** Not agreeing «чтобы…» is a refusal even after a word that asks: «как мы договорились, я не согласен, чтобы…». */
 const NOT_AGREEING = /(^| )не (согласен|согласна|разрешаю|позволяю|хочу|желаю) чтобы( |$)/;
 
@@ -188,7 +190,7 @@ const asks = (phrase: string) => ASKING.test(phrase.replace(THANKS_FIRST, "").re
 const TELLING = new RegExp(`(^| )(что|если|когда|почему|зачем)( (очень|я|мы|он|она|они|меня|мне|нас|нам))?$|(^| )(попросить|просить|потребовать|сказать|написать|ответить) ${PEOPLE}\\S*$`);
 const tellsAbout = (before: string) => asks(before) && TELLING.test(before) && !/(^| )((если|знаешь|знаете|вот|слушай|слушайте) что|(помоги|проверь|оцени|потренируй|назови|перечисли|научи)(те)? (если|когда))( \S+)?$/.test(before);
 
-const WILL = [REFUSING, ABOUT_SENDING, FORBIDDING, NO_CONSENT, NOT_AGREEING, I_FORBID, PLEA, FORGET_THIS, STOP_SENDING, SECRET, CHANGED_MIND, NO_MORE, NO_NEED, NOT_A_WORD, IN_CONFIDENCE, NOT_TO_TELL, NOT_SEND, NOT_THIS_TALK, SO_THAT_YOU].map((pattern) => new RegExp(pattern, "g"));
+const WILL = [REFUSING, ABOUT_SENDING, FORBIDDING, NO_CONSENT, NOT_AGREEING, I_FORBID, PLEA, FORGET_THIS, STOP_SENDING, SECRET, CHANGED_MIND, NO_MORE, NO_NEED, NOT_A_WORD, IN_CONFIDENCE, NOT_TO_TELL, NOT_SEND, NOT_THIS_TALK, WITHDRAWING, SO_THAT_YOU].map((pattern) => new RegExp(pattern, "g"));
 
 /** The user does not want something sent, passed on or explained. */
 function refuses(phrase: string): boolean {

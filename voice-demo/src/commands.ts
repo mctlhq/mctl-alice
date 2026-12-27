@@ -59,7 +59,7 @@ const FORBIDDING = /(^| )(не (\S+ )?(\S*(ай|яй|уй)|говори|пока
  */
 const NEGATION = /(^| )(не (?!знаю|понимаю|понятно|ясно|уверена?( |$))|нельзя( |$)|против( |$)|запретить( |$)|никому( |$)|никуда( |$))/;
 const OWN_WORDS = /(^| )((что|о ч[её]м|как) я (\S+ )?(сказала?|говорила?|говорю|спросила?|спрашивала?|спрашиваю|рассказала?)|(мои|моих|моими) (слова|слов|словами|данные|данных)|(мой|моего) (вопрос|вопроса|текст|текста|голос|голоса))( |$)/;
-const ASKING_WORD = "(как|что|чем|чего|о ч[её]м|почему|зачем|когда|где|куда|кто|кого|кому|кем|какой|какая|какое|какие|каким|каких|какую|сколько|ли|стоит|(расскажи|объясни|подскажи|посоветуй|придумай|опиши|составь|сформулируй|покажи|ответь)(те)?)";
+const ASKING_WORD = "(как|что|чем|чего|о ч[её]м|почему|зачем|когда|где|куда|кто|кого|кому|кем|какой|какая|какое|какие|каким|каких|какую|сколько|ли|стоит|(расскажи|объясни|подскажи|посоветуй|придумай|опиши|составь|сформулируй|покажи|ответь|помоги|проверь|оцени|потренируй|назови|перечисли|научи)(те)?|дай(те)? (мне )?(совет|пример|подсказку|идею))";
 const ASKING = new RegExp(`(^| )${ASKING_WORD}( |$)`);
 /** «Не надо объяснять, как отвечать» turns the answer down; «почему не надо…» asks, by a word before it. */
 const DECLINING = /(^| )не (надо|нужно|нужны|нужен|нужна|стоит|требуется|согласен|согласна|разрешаю|позволяю|даю|давал|давала|(хочу|желаю|буду) (это |ничего |больше )*(чтобы|знать|узнавать|слышать|слушать|спрашивать|обсуждать))( |$)/;
@@ -91,6 +91,8 @@ const NOT_SEND = /(^| )не (по|пере|ото|вы)?шли(те)? (это|э
 const SO_THAT_YOU = /(^| )чтобы (ты|вы) (\S+ ){0,3}не /;
 /** «Останови отправку» is about the question on its way, not about leaving; an order wherever it stands. */
 const STOP_SENDING = /(^(ну |вс[её] |давай )*(заверши|закончи|хватит|стоп|достаточно)|(^| )(прекрати|прекращай|останови))(те)? (\S+ ){0,2}(отправ|переда|пересыл|посыл|запрос|вопрос|ответ|отвеч|модел)/;
+/** «А если спросят про зарплату», «мне нужен совет по резюме». */
+const REQUEST = /^(а|и) (если|вдруг) |(^| )(?<!(^| )не )(нужен|нужна|нужны) (\S+ )?(совет|советы|помощь|пример|примеры|подсказка|идеи)( |$)/;
 /** «Не надо» needs nothing, while «мне надо…» does. */
 const NEEDING = /(^| )(?<!(^| )не )(нужно|надо) /;
 /** What is needed may be something of the skill rather than advice: «мне нужно, чтобы…», «мне надо сохранить это в тайне». */
@@ -165,10 +167,13 @@ const NOT_AGREEING = /(^| )не (согласен|согласна|разреш�
 /** «Рекрутер знает, где я живу» tells; «рекрутер знает, что меня уволили, как быть» still asks after it. */
 const SOMEBODY_KNOWS = new RegExp(`(^| )(?<!(^| )не )(знает|знают|помнит|помнят|понимает|понимают|видит|видят) ${ASKING_WORD}(( \\S+){0,6} (и|или) ${ASKING_WORD})*(?= |$)`, "g");
 
-/** «Спасибо за ответ, как рассказать о себе»: thanks for the last answer and the next question, as the infinitive shows. */
-const THANKS_FIRST = new RegExp(`^(большое )?(спасибо|благодарю)( большое)?( за (?!то )\\S+( \\S+)?)? (?=${ASKING_WORD} (мне |лучше )?\\S+(ть|ти|чь)(ся)?( |$))`);
+/** «Спасибо за ответ, как рассказать о себе»: thanks for the last answer and the next question, as the infinitive shows. «Спасибо, что объяснили, как отвечать» only thanks. */
+const THANKS_FIRST = new RegExp(`^(большое )?(спасибо|благодарю)( большое)?( за (?!то )\\S+( \\S+)?)? (?=(а )?${ASKING_WORD} (?!(же |мне )?(приятно|хорошо|здорово|полезно|интересно|удобно) )((?!\\S+л[аио]?(сь|ся)? )\\S+ ){0,3}\\S+(ть|ти|чь)(ся)?( |$))`);
 
-const asks = (phrase: string) => ASKING.test(phrase.replace(THANKS_FIRST, "").replace(STATEMENT, " ").replace(SOMEBODY_KNOWS, " ").replace(CONJUNCTION, " "));
+/** «Знаю, что спросят про опыт, как ответить»: what is known first and the question after it, but not «знаю, что говорить и как отвечать». */
+const KNOWN_FIRST = new RegExp(`(^| )(знаю|понимаю|помню) что (\\S+ ){1,8}?(?<!(^| )(и|или) )(?=${ASKING_WORD} (мне |лучше )?\\S+(ть|ти|чь)(ся)?( |$))`);
+
+const asks = (phrase: string) => ASKING.test(phrase.replace(THANKS_FIRST, "").replace(KNOWN_FIRST, " ").replace(STATEMENT, " ").replace(SOMEBODY_KNOWS, " ").replace(CONJUNCTION, " "));
 
 /**
  * Whether what follows is only told about: «как сказать, что я…», «как попросить
@@ -213,7 +218,7 @@ function looksLikeQuestion(phrase: string): boolean {
     if (!asks(before) || !ABOUT_FAREWELL.test(before) || !SAID_TO.test(after)) return false;
   }
   if (FAREWELL_LAST.test(phrase) || (leaving && /(^| )(навыка?|отсюда)( |$)/.test(phrase))) return false;
-  return asks(phrase) || (!leaving && NEEDING.test(phrase));
+  return asks(phrase) || (!leaving && (NEEDING.test(phrase) || REQUEST.test(phrase)));
 }
 
 const CHOICE = /^(?:(?:выбираю|выбери|хочу|давай|пусть будет) )?(.+)$/;
@@ -316,7 +321,7 @@ export function understand(phrase: string, typed: string, providers: ProviderReg
     // «Это только для нас двоих», «между нами и никем больше»: one in words the skill does not know.
     return said.kind === "other_phrase" && /^\s*(вс[её] )?(это|пусть)\s|между нами|секрет|тайн|конфиденц|приватн|никому|ни слова/iu.test(clause);
   });
-  // Only the quote asks: «помоги с вопросом „почему вы ушли“».
+  // Only the quote asks: «меня мучает вопрос „почему вы ушли“».
   const askedInQuotes = own !== utterance && parseCommand(own, providers).kind !== "question";
   return (command.kind === "question" && command.unsure) || refusedBefore || refusedAside || askedInQuotes || after.includes("other_phrase") ? { kind: "question", unsure: true } : { kind: "question" };
 }

@@ -294,6 +294,20 @@ export class PostgresStorage implements IStorage {
 
   // --- Users & Credentials ---
 
+  async insertNewUser(user: UserRecord): Promise<boolean> {
+    await this.ready();
+    const inserted = await this.pool.query(`INSERT INTO users (id, yandex_uid, login, display_name, created_at, updated_at)
+      VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
+      [user.id, user.yandexUid, user.login ?? null, user.displayName ?? null, user.createdAt, user.updatedAt]);
+    return inserted.rowCount === 1;
+  }
+
+  async attributeRegistration(id: string, createdAt: number, source: NonNullable<UserRecord["guideSource"]>): Promise<void> {
+    await this.ready();
+    await this.pool.query("UPDATE users SET guide_source = $1 WHERE id = $2 AND created_at = $3 AND guide_source IS NULL",
+      [source, id, createdAt]);
+  }
+
   async saveUser(user: UserRecord): Promise<void> {
     await this.ready();
     const query = `

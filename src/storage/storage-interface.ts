@@ -147,6 +147,8 @@ export interface IStorage {
   recordToolCall(userId: string, now?: number): Promise<void> | void;
   getUsageTotals(now?: number): Promise<UsageTotals> | UsageTotals;
   // Users & credentials
+  insertNewUser?(user: UserRecord): boolean | Promise<boolean>;
+  attributeRegistration?(id: string, createdAt: number, source: GuideSource): void | Promise<void>;
   saveUser(user: UserRecord): Promise<void> | void;
   getUser(userId: string): Promise<UserRecord | null> | (UserRecord | null);
   getUserByYandexUid(yandexUid: string): Promise<UserRecord | null> | (UserRecord | null);

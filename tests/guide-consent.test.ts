@@ -176,3 +176,15 @@ it.each(["active", "withdrawn", "blocked"])("login checks %s local consent indep
   vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"), { window, document });
   expect(actions).toEqual([mode === "active" ? "confirm" : "skip"]);
 });
+
+it.each([true, false])("post-registration attribution checks the current local marker (%s)", granted => {
+  const steps: string[] = [];
+  const window = {
+    localStorage: { getItem: () => granted ? "marker" : null },
+    location: { replace: (href: string) => steps.push(href) },
+    fetch: async (_: string, opts: { headers: Record<string, string> }) => { steps.push(opts.headers["X-Guide-Step"]); },
+  };
+  const document = { getElementById: (id: string) => id === "guide-login" ? null : { href: "continue" } };
+  vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"), { window, document });
+  expect(steps).toEqual(granted ? ["registration", "continue"] : ["continue"]);
+});

@@ -96,13 +96,20 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     const result = await login(url, opts);
     expect(result.status).toBe(200);
     expect(count("oauth_start")).toBe(oauth + 1);
-    const state = new URL(result.headers.get("refresh")!.split("url=")[1]).searchParams.get("state");
-    const loginCookie = result.headers.get("set-cookie")!.split(";")[0];
-    const callback = await fetch(base + "/auth/callback?code=fixture&state=" + state, {
-      headers: { cookie: cookie + "; " + loginCookie, accept: "text/html" }, redirect: "manual",
-    });
-    expect(callback.status).toBe(200);
-    expect(await callback.text()).toContain("/assets/guide-login.js");
+    expect((await log("registration")).status).toBe(403);
+    const user = { id: "fixture", yandexUid: "fixture", createdAt: 1, updatedAt: 1 };
+    expect(oauthStorage.insertNewUser(user)).toBe(true);
+    expect(oauthStorage.insertNewUser(user)).toBe(false);
+    const expires = Date.now() + 30000;
+    oauthStorage.saveWebSession("fixture-session", user.id, expires);
+    oauthStorage.saveBrowserTransaction("guide-registration:fixture-session", JSON.stringify({
+      userId: user.id, createdAt: 1, expires, guide: "ru-google",
+    }), expires);
+    const session = "; mctl_session=fixture-session";
+    expect((await log("registration", stopped + session)).status).toBe(403);
+    expect((await log("registration", cookie + session)).status).toBe(204);
+    expect((await log("registration", cookie + session)).status).toBe(403);
+    expect(oauthStorage["db"].prepare("SELECT guide_source FROM users").get()).toEqual({ guide_source: "ru-google" });
   } finally {
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));

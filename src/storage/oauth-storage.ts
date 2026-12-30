@@ -456,6 +456,18 @@ export class OAuthStorage implements IStorage {
 
   // --- User & Credentials Management ---
 
+  insertNewUser(user: UserRecord): boolean {
+    return this.db.prepare(`INSERT INTO users (id, yandex_uid, login, display_name, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`).run(
+      user.id, user.yandexUid, user.login ?? null, user.displayName ?? null, user.createdAt, user.updatedAt,
+    ).changes === 1;
+  }
+
+  attributeRegistration(id: string, createdAt: number, source: NonNullable<UserRecord["guideSource"]>): void {
+    this.db.prepare("UPDATE users SET guide_source = ? WHERE id = ? AND created_at = ? AND guide_source IS NULL")
+      .run(source, id, createdAt);
+  }
+
   saveUser(user: UserRecord): void {
     this.insertUserStmt.run(
       user.id,

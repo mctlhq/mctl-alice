@@ -932,6 +932,9 @@ export function createHttpServer(
   const unregisterSseStreams = registerSseStreamsSource(() => sseTransports.size);
 
   const browserTransactions = new BrowserTransactions<{ browser: string; expires: number }>(oauthStorage, "consent");
+  const pendingRegistration = new BrowserTransactions<{
+    expires: number; createdAt: number; userId: string; guide: GuideSource;
+  }>(oauthStorage, "guide-registration");
   const loginTransactions = new BrowserTransactions<{ browser: string; expires: number; returnTo: string; guide?: GuideSource }>(oauthStorage, "login");
   /** The unexpired sign-in `state` names, if this browser started it. */
   async function liveLoginTransaction(state: string | null | undefined, req: http.IncomingMessage) {
@@ -1377,6 +1380,17 @@ export function createHttpServer(
         res.writeHead(400, { Connection: "close" });
       } else if (step === "withdraw") {
         res.writeHead(204, { "Set-Cookie": "__Host-alice_guide_v2=; Max-Age=0; Path=/; Secure; SameSite=Lax" });
+      } else if (source && step === "registration") {
+        const session = browserId(req);
+        const pending = session && await pendingRegistration.get(session);
+        if (!pending || pending.expires <= Date.now() || pending.guide !== source ||
+            (await oauthStorage.getWebSession(session))?.userId !== pending.userId) {
+          res.writeHead(403);
+        } else {
+          await pendingRegistration.delete(session);
+          await oauthStorage.attributeRegistration?.(pending.userId, pending.createdAt, source);
+          res.writeHead(204, { "Set-Cookie": "__Host-alice_guide_v2=; Max-Age=0; Path=/; Secure; SameSite=Lax" });
+        }
       } else if (!source || step !== "view" && step !== "copy" && step !== "manual_copy") {
         res.writeHead(400);
       } else {
@@ -2391,19 +2405,9 @@ export function createHttpServer(
           authFailures.inc({ reason: "login_state" });
           res.writeHead(400); res.end("Invalid login transaction; sign in again"); return;
         }
-        // Recheck after Yandex sign-in. Consent may have been withdrawn
-        // while the provider was open, even if cookie deletion failed.
-        if (authRequired && transaction.guide && transaction.guide === guideSource(req.headers.cookie) &&
-            code && !error && req.method === "GET" && req.headers.accept?.includes("text/html") &&
-            !url.searchParams.has("skip_guide")) {
-          sendGuideCheck(res, "/auth/callback?" + new URLSearchParams({ code, state: state! }));
-          return;
-        }
         await loginTransactions.delete(state!);
         loginReturnTo = transaction.returnTo;
-        if (req.method === "POST" && req.headers.origin === new URL(baseUrl).origin) {
-          loginGuide = transaction.guide;
-        }
+        loginGuide = authRequired ? confirmedGuideSource(transaction.guide, req.headers.cookie) : undefined;
       }
       const isPending = Boolean(state && await oauthStorage.getPendingAuth(state));
 
@@ -2473,18 +2477,17 @@ export function createHttpServer(
           }
 
           let userId = "usr_local";
+          let registeredAt: number | undefined;
           try {
             const profile = await fetchYandexProfile(tokens.access_token, authRequired);
             userId = profile.id;
-            await oauthStorage.saveUser({
-              id: userId,
-              yandexUid: profile.yandexUid,
-              guideSource: authRequired ? confirmedGuideSource(loginGuide, req.headers.cookie) : undefined,
-              login: profile.login,
-              displayName: profile.displayName,
-              createdAt: Date.now(),
-              updatedAt: Date.now(),
-            });
+            const now = Date.now();
+            const user = { id: userId, yandexUid: profile.yandexUid, login: profile.login,
+              displayName: profile.displayName, createdAt: now, updatedAt: now };
+            // Never write a source from the callback request. Only a new
+            // insert can qualify for a fresh browser check after sign-in.
+            if (loginGuide && await oauthStorage.insertNewUser?.(user)) registeredAt = now;
+            else await oauthStorage.saveUser(user);
           } catch {
             if (authRequired) throw new Error("Yandex profile verification failed; reconnect");
             await oauthStorage.saveUser({
@@ -2509,10 +2512,25 @@ export function createHttpServer(
 
           const webSessionId = randomUUID();
           await oauthStorage.saveWebSession(webSessionId, userId, Date.now() + 30 * 86400 * 1000);
+          res.appendHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
+          if (loginGuide && registeredAt && loginReturnTo) {
+            try {
+              await pendingRegistration.set(webSessionId, {
+                expires: Date.now() + 30000, userId, createdAt: registeredAt, guide: loginGuide,
+              });
+              const next = escapeHtml(loginReturnTo);
+              res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
+                "Referrer-Policy": "origin", "X-Robots-Tag": "noindex" });
+              res.end(`<!doctype html><html><head><meta charset="utf-8"><title>Alice</title>
+                <meta http-equiv="refresh" content="2;url=${next}"></head><body>
+                <a id="continue-login" href="${next}">Alice →</a>
+                <script src="/assets/guide-login.js?v=${VERSION}"></script></body></html>`);
+              return;
+            } catch { /* An unavailable analytics store must not fail login. */ }
+          }
           if (guideSource(req.headers.cookie)) {
             res.appendHeader("Set-Cookie", "__Host-alice_guide_v2=; Max-Age=0; Path=/; Secure; SameSite=Lax");
           }
-          res.appendHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
 
           if (loginReturnTo) { res.writeHead(302, { Location: loginReturnTo }); res.end(); return; }
           const speakerHtml =

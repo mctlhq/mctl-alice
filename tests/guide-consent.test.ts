@@ -39,3 +39,39 @@ it.each(["allowed", "ignored", "throws", "unreadable"])("guide consent reflects 
   change();
   expect(cookie).toBe("");
 });
+
+it("counts one opt-in view and one successful copy without sending the referrer", async () => {
+  const events: unknown[] = [];
+  let change!: () => void;
+  let click!: () => Promise<void>;
+  let denied = true;
+  const input = { checked: false, addEventListener: (_: string, f: () => void) => { change = f; } };
+  const guide = { hidden: true, querySelector: () => input };
+  const button = { addEventListener: (_: string, f: () => Promise<void>) => { click = f; } };
+  const help = { hidden: true };
+  const nodes: Record<string, unknown> = { "guide-attribution": guide, "copy-url": button, "copy-help": help };
+  const document = {
+    cookie: "", referrer: "https://google.com/search?q=secret", documentElement: { lang: "ru" },
+    getElementById: (id: string) => nodes[id], querySelectorAll: () => [], addEventListener() {},
+  };
+  const window = {
+    location: { origin: "https://alice.mctl.ai" }, addEventListener() {},
+    fetch: async (path: string, opts: unknown) => { events.push([path, opts]); },
+  };
+  const navigator = { clipboard: { writeText: async () => { if (denied) throw Error("denied"); } } };
+  vm.runInNewContext(script, { document, window, navigator, URL, setTimeout: () => 0 });
+  expect(events).toEqual([]);
+  input.checked = true;
+  change();
+  await click();
+  expect(help.hidden).toBe(false);
+  expect(events).toHaveLength(1);
+  denied = false;
+  await click();
+  await click();
+  expect(help.hidden).toBe(true);
+  expect(events).toEqual(["view", "copy"].map(step => ["/guide-event", {
+    method: "POST", headers: { "X-Guide-Step": step }, keepalive: true,
+    referrerPolicy: "no-referrer", credentials: "same-origin",
+  }]));
+});

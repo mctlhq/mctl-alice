@@ -9,7 +9,7 @@ import { statusSourceFromEnv } from "../dialogs/mctl-status.js";
 import { parseSkillsConfig } from "../dialogs/skill.js";
 import { RateLimiter, clientAddress, rateLimitBucket, resolveRateLimits, trustProxyHopsFromEnv, clientIpHeaderFromEnv, type RateLimitBucket } from "./rate-limit.js";
 import { UpstreamCancelledError, UpstreamError, UpstreamTimeoutError, userRef } from "../client/upstream.js";
-import { authFailures, rateLimited, recordHttpRequest, registerSseStreamsSource, routeTemplate } from "../metrics.js";
+import { authFailures, guideSteps, rateLimited, recordHttpRequest, registerSseStreamsSource, routeTemplate } from "../metrics.js";
 import { parseRedirectAllowlist } from "../auth/redirect-allowlist.js";
 import { QUIET_ROUTES, logEvent, requestId, toolLabel, uaFamily } from "../log.js";
 
@@ -1349,6 +1349,18 @@ export function createHttpServer(
       if (declared !== undefined && Number(declared) > limit) { sendPayloadTooLarge(res); return; }
     }
 
+    if (url.pathname === "/guide-event" && req.method === "POST") {
+      const step = req.headers["x-guide-step"];
+      const source = guideSource(req.headers.cookie);
+      if (authRequired && req.headers.origin === new URL(baseUrl).origin &&
+          source && (step === "view" || step === "copy")) {
+        guideSteps.inc({ source, step });
+      }
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
     if (url.pathname.startsWith(DIALOGS_PREFIX)) {
       await handleDialogs(req, res, url.pathname, dialogs);
       return;
@@ -1509,6 +1521,10 @@ export function createHttpServer(
       const prompt = url.searchParams.get("prompt") || undefined;
 
       const consentUser = await getSessionUser(req, oauthStorage);
+      // Login redirects back here without the guide cookie. Count only the
+      // initial, signed-out handoff, never consent returns or token refreshes.
+      const source = authRequired && !consentUser && clientId && redirectUri && guideSource(req.headers.cookie);
+      if (source) guideSteps.inc({ source, step: "oauth_start" });
       if (authRequired && !consentUser) {
         res.writeHead(302, { Location: "/auth/login?return_to=" + encodeURIComponent(url.pathname + url.search) }); res.end(); return;
       }

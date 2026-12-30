@@ -1530,6 +1530,9 @@ export function createHttpServer(
       if (authRequired && !consentUser) {
         // Only count well-formed starts for a known client. Never resolve
         // remote metadata before login just to collect a metric.
+        // In hosted mode isAllowedRedirectUri checks the allowlist and
+        // storage.getClient only. The timeout bounds the redirect wait,
+        // not the underlying local database read.
         const source = guideSource(req.headers.cookie);
         const params = url.searchParams;
         const challenge = params.get("code_challenge") ?? "";

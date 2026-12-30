@@ -199,8 +199,8 @@ export function renderSetupPage(siteUrl: string, russian = false): string {
     <p class="mx-hero-lead" data-i18n="setup_page_lead">mctl-alice — независимый MCP-сервер: он подключает Яндекс Станцию и устройства из «Дома с Алисой» к ChatGPT или Claude. Добавьте адрес сервера, войдите через Яндекс ID и выберите разрешения. После подключения ассистент сможет показывать устройства и выполнять разрешённые действия.</p>`}
     <div id="guide-attribution" data-consent-version="2" hidden>
       <label><input type="checkbox" autocomplete="off"> ${russian
-        ? "Разрешаю считать просмотры, копирования кнопкой, ручные команды копирования и начало входа, а при регистрации сохранить язык и источник для учёта первого вызова MCP. Cookie на 30 минут."
-        : "Help improve this guide. Count views, button copies, manual copy commands and sign-in starts. Save the guide language and referral category at signup to count first MCP use. Optional 30-minute cookie."}</label>
+        ? "Разрешаю считать просмотры, копирования кнопкой, ручные команды копирования и начало входа, а при регистрации сохранить язык и источник для учёта первого вызова MCP. Cookie на 30 минут. Счётчик изменений согласия хранится только в браузере до очистки данных сайта."
+        : "Help improve this guide. Count views, button copies, manual copy commands and sign-in starts. Save the guide language and referral category at signup to count first MCP use. Optional 30-minute cookie. A consent revision counter stays in this browser until you clear site data."}</label>
       <a href="/privacy">${russian ? "Конфиденциальность" : "Privacy"}</a>
     </div>
     <div class="mx-endpoint setup-endpoint">

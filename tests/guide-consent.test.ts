@@ -24,15 +24,19 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
       return cookie;
     },
     set cookie(value: string) {
+      if (refuseDelete) return;
       if (mode === "throws") throw new Error("blocked");
       if (mode === "allowed" || mode === "quota") cookie = value.includes("Max-Age=0") ? "" : value.split(";")[0];
     },
   };
   let tick!: () => void;
   let revision = "0";
+  let refuseDelete = false;
+  let withdrawals = 0;
   const window = {
     location: { origin: "https://alice.mctl.ai" }, addEventListener() {},
     BroadcastChannel: class { postMessage() {} },
+    fetch: async (_: string, opts: { headers: Record<string, string> }) => { if (opts.headers["X-Guide-Step"] === "withdraw") withdrawals++; },
     setInterval(fn: () => void) { tick = fn; },
     localStorage: {
       getItem: () => revision,
@@ -56,6 +60,13 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     input.checked = true;
     change();
     expect(input.checked).toBe(true);
+    refuseDelete = true;
+    input.checked = false;
+    change();
+    tick();
+    expect(input.checked).toBe(false);
+    expect(withdrawals).toBe(1);
+    refuseDelete = false;
   }
   if (mode === "quota") cookie = "__Host-alice_guide_v2=ru-google";
   input.checked = false;
@@ -89,7 +100,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
       if (invalidateOnRead) shared = crypto.randomUUID();
       return savedCookie;
     },
-    set(value: string) { savedCookie = value; },
+    set(value: string) { savedCookie = value.includes("Max-Age=0") ? "" : value; },
   });
   const window = {
     localStorage: { getItem: () => shared, setItem: (_: string, value: string) => { shared = value; } },

@@ -48,7 +48,8 @@
   }
   var viewAttempted = false;
   async function countGuideStep(step) {
-    if (!guide || !consent || !consent.checked || !window.fetch) return;
+    if (!guide || !consent || !consent.checked || !window.fetch || withdrawn ||
+        !sharedRevision(false) || !activeGuideCookie()) return;
     if (step === "view") {
       if (viewAttempted) return;
       viewAttempted = true;
@@ -71,10 +72,12 @@
         source = /^(www\.)?google\.(com|ru)$/.test(ref.hostname) ? "google" : "other";
       }
     } catch (_) { /* no usable referrer */ }
+    var revisionKey = "alice-guide-consent-revision";
+    var withdrawn = false;
     var cookieName = "__Host-alice_guide_v2=";
     function syncConsent() {
       try {
-        consent.checked = document.cookie.split(/;\s*/).some(function (entry) {
+        consent.checked = !withdrawn && !!sharedRevision(false) && document.cookie.split(/;\s*/).some(function (entry) {
           return /^__Host-alice_guide_v2=(en|ru)-(google|other|unknown)$/.test(entry);
         });
         guide.hidden = false;
@@ -90,7 +93,6 @@
     // Synchronously compare a fresh local revision across tabs. Storage
     // notifications alone can arrive after the clipboard promise resolves.
     // Never send the revision or store any source, URL or timestamps.
-    var revisionKey = "alice-guide-consent-revision";
     window.addEventListener("storage", function (event) {
       if (event.key === revisionKey || event.key === null) {
         consentRevision++;
@@ -108,24 +110,39 @@
     // withdrawal in another visible window, including split-screen use.
     // Cookie expiry itself never triggers a cross-tab notification.
     if (window.setInterval) window.setInterval(function () {
-      if (!document.hidden && consent.checked !== !!activeGuideCookie()) syncConsent();
+      if (!document.hidden) syncConsent();
     }, 1500);
     window.addEventListener("pagehide", function () { consentRevision++; });
+    function withdrawGuide() {
+      withdrawn = true;
+      consent.checked = false;
+      try { window.localStorage.removeItem(revisionKey); } catch (_) { /* Still clear the cookie. */ }
+      try {
+        document.cookie = cookieName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
+        if (!document.cookie.split(/;\s*/).some(function (c) { return c.startsWith(cookieName) && c !== cookieName; })) return;
+      } catch (_) { /* Use a server Set-Cookie if the browser blocks JS writes. */ }
+      if (window.fetch) window.fetch("/guide-event", {
+        method: "POST", headers: { "X-Guide-Step": "withdraw" }, keepalive: true,
+        referrerPolicy: "origin", credentials: "same-origin"
+      }).catch(function () {});
+    }
     consent.addEventListener("change", function () {
       consentRevision++;
       var requested = consent.checked;
-      // Require a verified pre-write invalidation to opt in. Revocation
-      // must always delete the cookie, even with a full storage quota.
-      var allow = sharedRevision(true) !== null && requested;
-      var label = document.documentElement.lang + "-" + source;
-      try {
-        document.cookie = cookieName + (allow ? label + "; Max-Age=1800" : "; Max-Age=0") +
-          "; Path=/; Secure; SameSite=Lax";
-      } catch (_) { /* Some browsers throw, others silently ignore a blocked write. */ }
-      if (allow && activeGuideCookie()) {
-        sharedRevision(true);
+      var marker = requested && sharedRevision(true);
+      if (marker) {
+        var label = document.documentElement.lang + "-" + source;
+        try {
+          document.cookie = cookieName + label + "; Max-Age=1800; Path=/; Secure; SameSite=Lax";
+        } catch (_) { /* Verify the actual grant below. */ }
+        // Never republish a grant invalidated by a concurrent withdrawal.
+        if (activeGuideCookie() === cookieName + label && marker === sharedRevision(false)) {
+          withdrawn = false;
+        } else {
+          withdrawGuide();
+        }
       } else {
-        try { window.localStorage.removeItem(revisionKey); } catch (_) { /* Cookie remains authoritative. */ }
+        withdrawGuide();
       }
       if (updates) updates.postMessage("changed");
       syncConsent();

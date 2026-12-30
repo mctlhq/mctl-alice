@@ -37,6 +37,7 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     expect(count("untrusted")).toBe(0);
     expect((await log("copy")).status).toBe(204);
     expect(count("copy")).toBe(copy + 1);
+    expect((await log("withdraw")).headers.get("set-cookie")).toContain("__Host-alice_guide_v2=; Max-Age=0");
     const manual = count("manual_copy");
     await log("manual_copy");
     expect(count("manual_copy")).toBe(manual + 1);

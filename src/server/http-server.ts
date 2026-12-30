@@ -1357,6 +1357,8 @@ export function createHttpServer(
       } else if (req.headers["transfer-encoding"] !== undefined || (req.headers["content-length"] ?? "0") !== "0") {
         // Events are headers only. Reject even a declared but never sent body.
         res.writeHead(400, { Connection: "close" });
+      } else if (step === "withdraw") {
+        res.writeHead(204, { "Set-Cookie": "__Host-alice_guide_v2=; Max-Age=0; Path=/; Secure; SameSite=Lax" });
       } else if (step !== "view" && step !== "copy" && step !== "manual_copy") {
         res.writeHead(400);
       } else {

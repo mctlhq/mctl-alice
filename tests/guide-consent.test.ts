@@ -178,15 +178,16 @@ it.each(["active", "withdrawn", "blocked"])("login checks %s local consent indep
   expect(actions).toEqual([mode === "active" ? "confirm" : "skip"]);
 });
 
-it.each(["marker", "renewed", null])("post-registration attribution checks the original grant (%s)", marker => {
+it.each(["marker", "renewed", null])("post-registration attribution checks the original grant (%s)", async marker => {
   const steps: string[] = [];
   const window = {
+    navigator: { locks: { request: (_: string, _opts: object, run: (lock: object) => Promise<void>) => run({}) } },
     sessionStorage: { getItem: () => "flow:marker", removeItem() {} },
     localStorage: { getItem: () => marker },
     location: { replace: (href: string) => steps.push(href) },
     fetch: async (_: string, opts: { headers: Record<string, string> }) => { steps.push(opts.headers["X-Guide-Step"]); },
   };
   const document = { getElementById: (id: string) => id === "guide-login" ? null : { href: "continue", dataset: { flow: "flow" } } };
-  vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"), { window, document });
+  await vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"), { window, document, setTimeout, clearTimeout, AbortController });
   expect(steps).toEqual(marker === "marker" ? ["registration", "continue"] : ["continue"]);
 });

@@ -81,10 +81,12 @@ describe("/auth/callback code exchange persistence", () => {
     }
   });
 
-  it("offers attribution only after first registration and never on a subsequent login", async () => {
+  it.each([false, true])("offers attribution only on a confirmed insert (storage failure: %s)", async failed => {
     const storage = new OAuthStorage(":memory:");
-    server = await startServer(18897, true, storage);
-    const origin = "http://localhost:18897";
+    if (failed) vi.spyOn(storage, "insertNewUser").mockImplementationOnce(() => { throw Error("offline"); });
+    const port = failed ? 18898 : 18897;
+    server = await startServer(port, true, storage);
+    const origin = "http://localhost:" + port;
     const cookie = "__Host-alice_guide_v2=ru-google";
     for (const first of [true, false]) {
       const flow = crypto.randomUUID();
@@ -96,8 +98,8 @@ describe("/auth/callback code exchange persistence", () => {
       const result = await realFetch(origin + "/auth/callback?code=abc&state=" + state, {
         headers: { cookie: cookie + "; " + loginCookie }, redirect: "manual",
       });
-      expect(result.status).toBe(first ? 200 : 302);
-      if (first) expect(await result.text()).toContain('data-flow="' + flow + '"');
+      expect(result.status).toBe(first && !failed ? 200 : 302);
+      if (first && !failed) expect(await result.text()).toContain('data-flow="' + flow + '"');
       expect(storage["db"].prepare("SELECT guide_source FROM users").get()).toEqual({ guide_source: null });
     }
     storage.close();

@@ -2490,8 +2490,12 @@ export function createHttpServer(
               displayName: profile.displayName, createdAt: now, updatedAt: now };
             // Never write a source from the callback request. Only a new
             // insert can qualify for a fresh browser check after sign-in.
-            if (loginGuide && await oauthStorage.insertNewUser?.(user)) registeredAt = now;
-            else await oauthStorage.saveUser(user);
+            if (loginGuide) {
+              try {
+                if (await oauthStorage.insertNewUser?.(user)) registeredAt = now;
+              } catch { /* Fall back to the ordinary, idempotent account upsert. */ }
+            }
+            if (registeredAt === undefined) await oauthStorage.saveUser(user);
           } catch {
             if (authRequired) throw new Error("Yandex profile verification failed; reconnect");
             await oauthStorage.saveUser({

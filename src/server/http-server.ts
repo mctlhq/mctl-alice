@@ -1521,11 +1521,24 @@ export function createHttpServer(
       const prompt = url.searchParams.get("prompt") || undefined;
 
       const consentUser = await getSessionUser(req, oauthStorage);
-      // Login redirects back here without the guide cookie. Count only the
-      // initial, signed-out handoff, never consent returns or token refreshes.
-      const source = authRequired && !consentUser && clientId && redirectUri && guideSource(req.headers.cookie);
-      if (source) guideSteps.inc({ source, step: "oauth_start" });
       if (authRequired && !consentUser) {
+        // Only count well-formed starts for a known client. Never resolve
+        // remote metadata before login just to collect a metric.
+        const source = guideSource(req.headers.cookie);
+        const params = url.searchParams;
+        if (source && clientId && redirectUri && params.get("response_type") === "code" &&
+            params.get("code_challenge_method") === "S256" &&
+            /^[A-Za-z0-9_-]{43}$/.test(params.get("code_challenge") ?? "") &&
+            (!params.has("resource") || oauthController.isOwnResource(params.get("resource")!)) &&
+            (!params.has("scope") || validScope(params.get("scope")!))) {
+          try {
+            if (await oauthController.isAllowedRedirectUri(redirectUri, clientId)) {
+              guideSteps.inc({ source, step: "oauth_start" });
+            }
+          } catch {
+            // A failed metric lookup must not break the sign-in redirect.
+          }
+        }
         res.writeHead(302, { Location: "/auth/login?return_to=" + encodeURIComponent(url.pathname + url.search) }); res.end(); return;
       }
       const result = await oauthController.handleAuthorize({

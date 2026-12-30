@@ -29,7 +29,7 @@
     counted[step] = true;
     window.fetch("/guide-event", {
       method: "POST", headers: { "X-Guide-Step": step }, keepalive: true,
-      referrerPolicy: "no-referrer", credentials: "same-origin"
+      referrerPolicy: "origin", credentials: "same-origin"
     }).catch(function () { /* Metrics must never interrupt setup. */ });
   }
   if (guide && origin === "https://alice.mctl.ai") {

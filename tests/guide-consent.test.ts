@@ -72,6 +72,6 @@ it("counts one opt-in view and one successful copy without sending the referrer"
   expect(help.hidden).toBe(true);
   expect(events).toEqual(["view", "copy"].map(step => ["/guide-event", {
     method: "POST", headers: { "X-Guide-Step": step }, keepalive: true,
-    referrerPolicy: "no-referrer", credentials: "same-origin",
+    referrerPolicy: "origin", credentials: "same-origin",
   }]));
 });

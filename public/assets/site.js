@@ -106,7 +106,8 @@
     } catch (_) { /* Storage events still refresh the checkbox. */ }
     // Even without storage notifications (e.g. quota errors) reflect a
     // withdrawal in another visible window, including split-screen use.
-    if (!updates && window.setInterval) window.setInterval(function () {
+    // Cookie expiry itself never triggers a cross-tab notification.
+    if (window.setInterval) window.setInterval(function () {
       if (!document.hidden && consent.checked !== !!activeGuideCookie()) syncConsent();
     }, 1500);
     window.addEventListener("pagehide", function () { consentRevision++; });

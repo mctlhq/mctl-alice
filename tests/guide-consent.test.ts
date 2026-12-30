@@ -28,9 +28,12 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
       if (mode === "allowed" || mode === "quota") cookie = value.includes("Max-Age=0") ? "" : value.split(";")[0];
     },
   };
+  let tick!: () => void;
   let revision = "0";
   const window = {
     location: { origin: "https://alice.mctl.ai" }, addEventListener() {},
+    BroadcastChannel: class { postMessage() {} },
+    setInterval(fn: () => void) { tick = fn; },
     localStorage: {
       getItem: () => revision,
       setItem(_: string, value: string) {
@@ -46,6 +49,14 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
   change();
   expect(input.checked).toBe(mode === "allowed");
   expect(cookie).toBe(mode === "allowed" ? "__Host-alice_guide_v2=ru-google" : "");
+  if (mode === "allowed") {
+    cookie = "";
+    tick();
+    expect(input.checked).toBe(false);
+    input.checked = true;
+    change();
+    expect(input.checked).toBe(true);
+  }
   if (mode === "quota") cookie = "__Host-alice_guide_v2=ru-google";
   input.checked = false;
   change();

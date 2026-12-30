@@ -4,7 +4,7 @@ import vm from "node:vm";
 
 const script = readFileSync(new URL("../public/assets/site.js", import.meta.url), "utf8");
 
-it.each(["allowed", "ignored", "throws", "unreadable"])("guide consent reflects %s cookie storage", mode => {
+it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent reflects %s cookie storage", mode => {
   let cookie = "";
   let change!: () => void;
   const input = {
@@ -24,10 +24,20 @@ it.each(["allowed", "ignored", "throws", "unreadable"])("guide consent reflects 
     },
     set cookie(value: string) {
       if (mode === "throws") throw new Error("blocked");
-      if (mode === "allowed") cookie = value.includes("Max-Age=0") ? "" : value.split(";")[0];
+      if (mode === "allowed" || mode === "quota") cookie = value.includes("Max-Age=0") ? "" : value.split(";")[0];
     },
   };
-  const window = { location: { origin: "https://alice.mctl.ai" }, addEventListener() {} };
+  let revision = "0";
+  const window = {
+    location: { origin: "https://alice.mctl.ai" }, addEventListener() {},
+    localStorage: {
+      getItem: () => revision,
+      setItem(_: string, value: string) {
+        if (mode === "quota") throw Error("quota");
+        revision = value;
+      },
+    },
+  };
   vm.runInNewContext(script, { window, document, URL });
   expect(cookie).toBe("");
   expect(guide.hidden).toBe(mode === "unreadable");
@@ -59,6 +69,15 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
     getElementById: (id: string) => nodes[id], querySelectorAll: () => [], addEventListener(type: string, fn: typeof manual) { if (type === "copy") manual = fn; },
   };
   let shared = "0";
+  let savedCookie = document.cookie;
+  let invalidateOnRead = false;
+  Object.defineProperty(document, "cookie", {
+    get() {
+      if (invalidateOnRead) shared = String(Number(shared) + 2);
+      return savedCookie;
+    },
+    set(value: string) { savedCookie = value; },
+  });
   const window = {
     localStorage: { getItem: () => shared, setItem: (_: string, value: string) => { shared = value; } },
     location: { origin: "https://alice.mctl.ai" },
@@ -89,6 +108,10 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
   const fromAnotherTab = click();
   shared = String(Number(shared) + 2); // Same cookie, storage events still queued.
   await fromAnotherTab;
+  const raced = click();
+  invalidateOnRead = true;
+  await raced;
+  invalidateOnRead = false;
   denied = true;
   await click();
   expect(help.hidden).toBe(false);

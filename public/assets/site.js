@@ -30,7 +30,11 @@
   function sharedRevision(advance) {
     try {
       var value = Number(window.localStorage.getItem(revisionKey)) || 0;
-      if (advance) window.localStorage.setItem(revisionKey, String((value + 1) % 65536));
+      if (advance) {
+        var next = String((value + 1) % 65536);
+        window.localStorage.setItem(revisionKey, next);
+        if (window.localStorage.getItem(revisionKey) !== next) return null;
+      }
       return value;
     } catch (_) { return null; }
   }
@@ -91,16 +95,27 @@
         syncConsent();
       }
     });
+    var updates;
+    try {
+      if (window.BroadcastChannel) {
+        updates = new window.BroadcastChannel(revisionKey);
+        updates.onmessage = syncConsent;
+      }
+    } catch (_) { /* Storage events still refresh the checkbox. */ }
     window.addEventListener("pagehide", function () { consentRevision++; });
     consent.addEventListener("change", function () {
       consentRevision++;
-      sharedRevision(true);
       var requested = consent.checked;
+      // Require a verified pre-write invalidation to opt in. Revocation
+      // must always delete the cookie, even with a full storage quota.
+      var allow = sharedRevision(true) !== null && requested;
       var label = document.documentElement.lang + "-" + source;
       try {
-        document.cookie = cookieName + (requested ? label + "; Max-Age=1800" : "; Max-Age=0") +
+        document.cookie = cookieName + (allow ? label + "; Max-Age=1800" : "; Max-Age=0") +
           "; Path=/; Secure; SameSite=Lax";
       } catch (_) { /* Some browsers throw, others silently ignore a blocked write. */ }
+      sharedRevision(true); // Refresh other tabs after the cookie mutation.
+      if (updates) updates.postMessage("changed");
       syncConsent();
       if (requested && !consent.checked) guide.hidden = true;
     });

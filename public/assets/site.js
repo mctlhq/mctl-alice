@@ -40,7 +40,9 @@
       });
     } catch (_) { /* Delivery is optional. Never block setup. */ }
   }
-  if (guide && origin === "https://alice.mctl.ai") {
+  // The previous 30-minute consent covered registration only. An older
+  // cached guide must never opt a visitor into the new event collection.
+  if (guide && guide.dataset.consentVersion === "2" && origin === "https://alice.mctl.ai") {
     var consent = guide.querySelector("input");
     var source = "unknown";
     try {
@@ -49,11 +51,11 @@
         source = /^(www\.)?google\.(com|ru)$/.test(ref.hostname) ? "google" : "other";
       }
     } catch (_) { /* no usable referrer */ }
-    var cookieName = "__Host-alice_guide=";
+    var cookieName = "__Host-alice_guide_v2=";
     function syncConsent() {
       try {
         consent.checked = document.cookie.split(/;\s*/).some(function (entry) {
-          return /^__Host-alice_guide=(en|ru)-(google|other|unknown)$/.test(entry);
+          return /^__Host-alice_guide_v2=(en|ru)-(google|other|unknown)$/.test(entry);
         });
         guide.hidden = false;
         countGuideStep("view");
@@ -78,7 +80,7 @@
 
   // ── Copy URL button ─────────────────────────────────────────────────────
   var copy = document.getElementById("copy-url");
-  if (guide) {
+  if (consent) {
     document.addEventListener("copy", function (event) {
       if (!event.isTrusted || event.defaultPrevented || !consent || !consent.checked) return;
       var field = document.getElementById("mcp-url");

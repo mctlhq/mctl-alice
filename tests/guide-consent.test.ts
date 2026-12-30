@@ -11,7 +11,7 @@ it.each(["allowed", "ignored", "throws", "unreadable"])("guide consent reflects 
     checked: false,
     addEventListener: (_event: string, handler: () => void) => { change = handler; },
   };
-  const guide = { hidden: true, querySelector: () => input };
+  const guide = { dataset: { consentVersion: "2" }, hidden: true, querySelector: () => input };
   const document = {
     referrer: "https://www.google.ru/search?q=private",
     documentElement: { lang: "ru" },
@@ -34,7 +34,7 @@ it.each(["allowed", "ignored", "throws", "unreadable"])("guide consent reflects 
   input.checked = true;
   change();
   expect(input.checked).toBe(mode === "allowed");
-  expect(cookie).toBe(mode === "allowed" ? "__Host-alice_guide=ru-google" : "");
+  expect(cookie).toBe(mode === "allowed" ? "__Host-alice_guide_v2=ru-google" : "");
   input.checked = false;
   change();
   expect(cookie).toBe("");
@@ -50,12 +50,12 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
   let click!: () => Promise<void>;
   let denied = true;
   const input = { checked: false, addEventListener: (_: string, f: () => void) => { change = f; } };
-  const guide = { hidden: true, querySelector: () => input };
+  const guide = { dataset: { consentVersion: "2" }, hidden: true, querySelector: () => input };
   const button = { addEventListener: (_: string, f: () => Promise<void>) => { click = f; } };
   const help = { hidden: true };
   const nodes: Record<string, unknown> = { "mcp-url": field, "guide-attribution": guide, "copy-url": button, "copy-help": help };
   const document = {
-    cookie: "", referrer: "https://google.com/search?q=secret", documentElement: { lang: "ru" },
+    cookie: "__Host-alice_guide=ru-google", referrer: "https://google.com/search?q=secret", documentElement: { lang: "ru" },
     getElementById: (id: string) => nodes[id], querySelectorAll: () => [], addEventListener(type: string, fn: typeof manual) { if (type === "copy") manual = fn; },
   };
   const window = {
@@ -72,6 +72,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
   const navigator = { clipboard: { writeText: async () => { if (denied) throw Error("denied"); } } };
   vm.runInNewContext(script, { document, window, navigator, URL, setTimeout: () => 0 });
   expect(events).toEqual([]);
+  expect(input.checked).toBe(false);
   input.checked = true;
   change();
   await click();

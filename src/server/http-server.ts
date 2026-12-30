@@ -519,7 +519,7 @@ const CORS_EXPOSE_HEADERS = "Mcp-Session-Id, WWW-Authenticate";
 // Read only a closed set of optional labels, including on the QR flow.
 // Malformed analytics input must never interfere with sign-in.
 export function guideSource(cookie = ""): GuideSource | undefined {
-  const value = /(?:^|;\s*)__Host-alice_guide=((?:ru|en)-(?:google|other|unknown))(?=;|$)/.exec(cookie)?.[1];
+  const value = /(?:^|;\s*)__Host-alice_guide_v2=((?:ru|en)-(?:google|other|unknown))(?=;|$)/.exec(cookie)?.[1];
   return value as GuideSource | undefined;
 }
 
@@ -2449,7 +2449,7 @@ export function createHttpServer(
           const webSessionId = randomUUID();
           await oauthStorage.saveWebSession(webSessionId, userId, Date.now() + 30 * 86400 * 1000);
           if (guideSource(req.headers.cookie)) {
-            res.appendHeader("Set-Cookie", "__Host-alice_guide=; Max-Age=0; Path=/; Secure; SameSite=Lax");
+            res.appendHeader("Set-Cookie", "__Host-alice_guide_v2=; Max-Age=0; Path=/; Secure; SameSite=Lax");
           }
           res.appendHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
 
@@ -2575,7 +2575,7 @@ export function createHttpServer(
           const webSessionId = randomUUID();
           await oauthStorage.saveWebSession(webSessionId, userId, Date.now() + 30 * 86400 * 1000);
           if (guideSource(req.headers.cookie)) {
-            res.appendHeader("Set-Cookie", "__Host-alice_guide=; Max-Age=0; Path=/; Secure; SameSite=Lax");
+            res.appendHeader("Set-Cookie", "__Host-alice_guide_v2=; Max-Age=0; Path=/; Secure; SameSite=Lax");
           }
           res.appendHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
 

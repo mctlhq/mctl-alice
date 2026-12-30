@@ -12,7 +12,7 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
   try {
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const base = "http://127.0.0.1:" + (server.address() as import("node:net").AddressInfo).port;
-    const cookie = "__Host-alice_guide=ru-google";
+    const cookie = "__Host-alice_guide_v2=ru-google";
     const count = (step: string) => guideSteps.get({ source: "ru-google", step });
     const log = (step: string, consent = cookie, from = origin) => fetch(base + "/guide-event", {
       method: "POST", headers: { cookie: consent, origin: from, "X-Guide-Step": step },
@@ -22,7 +22,10 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
       expect(html).toContain('href="#' + id + '"');
       expect(html).toContain('id="' + id + '"');
     }
+    expect(html).toContain('data-consent-version="2"');
+    const legacy = "__Host-alice_guide=ru-google";
     const copy = count("copy");
+    expect((await log("copy", legacy)).status).toBe(403);
     expect((await log("copy", "")).status).toBe(403);
     await log("copy", cookie, "https://other.example");
     await log("copy", cookie, "null");
@@ -57,6 +60,7 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
       await fetch(url + "&" + duplicate, opts);
       expect(count("oauth_start"), duplicate).toBe(oauth);
     }
+    await fetch(url, { headers: { cookie: legacy }, redirect: "manual" });
     await fetch(url, { redirect: "manual" });
     expect(count("oauth_start")).toBe(oauth);
     const failures = count("oauth_lookup_error");

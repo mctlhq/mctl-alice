@@ -524,6 +524,23 @@ export function guideSource(cookie = ""): GuideSource | undefined {
   return value as GuideSource | undefined;
 }
 
+export function confirmedGuideSource(confirmed: GuideSource | undefined, cookie?: string): GuideSource | undefined {
+  return confirmed && confirmed === guideSource(cookie) ? confirmed : undefined;
+}
+
+// Only server-built same-origin paths are accepted. A blocked script
+// follows the ordinary sign-in path without forwarding any guide label.
+function sendGuideCheck(res: http.ServerResponse, target: string): void {
+  const fallback = escapeHtml(target + "&skip_guide=1");
+  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
+    "Referrer-Policy": "origin", "X-Robots-Tag": "noindex" });
+  res.end(`<!doctype html><html><head><meta charset="utf-8"><title>Yandex ID</title>
+    <meta http-equiv="refresh" content="2;url=${fallback}"></head><body>
+    <form id="guide-login" method="post" action="${escapeHtml(target)}"></form>
+    <a id="continue-login" href="${fallback}">Yandex ID →</a>
+    <script src="/assets/guide-login.js?v=${VERSION}"></script></body></html>`);
+}
+
 function parseCookies(req: http.IncomingMessage): Record<string, string> {
   const list: Record<string, string> = {};
   const rc = req.headers.cookie;
@@ -2311,14 +2328,7 @@ export function createHttpServer(
       if (candidate && req.method === "GET" && req.headers.accept?.includes("text/html") &&
           !url.searchParams.has("skip_guide")) {
         const target = "/auth/login?return_to=" + encodeURIComponent(returnTo);
-        const fallback = escapeHtml(target + "&skip_guide=1");
-        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
-          "Referrer-Policy": "origin", "X-Robots-Tag": "noindex" });
-        res.end(`<!doctype html><html><head><meta charset="utf-8"><title>Yandex ID</title>
-          <meta http-equiv="refresh" content="2;url=${fallback}"></head><body>
-          <form id="guide-login" method="post" action="${escapeHtml(target)}"></form>
-          <a id="continue-login" href="${fallback}">Yandex ID →</a>
-          <script src="/assets/guide-login.js?v=${VERSION}"></script></body></html>`);
+        sendGuideCheck(res, target);
         return;
       }
       const source = req.method === "POST" && req.headers.origin === new URL(baseUrl).origin ? candidate : undefined;
@@ -2381,9 +2391,19 @@ export function createHttpServer(
           authFailures.inc({ reason: "login_state" });
           res.writeHead(400); res.end("Invalid login transaction; sign in again"); return;
         }
+        // Recheck after Yandex sign-in. Consent may have been withdrawn
+        // while the provider was open, even if cookie deletion failed.
+        if (authRequired && transaction.guide && transaction.guide === guideSource(req.headers.cookie) &&
+            code && !error && req.method === "GET" && req.headers.accept?.includes("text/html") &&
+            !url.searchParams.has("skip_guide")) {
+          sendGuideCheck(res, "/auth/callback?" + new URLSearchParams({ code, state: state! }));
+          return;
+        }
         await loginTransactions.delete(state!);
         loginReturnTo = transaction.returnTo;
-        loginGuide = transaction.guide;
+        if (req.method === "POST" && req.headers.origin === new URL(baseUrl).origin) {
+          loginGuide = transaction.guide;
+        }
       }
       const isPending = Boolean(state && await oauthStorage.getPendingAuth(state));
 
@@ -2459,7 +2479,7 @@ export function createHttpServer(
             await oauthStorage.saveUser({
               id: userId,
               yandexUid: profile.yandexUid,
-              guideSource: authRequired && loginGuide === guideSource(req.headers.cookie) ? loginGuide : undefined,
+              guideSource: authRequired ? confirmedGuideSource(loginGuide, req.headers.cookie) : undefined,
               login: profile.login,
               displayName: profile.displayName,
               createdAt: Date.now(),
@@ -2592,7 +2612,7 @@ export function createHttpServer(
             await oauthStorage.saveUser({
               id: userId,
               yandexUid: profile.yandexUid,
-              guideSource: authRequired && savedLogin.guide === guideSource(req.headers.cookie) ? savedLogin.guide : undefined,
+              // The fragment flow has no fresh local consent check. Omit attribution.
               login: profile.login,
               displayName: profile.displayName,
               createdAt: Date.now(),

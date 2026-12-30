@@ -1,5 +1,5 @@
 import { it, expect, vi } from "vitest";
-import { createHttpServer } from "../src/server/http-server.js";
+import { createHttpServer, confirmedGuideSource } from "../src/server/http-server.js";
 import { OAuthStorage } from "../src/storage/oauth-storage.js";
 import { TelemetryStorage } from "../src/storage/telemetry-storage.js";
 import { guideSteps } from "../src/metrics.js";
@@ -96,10 +96,26 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     const result = await login(url, opts);
     expect(result.status).toBe(200);
     expect(count("oauth_start")).toBe(oauth + 1);
+    const state = new URL(result.headers.get("refresh")!.split("url=")[1]).searchParams.get("state");
+    const loginCookie = result.headers.get("set-cookie")!.split(";")[0];
+    const callback = await fetch(base + "/auth/callback?code=fixture&state=" + state, {
+      headers: { cookie: cookie + "; " + loginCookie, accept: "text/html" }, redirect: "manual",
+    });
+    expect(callback.status).toBe(200);
+    expect(await callback.text()).toContain("/assets/guide-login.js");
   } finally {
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
     oauthStorage.close();
     storage.close();
   }
+});
+
+it("registration requires both fresh browser confirmation and matching current consent", () => {
+  const cookie = "__Host-alice_guide_v2=ru-google";
+  expect(confirmedGuideSource(undefined, cookie)).toBeUndefined();
+  expect(confirmedGuideSource("ru-google", undefined)).toBeUndefined();
+  expect(confirmedGuideSource("en-other", cookie)).toBeUndefined();
+  expect(confirmedGuideSource("ru-google", cookie + "; __Host-alice_guide_stop=1")).toBeUndefined();
+  expect(confirmedGuideSource("ru-google", cookie)).toBe("ru-google");
 });

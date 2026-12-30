@@ -49,7 +49,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
       },
     },
   };
-  vm.runInNewContext(script, { AbortSignal, crypto, window, document, URL });
+  vm.runInNewContext(script, { AbortController, setTimeout, clearTimeout, crypto, window, document, URL });
   expect(cookie).toBe("");
   expect(guide.hidden).toBe(mode === "unreadable");
   input.checked = true;

@@ -24,6 +24,8 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     }
     expect(html).toContain('data-consent-version="2"');
     const legacy = "__Host-alice_guide=ru-google";
+    const stopped = cookie + "; __Host-alice_guide_stop=1";
+    expect((await log("copy", stopped)).status).toBe(403);
     const copy = count("copy");
     expect((await log("copy", legacy)).status).toBe(403);
     expect((await log("copy", "")).status).toBe(403);
@@ -79,6 +81,8 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     stalled.mockRestore();
     expect(timedOut.headers.get("location")).toMatch(/^\/auth\/login/);
     expect(count("oauth_lookup_error")).toBe(failures + 2);
+    expect(count("oauth_start")).toBe(oauth);
+    await fetch(url, { ...opts, headers: { cookie: stopped } });
     expect(count("oauth_start")).toBe(oauth);
     const result = await fetch(url, opts);
     expect(result.headers.get("location")).toMatch(/^\/auth\/login/);

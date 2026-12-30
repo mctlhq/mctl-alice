@@ -73,6 +73,10 @@
       }
     } catch (_) { /* no usable referrer */ }
     var revisionKey = "alice-guide-consent-revision";
+    var stopName = "__Host-alice_guide_stop=";
+    function stopped() {
+      return document.cookie.split(/;\s*/).some(function (entry) { return entry === stopName + "1"; });
+    }
     var withdrawn = false;
     var blockedMarker;
     var warning = document.getElementById("guide-withdraw-warning");
@@ -86,7 +90,8 @@
         var cookiePresent = document.cookie.split(/;\s*/).some(function (entry) {
           return /^__Host-alice_guide_v2=(en|ru)-(google|other|unknown)$/.test(entry);
         });
-        consent.checked = !withdrawn && !!current && cookiePresent;
+        consent.checked = !withdrawn && !!current && cookiePresent && !stopped();
+        consent.indeterminate = cookiePresent && !consent.checked;
         if (warning) warning.hidden = !cookiePresent || consent.checked;
         guide.hidden = !locks && !cookiePresent;
         consent.disabled = !consent.checked && (!locks || cookiePresent);
@@ -132,14 +137,20 @@
         document.cookie = cookieName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
         if (!document.cookie.split(/;\s*/).some(function (c) { return c.startsWith(cookieName) && c !== cookieName; })) return;
       } catch (_) { /* Use a server Set-Cookie if the browser blocks JS writes. */ }
+      // A browser may reject expiry but permit new cookies. A short-lived
+      // denial takes precedence over the old grant, even during an outage.
+      try { document.cookie = stopName + "1; Max-Age=1800; Path=/; Secure; SameSite=Lax"; } catch (_) {}
       if (warning) warning.hidden = false;
+      var controller = new AbortController();
+      var timeout = setTimeout(function () { controller.abort(); }, 5000);
       try {
         await window.fetch("/guide-event", {
           method: "POST", headers: { "X-Guide-Step": "withdraw" }, keepalive: true,
           referrerPolicy: "origin", credentials: "same-origin",
-          signal: AbortSignal.timeout(5000)
+          signal: controller.signal
         });
-      } catch (_) { /* syncConsent verifies deletion and keeps the retry visible. */ }
+      } catch (_) { /* The cookie read below, not a network response, confirms removal. */ }
+      finally { clearTimeout(timeout); }
     }
     function changeConsent(requested) {
       consentRevision++;
@@ -151,6 +162,10 @@
       async function apply() {
         try {
           if (!requested) return await withdrawGuide();
+          if (stopped()) {
+            document.cookie = stopName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
+            if (stopped()) return;
+          }
           if (activeGuideCookie() && sharedRevision(false)) return;
           var marker = sharedRevision(true);
           if (!marker) return;
@@ -177,6 +192,9 @@
       });
     }
     consent.addEventListener("change", function () { return changeConsent(consent.checked); });
+    window.addEventListener("online", function () {
+      if (withdrawn && !sharedRevision(false) && activeGuideCookie()) changeConsent(false);
+    });
     if (retry) retry.addEventListener("click", function () { return changeConsent(false); });
   }
 

@@ -519,6 +519,7 @@ const CORS_EXPOSE_HEADERS = "Mcp-Session-Id, WWW-Authenticate";
 // Read only a closed set of optional labels, including on the QR flow.
 // Malformed analytics input must never interfere with sign-in.
 export function guideSource(cookie = ""): GuideSource | undefined {
+  if (/(?:^|;\s*)__Host-alice_guide_stop=1(?=;|$)/.test(cookie)) return undefined;
   const value = /(?:^|;\s*)__Host-alice_guide_v2=((?:ru|en)-(?:google|other|unknown))(?=;|$)/.exec(cookie)?.[1];
   return value as GuideSource | undefined;
 }
@@ -1352,14 +1353,14 @@ export function createHttpServer(
     if (url.pathname === "/guide-event" && req.method === "POST") {
       const step = req.headers["x-guide-step"];
       const source = guideSource(req.headers.cookie);
-      if (!authRequired || req.headers.origin !== new URL(baseUrl).origin || !source) {
+      if (!authRequired || req.headers.origin !== new URL(baseUrl).origin || (!source && step !== "withdraw")) {
         res.writeHead(403);
       } else if (req.headers["transfer-encoding"] !== undefined || (req.headers["content-length"] ?? "0") !== "0") {
         // Events are headers only. Reject even a declared but never sent body.
         res.writeHead(400, { Connection: "close" });
       } else if (step === "withdraw") {
         res.writeHead(204, { "Set-Cookie": "__Host-alice_guide_v2=; Max-Age=0; Path=/; Secure; SameSite=Lax" });
-      } else if (step !== "view" && step !== "copy" && step !== "manual_copy") {
+      } else if (!source || step !== "view" && step !== "copy" && step !== "manual_copy") {
         res.writeHead(400);
       } else {
         guideSteps.inc({ source, step });

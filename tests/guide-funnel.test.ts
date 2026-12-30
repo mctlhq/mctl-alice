@@ -34,7 +34,7 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     const oauth = count("oauth_start");
     const url = base + "/oauth/authorize?" + new URLSearchParams({
       client_id: "test", redirect_uri: "https://example.org/cb", response_type: "code",
-      code_challenge_method: "S256", code_challenge: "a".repeat(43),
+      code_challenge_method: "S256", code_challenge: Buffer.alloc(32, 1).toString("base64url"),
     });
     const opts = { headers: { cookie }, redirect: "manual" } as const;
     await fetch(url, opts);
@@ -43,6 +43,7 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
       redirectUris: ["https://example.org/cb"], createdAt: Date.now() });
     await fetch(url.replace("example.org", "other.example"), opts);
     await fetch(url.replace("S256", "plain"), opts);
+    await fetch(url.replace(/code_challenge=[^&]+/, "code_challenge=" + "a".repeat(43)), opts);
     await fetch(url + "&resource=invalid", opts);
     await fetch(url + "&scope=invalid", opts);
     await fetch(url, { redirect: "manual" });

@@ -40,7 +40,7 @@ it.each(["allowed", "ignored", "throws", "unreadable"])("guide consent reflects 
   expect(cookie).toBe("");
 });
 
-it("counts one opt-in view and one successful copy without sending the referrer", async () => {
+it("counts one opt-in view and one successful copy without sending the referrer path or query", async () => {
   const events: unknown[] = [];
   let change!: () => void;
   let click!: () => Promise<void>;

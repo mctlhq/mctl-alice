@@ -74,6 +74,18 @@
     }
     syncConsent();
     window.addEventListener("pageshow", syncConsent);
+    // Send an invalidation only, never the source, URL or a visitor ID.
+    var consentChannel;
+    try {
+      if (window.BroadcastChannel) {
+        consentChannel = new window.BroadcastChannel("alice-guide-consent-v2");
+        consentChannel.onmessage = function () {
+          consentRevision++;
+          syncConsent();
+        };
+      }
+    } catch (_) { /* Storage partitioning can disable cross-tab messages. */ }
+    window.addEventListener("pagehide", function () { consentRevision++; });
     consent.addEventListener("change", function () {
       consentRevision++;
       var requested = consent.checked;
@@ -83,6 +95,7 @@
           "; Path=/; Secure; SameSite=Lax";
       } catch (_) { /* Some browsers throw, others silently ignore a blocked write. */ }
       syncConsent();
+      if (consentChannel) consentChannel.postMessage("changed");
       if (requested && !consent.checked) guide.hidden = true;
     });
   }

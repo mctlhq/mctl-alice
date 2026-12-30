@@ -1,3 +1,4 @@
+import { webcrypto as crypto } from "node:crypto";
 import { expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
@@ -38,13 +39,14 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
       },
     },
   };
-  vm.runInNewContext(script, { window, document, URL });
+  vm.runInNewContext(script, { crypto, window, document, URL });
   expect(cookie).toBe("");
   expect(guide.hidden).toBe(mode === "unreadable");
   input.checked = true;
   change();
   expect(input.checked).toBe(mode === "allowed");
   expect(cookie).toBe(mode === "allowed" ? "__Host-alice_guide_v2=ru-google" : "");
+  if (mode === "quota") cookie = "__Host-alice_guide_v2=ru-google";
   input.checked = false;
   change();
   expect(cookie).toBe("");
@@ -73,7 +75,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
   let invalidateOnRead = false;
   Object.defineProperty(document, "cookie", {
     get() {
-      if (invalidateOnRead) shared = String(Number(shared) + 2);
+      if (invalidateOnRead) shared = crypto.randomUUID();
       return savedCookie;
     },
     set(value: string) { savedCookie = value; },
@@ -91,7 +93,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
     },
   };
   const navigator = { clipboard: { writeText: async () => { if (denied) throw Error("denied"); } } };
-  vm.runInNewContext(script, { document, window, navigator, URL, setTimeout: () => 0 });
+  vm.runInNewContext(script, { crypto, document, window, navigator, URL, setTimeout: () => 0 });
   expect(events).toEqual([]);
   expect(input.checked).toBe(false);
   denied = false;
@@ -106,7 +108,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
   change();
   await interrupted;
   const fromAnotherTab = click();
-  shared = String(Number(shared) + 2); // Same cookie, storage events still queued.
+  shared = crypto.randomUUID(); // Same cookie, storage events still queued.
   await fromAnotherTab;
   const raced = click();
   invalidateOnRead = true;

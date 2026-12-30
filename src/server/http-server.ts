@@ -915,7 +915,7 @@ export function createHttpServer(
   const unregisterSseStreams = registerSseStreamsSource(() => sseTransports.size);
 
   const browserTransactions = new BrowserTransactions<{ browser: string; expires: number }>(oauthStorage, "consent");
-  const loginTransactions = new BrowserTransactions<{ browser: string; expires: number; returnTo: string }>(oauthStorage, "login");
+  const loginTransactions = new BrowserTransactions<{ browser: string; expires: number; returnTo: string; guide?: GuideSource }>(oauthStorage, "login");
   /** The unexpired sign-in `state` names, if this browser started it. */
   async function liveLoginTransaction(state: string | null | undefined, req: http.IncomingMessage) {
     const transaction = state ? await loginTransactions.get(state) : undefined;
@@ -1531,38 +1531,6 @@ export function createHttpServer(
 
       const consentUser = await getSessionUser(req, oauthStorage);
       if (authRequired && !consentUser) {
-        // Only count well-formed starts for a known client. Never resolve
-        // remote metadata before login just to collect a metric.
-        // In hosted mode isAllowedRedirectUri checks the allowlist and
-        // storage.getClient only. The timeout bounds the redirect wait,
-        // not the underlying local database read.
-        const source = guideSource(req.headers.cookie);
-        const params = url.searchParams;
-        const challenge = params.get("code_challenge") ?? "";
-        if (source && clientId && redirectUri && new Set(params.keys()).size === params.size &&
-            params.get("response_type") === "code" &&
-            params.get("code_challenge_method") === "S256" &&
-            challenge.length === 43 && Buffer.from(challenge, "base64url").toString("base64url") === challenge &&
-            (!params.has("resource") || oauthController.isOwnResource(params.get("resource")!)) &&
-            (!params.has("scope") || validScope(params.get("scope")!))) {
-          let timer: ReturnType<typeof setTimeout> | undefined;
-          try {
-            const allowed = await Promise.race([
-              oauthController.isAllowedRedirectUri(redirectUri, clientId),
-              new Promise<never>((_, reject) => {
-                timer = setTimeout(() => reject(new Error("Guide lookup timed out")), 250);
-              }),
-            ]);
-            if (allowed) {
-              guideSteps.inc({ source, step: "oauth_start" });
-            }
-          } catch {
-            // Distinguish missing observations from rejected requests.
-            guideSteps.inc({ source, step: "oauth_lookup_error" });
-          } finally {
-            clearTimeout(timer);
-          }
-        }
         res.writeHead(302, { Location: "/auth/login?return_to=" + encodeURIComponent(url.pathname + url.search) }); res.end(); return;
       }
       const result = await oauthController.handleAuthorize({
@@ -2337,9 +2305,62 @@ export function createHttpServer(
       const browser = randomUUID();
       const requestedReturn = url.searchParams.get("return_to") || "/account";
       const returnTo = requestedReturn.startsWith("/oauth/authorize?") ? requestedReturn : "/account";
-      await loginTransactions.set(state, { browser, expires: Date.now() + 600000, returnTo });
+      const candidate = authRequired ? guideSource(req.headers.cookie) : undefined;
+      // A stale cookie alone cannot prove consent. Only opted-in HTML
+      // navigations check the local grant. The fallback always skips attribution.
+      if (candidate && req.method === "GET" && req.headers.accept?.includes("text/html") &&
+          !url.searchParams.has("skip_guide")) {
+        const target = "/auth/login?return_to=" + encodeURIComponent(returnTo);
+        const fallback = escapeHtml(target + "&skip_guide=1");
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
+          "Referrer-Policy": "origin", "X-Robots-Tag": "noindex" });
+        res.end(`<!doctype html><html><head><meta charset="utf-8"><title>Yandex ID</title>
+          <meta http-equiv="refresh" content="2;url=${fallback}"></head><body>
+          <form id="guide-login" method="post" action="${escapeHtml(target)}"></form>
+          <a id="continue-login" href="${fallback}">Yandex ID →</a>
+          <script src="/assets/guide-login.js?v=${VERSION}"></script></body></html>`);
+        return;
+      }
+      const source = req.method === "POST" && req.headers.origin === new URL(baseUrl).origin ? candidate : undefined;
+      if (source && returnTo.startsWith("/oauth/authorize?")) {
+        // Only count well-formed starts for a known client. Never resolve
+        // remote metadata before login just to collect a metric.
+        // In hosted mode isAllowedRedirectUri checks the allowlist and
+        // storage.getClient only. The timeout bounds the redirect wait,
+        // not the underlying local database read.
+        const params = new URL(returnTo, baseUrl).searchParams;
+        const clientId = params.get("client_id");
+        const redirectUri = params.get("redirect_uri");
+        const challenge = params.get("code_challenge") ?? "";
+        if (source && clientId && redirectUri && new Set(params.keys()).size === params.size &&
+            params.get("response_type") === "code" &&
+            params.get("code_challenge_method") === "S256" &&
+            challenge.length === 43 && Buffer.from(challenge, "base64url").toString("base64url") === challenge &&
+            (!params.has("resource") || oauthController.isOwnResource(params.get("resource")!)) &&
+            (!params.has("scope") || validScope(params.get("scope")!))) {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            const allowed = await Promise.race([
+              oauthController.isAllowedRedirectUri(redirectUri, clientId),
+              new Promise<never>((_, reject) => {
+                timer = setTimeout(() => reject(new Error("Guide lookup timed out")), 250);
+              }),
+            ]);
+            if (allowed) {
+              guideSteps.inc({ source, step: "oauth_start" });
+            }
+          } catch {
+            // Distinguish missing observations from rejected requests.
+            guideSteps.inc({ source, step: "oauth_lookup_error" });
+          } finally {
+            clearTimeout(timer);
+          }
+        }
+      }
+      await loginTransactions.set(state, { browser, expires: Date.now() + 600000, returnTo, guide: source });
       res.setHeader("Set-Cookie", `mctl_login=${browser}; Path=/; ${baseUrl.startsWith("https:") ? "Secure; " : ""}HttpOnly; SameSite=Lax; Max-Age=600`);
       const oauthUrl = buildOAuthUrl(clientId, redirectUri, responseType, state);
+      if (source) return sendClientRedirect(res, oauthUrl);
       res.writeHead(302, { Location: oauthUrl });
       res.end();
       return;
@@ -2351,6 +2372,7 @@ export function createHttpServer(
       const code = url.searchParams.get("code");
       const error = url.searchParams.get("error");
       let loginReturnTo: string | undefined;
+      let loginGuide: GuideSource | undefined;
       // Self-hosted, the implicit flow returns its state in the fragment, so
       // only a code is checked here; /auth/save-token checks the fragment's.
       if (authRequired || (code && !(state && await oauthStorage.getPendingAuth(state)))) {
@@ -2361,6 +2383,7 @@ export function createHttpServer(
         }
         await loginTransactions.delete(state!);
         loginReturnTo = transaction.returnTo;
+        loginGuide = transaction.guide;
       }
       const isPending = Boolean(state && await oauthStorage.getPendingAuth(state));
 
@@ -2436,7 +2459,7 @@ export function createHttpServer(
             await oauthStorage.saveUser({
               id: userId,
               yandexUid: profile.yandexUid,
-              guideSource: authRequired ? guideSource(req.headers.cookie) : undefined,
+              guideSource: authRequired && loginGuide === guideSource(req.headers.cookie) ? loginGuide : undefined,
               login: profile.login,
               displayName: profile.displayName,
               createdAt: Date.now(),
@@ -2537,7 +2560,8 @@ export function createHttpServer(
           // The token must come back through a sign-in this browser started:
           // the callback page posts the fragment's state alongside it.
           const state = typeof data.state === "string" ? data.state : undefined;
-          if (!await liveLoginTransaction(state, req)) {
+          const savedLogin = await liveLoginTransaction(state, req);
+          if (!savedLogin) {
             res.writeHead(403, { "Content-Type": "application/json" });
             res.end(JSON.stringify({ status: "error", message: "Invalid login transaction; sign in again" }));
             return;
@@ -2568,7 +2592,7 @@ export function createHttpServer(
             await oauthStorage.saveUser({
               id: userId,
               yandexUid: profile.yandexUid,
-              guideSource: authRequired ? guideSource(req.headers.cookie) : undefined,
+              guideSource: authRequired && savedLogin.guide === guideSource(req.headers.cookie) ? savedLogin.guide : undefined,
               login: profile.login,
               displayName: profile.displayName,
               createdAt: Date.now(),

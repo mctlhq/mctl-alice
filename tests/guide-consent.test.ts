@@ -165,3 +165,14 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
     referrerPolicy: "origin", credentials: "same-origin",
   }]));
 });
+
+it.each(["active", "withdrawn", "blocked"])("login checks %s local consent independently of cookies", mode => {
+  const actions: string[] = [];
+  const window = {
+    localStorage: { getItem() { if (mode === "blocked") throw Error("blocked"); return mode === "active" ? "local" : null; } },
+    location: { replace: (href: string) => actions.push(href) },
+  };
+  const document = { getElementById: () => ({ submit: () => actions.push("confirm"), href: "skip" }) };
+  vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"), { window, document });
+  expect(actions).toEqual([mode === "active" ? "confirm" : "skip"]);
+});

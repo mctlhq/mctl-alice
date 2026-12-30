@@ -8,7 +8,7 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
   const origin = "https://alice.mctl.ai";
   const oauthStorage = new OAuthStorage(":memory:");
   const storage = new TelemetryStorage(":memory:");
-  const server = createHttpServer(0, { publicBaseUrl: origin, authRequired: true, oauthStorage, storage, enableSampler: false });
+  const server = createHttpServer(0, { publicBaseUrl: origin, authRequired: true, clientSecret: "fixture", oauthStorage, storage, enableSampler: false });
   try {
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const base = "http://127.0.0.1:" + (server.address() as import("node:net").AddressInfo).port;
@@ -48,44 +48,53 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
       client_id: "test", redirect_uri: "https://example.org/cb", response_type: "code",
       code_challenge_method: "S256", code_challenge: Buffer.alloc(32, 1).toString("base64url"),
     });
-    const opts = { headers: { cookie }, redirect: "manual" } as const;
-    await fetch(url, opts);
+    const opts = { headers: { cookie, origin }, method: "POST", redirect: "manual" } as const;
+    const login = (address: string, options: RequestInit) => fetch(
+      base + "/auth/login?return_to=" + encodeURIComponent(address.slice(base.length)), options);
+    const browser = { headers: { cookie, accept: "text/html" }, redirect: "manual" } as const;
+    const redirect = await fetch(url, browser);
+    const entry = base + redirect.headers.get("location");
+    const check = await fetch(entry, browser);
+    expect(await check.text()).toContain("/assets/guide-login.js");
+    expect((await fetch(entry + "&skip_guide=1", browser)).status).toBe(302);
+    expect(count("oauth_start")).toBe(oauth);
+    await login(url, opts);
     expect(count("oauth_start")).toBe(oauth);
     oauthStorage.saveClient({ clientId: "test", clientName: "Example", clientSecret: "",
       redirectUris: ["https://example.org/cb"], createdAt: Date.now() });
-    await fetch(url.replace("example.org", "other.example"), opts);
-    await fetch(url.replace("S256", "plain"), opts);
-    await fetch(url.replace(/code_challenge=[^&]+/, "code_challenge=" + "a".repeat(43)), opts);
-    await fetch(url + "&resource=invalid", opts);
-    await fetch(url + "&scope=invalid", opts);
+    await login(url.replace("example.org", "other.example"), opts);
+    await login(url.replace("S256", "plain"), opts);
+    await login(url.replace(/code_challenge=[^&]+/, "code_challenge=" + "a".repeat(43)), opts);
+    await login(url + "&resource=invalid", opts);
+    await login(url + "&scope=invalid", opts);
     for (const duplicate of [
       "code_challenge_method=plain", "code_challenge=bad", "client_id=other",
       "redirect_uri=https%3A%2F%2Fexample.org%2Fother", "response_type=token",
       "scope=iot:view&scope=unknown", "state=first&state=second",
     ]) {
-      await fetch(url + "&" + duplicate, opts);
+      await login(url + "&" + duplicate, opts);
       expect(count("oauth_start"), duplicate).toBe(oauth);
     }
-    await fetch(url, { headers: { cookie: legacy }, redirect: "manual" });
-    await fetch(url, { redirect: "manual" });
+    await login(url, { headers: { cookie: legacy }, redirect: "manual" });
+    await login(url, { redirect: "manual" });
     expect(count("oauth_start")).toBe(oauth);
     const failures = count("oauth_lookup_error");
     const lookup = vi.spyOn(oauthStorage, "getClient").mockImplementationOnce(() => { throw Error("offline"); });
-    const unavailable = await fetch(url, opts);
+    const unavailable = await login(url, opts);
     lookup.mockRestore();
-    expect(unavailable.headers.get("location")).toMatch(/^\/auth\/login/);
+    expect(unavailable.status).toBe(200);
     expect(count("oauth_lookup_error")).toBe(failures + 1);
     expect(count("oauth_start")).toBe(oauth);
     const stalled = vi.spyOn(oauthStorage, "getClient").mockImplementationOnce(() => new Promise(() => {}) as never);
-    const timedOut = await fetch(url, opts);
+    const timedOut = await login(url, opts);
     stalled.mockRestore();
-    expect(timedOut.headers.get("location")).toMatch(/^\/auth\/login/);
+    expect(timedOut.status).toBe(200);
     expect(count("oauth_lookup_error")).toBe(failures + 2);
     expect(count("oauth_start")).toBe(oauth);
-    await fetch(url, { ...opts, headers: { cookie: stopped } });
+    await login(url, { ...opts, headers: { cookie: stopped, origin } });
     expect(count("oauth_start")).toBe(oauth);
-    const result = await fetch(url, opts);
-    expect(result.headers.get("location")).toMatch(/^\/auth\/login/);
+    const result = await login(url, opts);
+    expect(result.status).toBe(200);
     expect(count("oauth_start")).toBe(oauth + 1);
   } finally {
     server.closeAllConnections();

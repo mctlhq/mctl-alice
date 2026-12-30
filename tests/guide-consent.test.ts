@@ -40,7 +40,7 @@ it.each(["allowed", "ignored", "throws", "unreadable"])("guide consent reflects 
   expect(cookie).toBe("");
 });
 
-it("counts one opt-in view and one successful copy without sending the referrer path or query", async () => {
+it.each(["success", "offline", "server error"])("counts opted-in copies without referrer paths and retries failed delivery (%s)", async mode => {
   const events: unknown[] = [];
   let change!: () => void;
   let click!: () => Promise<void>;
@@ -56,7 +56,11 @@ it("counts one opt-in view and one successful copy without sending the referrer 
   };
   const window = {
     location: { origin: "https://alice.mctl.ai" }, addEventListener() {},
-    fetch: async (path: string, opts: unknown) => { events.push([path, opts]); },
+    fetch: async (path: string, opts: unknown) => {
+      events.push([path, opts]);
+      if (events.length === 2 && mode === "offline") throw Error("offline");
+      return { status: events.length === 2 && mode === "server error" ? 503 : 204 };
+    },
   };
   const navigator = { clipboard: { writeText: async () => { if (denied) throw Error("denied"); } } };
   vm.runInNewContext(script, { document, window, navigator, URL, setTimeout: () => 0 });
@@ -66,11 +70,15 @@ it("counts one opt-in view and one successful copy without sending the referrer 
   await click();
   expect(help.hidden).toBe(false);
   expect(events).toHaveLength(1);
+  await new Promise(resolve => setImmediate(resolve));
   denied = false;
   await click();
   await click();
   expect(help.hidden).toBe(true);
-  expect(events).toEqual(["view", "copy"].map(step => ["/guide-event", {
+  await new Promise(resolve => setImmediate(resolve));
+  await click();
+  const attempts = mode === "success" ? ["view", "copy"] : ["view", "copy", "copy"];
+  expect(events).toEqual(attempts.map(step => ["/guide-event", {
     method: "POST", headers: { "X-Guide-Step": step }, keepalive: true,
     referrerPolicy: "origin", credentials: "same-origin",
   }]));

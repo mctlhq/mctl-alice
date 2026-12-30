@@ -1352,11 +1352,14 @@ export function createHttpServer(
     if (url.pathname === "/guide-event" && req.method === "POST") {
       const step = req.headers["x-guide-step"];
       const source = guideSource(req.headers.cookie);
-      if (authRequired && req.headers.origin === new URL(baseUrl).origin &&
-          source && (step === "view" || step === "copy")) {
+      if (!authRequired || req.headers.origin !== new URL(baseUrl).origin || !source) {
+        res.writeHead(403);
+      } else if (step !== "view" && step !== "copy") {
+        res.writeHead(400);
+      } else {
         guideSteps.inc({ source, step });
+        res.writeHead(204);
       }
-      res.writeHead(204);
       res.end();
       return;
     }
@@ -1538,7 +1541,8 @@ export function createHttpServer(
               guideSteps.inc({ source, step: "oauth_start" });
             }
           } catch {
-            // A failed metric lookup must not break the sign-in redirect.
+            // Distinguish missing observations from rejected requests.
+            guideSteps.inc({ source, step: "oauth_lookup_error" });
           }
         }
         res.writeHead(302, { Location: "/auth/login?return_to=" + encodeURIComponent(url.pathname + url.search) }); res.end(); return;

@@ -24,13 +24,20 @@
   // Optional, first-party attribution. Never copy a URL, search term or ID.
   var guide = document.getElementById("guide-attribution");
   var counted = {};
-  function countGuideStep(step) {
+  async function countGuideStep(step) {
     if (!guide || !consent || !consent.checked || counted[step] || !window.fetch) return;
-    counted[step] = true;
-    window.fetch("/guide-event", {
-      method: "POST", headers: { "X-Guide-Step": step }, keepalive: true,
-      referrerPolicy: "origin", credentials: "same-origin"
-    }).catch(function () { /* Metrics must never interrupt setup. */ });
+    counted[step] = "pending";
+    try {
+      var response = await window.fetch("/guide-event", {
+        method: "POST", headers: { "X-Guide-Step": step }, keepalive: true,
+        referrerPolicy: "origin", credentials: "same-origin"
+      });
+      if (response.status === 204) counted[step] = "sent";
+    } catch (_) {
+      // The next interaction can retry a failed delivery.
+    } finally {
+      if (counted[step] === "pending") delete counted[step];
+    }
   }
   if (guide && origin === "https://alice.mctl.ai") {
     var consent = guide.querySelector("input");
@@ -95,6 +102,7 @@
         copy.textContent = document.documentElement.lang === "ru" ? "Скопировать" : "Copy";
         copyTimer = null;
       }, 1600);
+      countGuideStep("view");
       countGuideStep("copy");
     });
   } else if (copy) {

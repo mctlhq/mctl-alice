@@ -1,4 +1,4 @@
-import { it, expect } from "vitest";
+import { it, expect, vi } from "vitest";
 import { createHttpServer } from "../src/server/http-server.js";
 import { OAuthStorage } from "../src/storage/oauth-storage.js";
 import { TelemetryStorage } from "../src/storage/telemetry-storage.js";
@@ -23,10 +23,10 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
       expect(html).toContain('id="' + id + '"');
     }
     const copy = count("copy");
-    await log("copy", "");
+    expect((await log("copy", "")).status).toBe(403);
     await log("copy", cookie, "https://other.example");
     await log("copy", cookie, "null");
-    await log("untrusted");
+    expect((await log("untrusted")).status).toBe(400);
     expect(count("copy")).toBe(copy);
     expect(count("untrusted")).toBe(0);
     expect((await log("copy")).status).toBe(204);
@@ -55,6 +55,13 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
       expect(count("oauth_start"), duplicate).toBe(oauth);
     }
     await fetch(url, { redirect: "manual" });
+    expect(count("oauth_start")).toBe(oauth);
+    const failures = count("oauth_lookup_error");
+    const lookup = vi.spyOn(oauthStorage, "getClient").mockImplementationOnce(() => { throw Error("offline"); });
+    const unavailable = await fetch(url, opts);
+    lookup.mockRestore();
+    expect(unavailable.headers.get("location")).toMatch(/^\/auth\/login/);
+    expect(count("oauth_lookup_error")).toBe(failures + 1);
     expect(count("oauth_start")).toBe(oauth);
     const result = await fetch(url, opts);
     expect(result.headers.get("location")).toMatch(/^\/auth\/login/);

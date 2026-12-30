@@ -30,6 +30,9 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     await log("copy", cookie, "https://other.example");
     await log("copy", cookie, "null");
     expect((await log("untrusted")).status).toBe(400);
+    expect((await fetch(base + "/guide-event", {
+      method: "POST", headers: { cookie, origin, "X-Guide-Step": "copy" }, body: "unexpected",
+    })).status).toBe(400);
     expect(count("copy")).toBe(copy);
     expect(count("untrusted")).toBe(0);
     expect((await log("copy")).status).toBe(204);

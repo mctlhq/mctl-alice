@@ -73,8 +73,18 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
   vm.runInNewContext(script, { document, window, navigator, URL, setTimeout: () => 0 });
   expect(events).toEqual([]);
   expect(input.checked).toBe(false);
+  denied = false;
+  const beforeConsent = click();
   input.checked = true;
   change();
+  await beforeConsent;
+  const interrupted = click();
+  input.checked = false;
+  change();
+  input.checked = true;
+  change();
+  await interrupted;
+  denied = true;
   await click();
   expect(help.hidden).toBe(false);
   expect(events).toHaveLength(1);

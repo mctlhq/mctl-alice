@@ -1354,6 +1354,9 @@ export function createHttpServer(
       const source = guideSource(req.headers.cookie);
       if (!authRequired || req.headers.origin !== new URL(baseUrl).origin || !source) {
         res.writeHead(403);
+      } else if (req.headers["transfer-encoding"] !== undefined || (req.headers["content-length"] ?? "0") !== "0") {
+        // Events are headers only. Reject even a declared but never sent body.
+        res.writeHead(400, { Connection: "close" });
       } else if (step !== "view" && step !== "copy" && step !== "manual_copy") {
         res.writeHead(400);
       } else {
@@ -1536,13 +1539,22 @@ export function createHttpServer(
             challenge.length === 43 && Buffer.from(challenge, "base64url").toString("base64url") === challenge &&
             (!params.has("resource") || oauthController.isOwnResource(params.get("resource")!)) &&
             (!params.has("scope") || validScope(params.get("scope")!))) {
+          let timer: ReturnType<typeof setTimeout> | undefined;
           try {
-            if (await oauthController.isAllowedRedirectUri(redirectUri, clientId)) {
+            const allowed = await Promise.race([
+              oauthController.isAllowedRedirectUri(redirectUri, clientId),
+              new Promise<never>((_, reject) => {
+                timer = setTimeout(() => reject(new Error("Guide lookup timed out")), 250);
+              }),
+            ]);
+            if (allowed) {
               guideSteps.inc({ source, step: "oauth_start" });
             }
           } catch {
             // Distinguish missing observations from rejected requests.
             guideSteps.inc({ source, step: "oauth_lookup_error" });
+          } finally {
+            clearTimeout(timer);
           }
         }
         res.writeHead(302, { Location: "/auth/login?return_to=" + encodeURIComponent(url.pathname + url.search) }); res.end(); return;

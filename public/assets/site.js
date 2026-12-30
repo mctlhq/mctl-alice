@@ -26,6 +26,14 @@
   // Best-effort aggregate events, not a unique-user funnel. Dispatch each
   // action immediately, even if an earlier POST is pending during navigation.
   // Never replay an ambiguous delivery or persist identifiers for retries.
+  var consentRevision = 0;
+  function activeGuideCookie() {
+    try {
+      return document.cookie.split(/;\s*/).find(function (entry) {
+        return /^__Host-alice_guide_v2=(en|ru)-(google|other|unknown)$/.test(entry);
+      });
+    } catch (_) { return undefined; }
+  }
   var viewAttempted = false;
   async function countGuideStep(step) {
     if (!guide || !consent || !consent.checked || !window.fetch) return;
@@ -67,6 +75,7 @@
     syncConsent();
     window.addEventListener("pageshow", syncConsent);
     consent.addEventListener("change", function () {
+      consentRevision++;
       var requested = consent.checked;
       var label = document.documentElement.lang + "-" + source;
       try {
@@ -106,6 +115,8 @@
   if (copy && (navigator.clipboard || help)) {
     copy.addEventListener("click", async function () {
       try {
+        var revision = consentRevision;
+        var granted = consent && consent.checked && activeGuideCookie();
         await navigator.clipboard.writeText(mcpUrl);
       } catch (_) {
         manualCopy();
@@ -118,7 +129,7 @@
         copy.textContent = document.documentElement.lang === "ru" ? "Скопировать" : "Copy";
         copyTimer = null;
       }, 1600);
-      countGuideStep("copy");
+      if (granted && revision === consentRevision && granted === activeGuideCookie()) countGuideStep("copy");
     });
   } else if (copy) {
     copy.hidden = true;

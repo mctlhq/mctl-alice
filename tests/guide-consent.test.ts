@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 const script = readFileSync(new URL("../public/assets/site.js", import.meta.url), "utf8");
 
-it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent reflects %s cookie storage", mode => {
+it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent reflects %s cookie storage", async mode => {
   let cookie = "";
   let change!: () => void;
   const input = {
@@ -13,10 +13,11 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     addEventListener: (_event: string, handler: () => void) => { change = handler; },
   };
   const guide = { dataset: { consentVersion: "2" }, hidden: true, querySelector: () => input };
+  const warning = { hidden: true };
   const document = {
     referrer: "https://www.google.ru/search?q=private",
     documentElement: { lang: "ru" },
-    getElementById: (id: string) => id === "guide-attribution" ? guide : null,
+    getElementById: (id: string) => id === "guide-attribution" ? guide : id === "guide-withdraw-warning" ? warning : null,
     querySelectorAll: () => [],
     addEventListener() {},
     get cookie() {
@@ -34,11 +35,13 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
   let refuseDelete = false;
   let withdrawals = 0;
   const window = {
+    navigator: { locks: { request: (_: string, fn: () => Promise<void>) => fn() } },
     location: { origin: "https://alice.mctl.ai" }, addEventListener() {},
     BroadcastChannel: class { postMessage() {} },
     fetch: async (_: string, opts: { headers: Record<string, string> }) => { if (opts.headers["X-Guide-Step"] === "withdraw") withdrawals++; },
     setInterval(fn: () => void) { tick = fn; },
     localStorage: {
+      removeItem: () => { revision = ""; },
       getItem: () => revision,
       setItem(_: string, value: string) {
         if (mode === "quota") throw Error("quota");
@@ -46,11 +49,11 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
       },
     },
   };
-  vm.runInNewContext(script, { crypto, window, document, URL });
+  vm.runInNewContext(script, { AbortSignal, crypto, window, document, URL });
   expect(cookie).toBe("");
   expect(guide.hidden).toBe(mode === "unreadable");
   input.checked = true;
-  change();
+  await change();
   expect(input.checked).toBe(mode === "allowed");
   expect(cookie).toBe(mode === "allowed" ? "__Host-alice_guide_v2=ru-google" : "");
   if (mode === "allowed") {
@@ -58,19 +61,20 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     tick();
     expect(input.checked).toBe(false);
     input.checked = true;
-    change();
+    await change();
     expect(input.checked).toBe(true);
     refuseDelete = true;
     input.checked = false;
-    change();
+    await change();
     tick();
     expect(input.checked).toBe(false);
     expect(withdrawals).toBe(1);
+    expect(warning.hidden).toBe(false);
     refuseDelete = false;
   }
   if (mode === "quota") cookie = "__Host-alice_guide_v2=ru-google";
   input.checked = false;
-  change();
+  await change();
   expect(cookie).toBe("");
 });
 
@@ -103,7 +107,8 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
     set(value: string) { savedCookie = value.includes("Max-Age=0") ? "" : value; },
   });
   const window = {
-    localStorage: { getItem: () => shared, setItem: (_: string, value: string) => { shared = value; } },
+    navigator: { locks: { request: (_: string, fn: () => Promise<void>) => fn() } },
+    localStorage: { removeItem: () => { shared = ""; }, getItem: () => shared, setItem: (_: string, value: string) => { shared = value; } },
     location: { origin: "https://alice.mctl.ai" },
     addEventListener(type: string, fn: () => void) { if (type === "pageshow") show = fn; },
     getSelection: () => ({ anchorNode: field, focusNode: field, toString: () => selected, selectAllChildren() {} }),
@@ -115,19 +120,19 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
     },
   };
   const navigator = { clipboard: { writeText: async () => { if (denied) throw Error("denied"); } } };
-  vm.runInNewContext(script, { crypto, document, window, navigator, URL, setTimeout: () => 0 });
+  vm.runInNewContext(script, { AbortSignal, crypto, document, window, navigator, URL, setTimeout: () => 0 });
   expect(events).toEqual([]);
   expect(input.checked).toBe(false);
   denied = false;
   const beforeConsent = click();
   input.checked = true;
-  change();
+  await change();
   await beforeConsent;
   const interrupted = click();
   input.checked = false;
-  change();
+  await change();
   input.checked = true;
-  change();
+  await change();
   await interrupted;
   const fromAnotherTab = click();
   shared = crypto.randomUUID(); // Same cookie, storage events still queued.
@@ -151,7 +156,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
   await click();
   expect(help.hidden).toBe(true);
   input.checked = false;
-  change();
+  await change();
   await click();
   manual({ isTrusted: true });
   const attempts = ["view", "manual_copy", "copy", "copy"];

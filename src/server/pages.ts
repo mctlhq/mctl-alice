@@ -201,6 +201,11 @@ export function renderSetupPage(siteUrl: string, russian = false): string {
       <label><input type="checkbox" autocomplete="off"> ${russian
         ? "Разрешаю считать просмотры, копирования кнопкой, ручные команды копирования и начало входа, а при регистрации сохранить язык и источник для учёта первого вызова MCP. Cookie на 30 минут. Случайная метка согласия хранится только в браузере до отзыва или очистки данных сайта."
         : "Help improve this guide. Count views, button copies, manual copy commands and sign-in starts. Save the guide language and referral category at signup to count first MCP use. Optional 30-minute cookie. A random consent marker stays in this browser until withdrawal or site data removal."}</label>
+      <span id="guide-withdraw-warning" role="alert" hidden>${russian
+        ? "Cookie ещё может учитываться при входе. Повторите удаление или очистите данные сайта перед входом."
+        : "Sign-in may still use the cookie. Retry removal or clear site data before signing in."}
+        <button type="button" id="guide-withdraw-retry">${russian ? "Удалить cookie" : "Remove cookie"}</button>
+      </span>
       <a href="/privacy">${russian ? "Конфиденциальность" : "Privacy"}</a>
     </div>
     <div class="mx-endpoint setup-endpoint">

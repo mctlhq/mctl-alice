@@ -74,17 +74,27 @@
     } catch (_) { /* no usable referrer */ }
     var revisionKey = "alice-guide-consent-revision";
     var withdrawn = false;
+    var blockedMarker;
+    var warning = document.getElementById("guide-withdraw-warning");
+    var retry = document.getElementById("guide-withdraw-retry");
+    var locks = window.navigator && window.navigator.locks;
     var cookieName = "__Host-alice_guide_v2=";
     function syncConsent() {
       try {
-        consent.checked = !withdrawn && !!sharedRevision(false) && document.cookie.split(/;\s*/).some(function (entry) {
+        var current = sharedRevision(false);
+        if (current && current !== blockedMarker) withdrawn = false;
+        var cookiePresent = document.cookie.split(/;\s*/).some(function (entry) {
           return /^__Host-alice_guide_v2=(en|ru)-(google|other|unknown)$/.test(entry);
         });
-        guide.hidden = false;
+        consent.checked = !withdrawn && !!current && cookiePresent;
+        if (warning) warning.hidden = !cookiePresent || consent.checked;
+        guide.hidden = !locks && !cookiePresent;
+        consent.disabled = !consent.checked && (!locks || cookiePresent);
         countGuideStep("view");
       } catch (_) {
         consent.checked = false;
-        guide.hidden = true;
+        guide.hidden = !withdrawn;
+        if (warning) warning.hidden = !withdrawn;
       }
     }
     syncConsent();
@@ -113,41 +123,61 @@
       if (!document.hidden) syncConsent();
     }, 1500);
     window.addEventListener("pagehide", function () { consentRevision++; });
-    function withdrawGuide() {
+    async function withdrawGuide() {
       withdrawn = true;
+      blockedMarker = sharedRevision(false);
       consent.checked = false;
       try { window.localStorage.removeItem(revisionKey); } catch (_) { /* Still clear the cookie. */ }
       try {
         document.cookie = cookieName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
         if (!document.cookie.split(/;\s*/).some(function (c) { return c.startsWith(cookieName) && c !== cookieName; })) return;
       } catch (_) { /* Use a server Set-Cookie if the browser blocks JS writes. */ }
-      if (window.fetch) window.fetch("/guide-event", {
-        method: "POST", headers: { "X-Guide-Step": "withdraw" }, keepalive: true,
-        referrerPolicy: "origin", credentials: "same-origin"
-      }).catch(function () {});
+      if (warning) warning.hidden = false;
+      try {
+        await window.fetch("/guide-event", {
+          method: "POST", headers: { "X-Guide-Step": "withdraw" }, keepalive: true,
+          referrerPolicy: "origin", credentials: "same-origin",
+          signal: AbortSignal.timeout(5000)
+        });
+      } catch (_) { /* syncConsent verifies deletion and keeps the retry visible. */ }
     }
-    consent.addEventListener("change", function () {
+    function changeConsent(requested) {
       consentRevision++;
-      var requested = consent.checked;
-      var marker = requested && sharedRevision(true);
-      if (marker) {
-        var label = document.documentElement.lang + "-" + source;
-        try {
-          document.cookie = cookieName + label + "; Max-Age=1800; Path=/; Secure; SameSite=Lax";
-        } catch (_) { /* Verify the actual grant below. */ }
-        // Never republish a grant invalidated by a concurrent withdrawal.
-        if (activeGuideCookie() === cookieName + label && marker === sharedRevision(false)) {
-          withdrawn = false;
-        } else {
-          withdrawGuide();
-        }
-      } else {
-        withdrawGuide();
+      consent.disabled = true;
+      if (!requested) {
+        withdrawn = true;
+        blockedMarker = sharedRevision(false);
       }
-      if (updates) updates.postMessage("changed");
-      syncConsent();
-      if (requested && !consent.checked) guide.hidden = true;
-    });
+      async function apply() {
+        try {
+          if (!requested) return await withdrawGuide();
+          if (activeGuideCookie() && sharedRevision(false)) return;
+          var marker = sharedRevision(true);
+          if (!marker) return;
+          var label = document.documentElement.lang + "-" + source;
+          try {
+            document.cookie = cookieName + label + "; Max-Age=1800; Path=/; Secure; SameSite=Lax";
+          } catch (_) { /* Verify the actual grant below. */ }
+          if (activeGuideCookie() === cookieName + label && marker === sharedRevision(false)) {
+            withdrawn = false;
+          } else if (marker === sharedRevision(false)) {
+            await withdrawGuide();
+          }
+        } finally {
+          if (updates) updates.postMessage("changed");
+          syncConsent();
+        }
+      }
+      // Serialize the entire mutation across tabs, including the server fallback.
+      // Without Web Locks existing grants can be withdrawn but not created.
+      if (!locks) return requested ? syncConsent() : apply();
+      return locks.request(revisionKey, apply).catch(function () {
+        if (!requested) return withdrawGuide().finally(syncConsent);
+        syncConsent();
+      });
+    }
+    consent.addEventListener("change", function () { return changeConsent(consent.checked); });
+    if (retry) retry.addEventListener("click", function () { return changeConsent(false); });
   }
 
   // ── Copy URL button ─────────────────────────────────────────────────────

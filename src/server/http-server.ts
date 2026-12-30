@@ -1527,7 +1527,8 @@ export function createHttpServer(
         const source = guideSource(req.headers.cookie);
         const params = url.searchParams;
         const challenge = params.get("code_challenge") ?? "";
-        if (source && clientId && redirectUri && params.get("response_type") === "code" &&
+        if (source && clientId && redirectUri && new Set(params.keys()).size === params.size &&
+            params.get("response_type") === "code" &&
             params.get("code_challenge_method") === "S256" &&
             challenge.length === 43 && Buffer.from(challenge, "base64url").toString("base64url") === challenge &&
             (!params.has("resource") || oauthController.isOwnResource(params.get("resource")!)) &&

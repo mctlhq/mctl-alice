@@ -46,6 +46,14 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     await fetch(url.replace(/code_challenge=[^&]+/, "code_challenge=" + "a".repeat(43)), opts);
     await fetch(url + "&resource=invalid", opts);
     await fetch(url + "&scope=invalid", opts);
+    for (const duplicate of [
+      "code_challenge_method=plain", "code_challenge=bad", "client_id=other",
+      "redirect_uri=https%3A%2F%2Fexample.org%2Fother", "response_type=token",
+      "scope=iot:view&scope=unknown", "state=first&state=second",
+    ]) {
+      await fetch(url + "&" + duplicate, opts);
+      expect(count("oauth_start"), duplicate).toBe(oauth);
+    }
     await fetch(url, { redirect: "manual" });
     expect(count("oauth_start")).toBe(oauth);
     const result = await fetch(url, opts);

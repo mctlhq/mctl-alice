@@ -23,30 +23,22 @@
 
   // Optional, first-party attribution. Never copy a URL, search term or ID.
   var guide = document.getElementById("guide-attribution");
-  var counted = {};
+  // Best-effort aggregate events, not a unique-user funnel. Dispatch each
+  // action immediately, even if an earlier POST is pending during navigation.
+  // Never replay an ambiguous delivery or persist identifiers for retries.
+  var viewAttempted = false;
   async function countGuideStep(step) {
     if (!guide || !consent || !consent.checked || !window.fetch) return;
-    // Coalesce another interaction during delivery. Retry only on failure.
-    if (counted[step]) {
-      if (counted[step] === "pending") counted[step] = "queued";
-      return;
+    if (step === "view") {
+      if (viewAttempted) return;
+      viewAttempted = true;
     }
-    counted[step] = "pending";
     try {
-      var response = await window.fetch("/guide-event", {
+      await window.fetch("/guide-event", {
         method: "POST", headers: { "X-Guide-Step": step }, keepalive: true,
         referrerPolicy: "origin", credentials: "same-origin"
       });
-      if (response.status === 204) counted[step] = "sent";
-    } catch (_) {
-      // The next interaction can retry a failed delivery.
-    } finally {
-      if (counted[step] !== "sent") {
-        var retry = counted[step] === "queued";
-        delete counted[step];
-        if (retry) countGuideStep(step);
-      }
-    }
+    } catch (_) { /* Delivery is optional. Never block setup. */ }
   }
   if (guide && origin === "https://alice.mctl.ai") {
     var consent = guide.querySelector("input");
@@ -74,11 +66,6 @@
     window.addEventListener("pageshow", syncConsent);
     consent.addEventListener("change", function () {
       var requested = consent.checked;
-      if (!requested) {
-        Object.keys(counted).forEach(function (step) {
-          if (counted[step] === "queued") counted[step] = "pending";
-        });
-      }
       var label = document.documentElement.lang + "-" + source;
       try {
         document.cookie = cookieName + (requested ? label + "; Max-Age=1800" : "; Max-Age=0") +
@@ -91,6 +78,19 @@
 
   // ── Copy URL button ─────────────────────────────────────────────────────
   var copy = document.getElementById("copy-url");
+  if (guide) {
+    document.addEventListener("copy", function (event) {
+      if (!event.isTrusted || event.defaultPrevented || !consent || !consent.checked) return;
+      var field = document.getElementById("mcp-url");
+      var selection = window.getSelection();
+      // Native copy exposes an intent only. Never read the clipboard or
+      // attribute a partial selection or a copy from elsewhere on the page.
+      if (field && selection && field.contains(selection.anchorNode) &&
+          field.contains(selection.focusNode) && selection.toString() === mcpUrl) {
+        countGuideStep("manual_copy");
+      }
+    });
+  }
   var copyTimer = null;
   var help = document.getElementById("copy-help");
   function manualCopy() {
@@ -116,7 +116,6 @@
         copy.textContent = document.documentElement.lang === "ru" ? "Скопировать" : "Copy";
         copyTimer = null;
       }, 1600);
-      countGuideStep("view");
       countGuideStep("copy");
     });
   } else if (copy) {
@@ -315,7 +314,7 @@
       privacy_title: "Privacy Policy",
       privacy_version: "Updated 6 November 2026",
       privacy_sec1_title: "Data We Collect",
-      privacy_sec1_desc: "<p>What we store, why, and for how long:</p><ul><li><strong>Account:</strong> Yandex UID, login and display name. Kept until you delete the account.</li><li><strong>Yandex access:</strong> Yandex OAuth access and refresh tokens and, if you connected Quasar, your Yandex web session cookie. Encrypted with AES-256-GCM, kept until you delete the account (the cookie until you disconnect Quasar).</li><li><strong>AI client access:</strong> client registrations (name and redirect addresses), authorization codes (valid for 5 minutes) and MCP tokens (valid for 30 days). Codes and tokens are stored only as SHA-256 hashes.</li><li><strong>Sign-in and sessions:</strong> the account page session (valid for 30 days, stored as a hash) and short-lived sign-in, consent and QR records (valid for 5–10 minutes). Expired codes, tokens, sessions and short-lived records are deleted within 6 hours.</li><li><strong>Call counter:</strong> the number of tool calls per day for each account, used for service statistics. Deleted with the account.</li><li><strong>Speaker scenarios:</strong> the ids of the <code>mctl-*</code> scenarios the service created in your Smart Home, so it can delete them when you disconnect.</li><li><strong>Device telemetry:</strong> not collected in the hosted service. Readings recorded before 21 October 2026 are deleted automatically 30 days after they were taken.</li><li><strong>Optional guide attribution.</strong> If you opt in, we count guide views, successful copies and OAuth starts in aggregate. The first-party consent cookie lasts up to 30 minutes. On registration we store the guide language and referral category with your account until deletion to count registrations and first tool use. Uncheck the box before signing in to cancel.</li><li><strong>Website analytics:</strong> to count page views, the service uses a self-hosted Umami instance at <code>stats.mctl.ai</code>. Umami does not use cookies and does not store IP addresses in the clear: a session id is derived from the IP address and browser details, with a salt that changes monthly. It stores the page address, referrer, browser, operating system, device, screen size and language, plus the country, region and city derived from the IP address. Records are deleted after 2 years. This data is not shared with third parties.</li></ul><p>Data is stored in PostgreSQL on Hetzner servers in Germany. Daily backups are kept for 14 days in Cloudflare R2. Site traffic passes through Cloudflare. We do not sell data or share it with anyone other than these infrastructure providers and Yandex itself, whose API your requests go to.</p>",
+      privacy_sec1_desc: "<p>What we store, why, and for how long:</p><ul><li><strong>Account:</strong> Yandex UID, login and display name. Kept until you delete the account.</li><li><strong>Yandex access:</strong> Yandex OAuth access and refresh tokens and, if you connected Quasar, your Yandex web session cookie. Encrypted with AES-256-GCM, kept until you delete the account (the cookie until you disconnect Quasar).</li><li><strong>AI client access:</strong> client registrations (name and redirect addresses), authorization codes (valid for 5 minutes) and MCP tokens (valid for 30 days). Codes and tokens are stored only as SHA-256 hashes.</li><li><strong>Sign-in and sessions:</strong> the account page session (valid for 30 days, stored as a hash) and short-lived sign-in, consent and QR records (valid for 5–10 minutes). Expired codes, tokens, sessions and short-lived records are deleted within 6 hours.</li><li><strong>Call counter:</strong> the number of tool calls per day for each account, used for service statistics. Deleted with the account.</li><li><strong>Speaker scenarios:</strong> the ids of the <code>mctl-*</code> scenarios the service created in your Smart Home, so it can delete them when you disconnect.</li><li><strong>Device telemetry:</strong> not collected in the hosted service. Readings recorded before 21 October 2026 are deleted automatically 30 days after they were taken.</li><li><strong>Optional guide attribution.</strong> If you opt in, we count guide views, successful button copies, manual copy commands and OAuth starts in aggregate. The first-party consent cookie lasts up to 30 minutes. On registration we store the guide language and referral category with your account until deletion to count registrations and first tool use. Uncheck the box before signing in to cancel.</li><li><strong>Website analytics:</strong> to count page views, the service uses a self-hosted Umami instance at <code>stats.mctl.ai</code>. Umami does not use cookies and does not store IP addresses in the clear: a session id is derived from the IP address and browser details, with a salt that changes monthly. It stores the page address, referrer, browser, operating system, device, screen size and language, plus the country, region and city derived from the IP address. Records are deleted after 2 years. This data is not shared with third parties.</li></ul><p>Data is stored in PostgreSQL on Hetzner servers in Germany. Daily backups are kept for 14 days in Cloudflare R2. Site traffic passes through Cloudflare. We do not sell data or share it with anyone other than these infrastructure providers and Yandex itself, whose API your requests go to.</p>",
       privacy_sec2_title: "Threat Model & Data Protection",
       privacy_sec2_desc: "<strong>Encryption At-Rest:</strong> All upstream credentials and cookies are encrypted with AES-256-GCM with the User ID used as Additional Authenticated Data (AAD), preventing cross-tenant substitution attacks.<br><br><strong>Architectural Disclosure:</strong> Under the MCP protocol architecture, our server acts as a trusted proxy between the AI client and the Yandex API. During a tool call, credentials are decrypted in volatile memory to make the outbound HTTPS request. We do not claim 'Zero-Knowledge', as any server-side proxy must process credentials in memory.",
       privacy_sec3_title: "Speaker Operations (Yandex Quasar)",

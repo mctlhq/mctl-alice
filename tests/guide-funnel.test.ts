@@ -31,6 +31,9 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     expect(count("untrusted")).toBe(0);
     expect((await log("copy")).status).toBe(204);
     expect(count("copy")).toBe(copy + 1);
+    const manual = count("manual_copy");
+    await log("manual_copy");
+    expect(count("manual_copy")).toBe(manual + 1);
     const oauth = count("oauth_start");
     const url = base + "/oauth/authorize?" + new URLSearchParams({
       client_id: "test", redirect_uri: "https://example.org/cb", response_type: "code",

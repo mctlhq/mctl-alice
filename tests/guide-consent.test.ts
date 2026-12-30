@@ -40,10 +40,12 @@ it.each(["allowed", "ignored", "throws", "unreadable"])("guide consent reflects 
   expect(cookie).toBe("");
 });
 
-it.each(["success", "offline", "server error", "pending failure", "pending success", "withdrawn"])("counts opted-in copies without referrer paths and retries failed delivery (%s)", async mode => {
+it.each(["success", "offline", "server error", "pending"])("dispatches each copy independently and never replays views (%s)", async mode => {
   const events: unknown[] = [];
-  let finish!: (response: { status: number }) => void;
-  const pending = mode.startsWith("pending") || mode === "withdrawn";
+  let manual!: (event: { isTrusted: boolean }) => void;
+  let show!: () => void;
+  let selected = "";
+  const field = { textContent: "", contains: (node: unknown) => node === field };
   let change!: () => void;
   let click!: () => Promise<void>;
   let denied = true;
@@ -51,18 +53,20 @@ it.each(["success", "offline", "server error", "pending failure", "pending succe
   const guide = { hidden: true, querySelector: () => input };
   const button = { addEventListener: (_: string, f: () => Promise<void>) => { click = f; } };
   const help = { hidden: true };
-  const nodes: Record<string, unknown> = { "guide-attribution": guide, "copy-url": button, "copy-help": help };
+  const nodes: Record<string, unknown> = { "mcp-url": field, "guide-attribution": guide, "copy-url": button, "copy-help": help };
   const document = {
     cookie: "", referrer: "https://google.com/search?q=secret", documentElement: { lang: "ru" },
-    getElementById: (id: string) => nodes[id], querySelectorAll: () => [], addEventListener() {},
+    getElementById: (id: string) => nodes[id], querySelectorAll: () => [], addEventListener(type: string, fn: typeof manual) { if (type === "copy") manual = fn; },
   };
   const window = {
-    location: { origin: "https://alice.mctl.ai" }, addEventListener() {},
+    location: { origin: "https://alice.mctl.ai" },
+    addEventListener(type: string, fn: () => void) { if (type === "pageshow") show = fn; },
+    getSelection: () => ({ anchorNode: field, focusNode: field, toString: () => selected, selectAllChildren() {} }),
     fetch: async (path: string, opts: unknown) => {
       events.push([path, opts]);
-      if (events.length === 2 && pending) return new Promise(resolve => { finish = resolve; });
-      if (events.length === 2 && mode === "offline") throw Error("offline");
-      return { status: events.length === 2 && mode === "server error" ? 503 : 204 };
+      if (mode === "pending") return new Promise(() => {});
+      if (mode === "offline") throw Error("offline");
+      return { status: mode === "server error" ? 503 : 204 };
     },
   };
   const navigator = { clipboard: { writeText: async () => { if (denied) throw Error("denied"); } } };
@@ -73,23 +77,21 @@ it.each(["success", "offline", "server error", "pending failure", "pending succe
   await click();
   expect(help.hidden).toBe(false);
   expect(events).toHaveLength(1);
-  await new Promise(resolve => setImmediate(resolve));
+  selected = "partial";
+  manual({ isTrusted: true });
+  selected = field.textContent;
+  manual({ isTrusted: false });
+  manual({ isTrusted: true });
+  show();
   denied = false;
   await click();
   await click();
   expect(help.hidden).toBe(true);
-  if (pending) {
-    expect(events).toHaveLength(2);
-    if (mode === "withdrawn") {
-      input.checked = false;
-      change();
-    }
-    finish({ status: mode === "pending success" ? 204 : 503 });
-  }
-  await new Promise(resolve => setImmediate(resolve));
-  if (pending) expect(events).toHaveLength(mode === "pending failure" ? 3 : 2);
+  input.checked = false;
+  change();
   await click();
-  const attempts = ["success", "pending success", "withdrawn"].includes(mode) ? ["view", "copy"] : ["view", "copy", "copy"];
+  manual({ isTrusted: true });
+  const attempts = ["view", "manual_copy", "copy", "copy"];
   expect(events).toEqual(attempts.map(step => ["/guide-event", {
     method: "POST", headers: { "X-Guide-Step": step }, keepalive: true,
     referrerPolicy: "origin", credentials: "same-origin",

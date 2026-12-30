@@ -1354,7 +1354,7 @@ export function createHttpServer(
       const source = guideSource(req.headers.cookie);
       if (!authRequired || req.headers.origin !== new URL(baseUrl).origin || !source) {
         res.writeHead(403);
-      } else if (step !== "view" && step !== "copy") {
+      } else if (step !== "view" && step !== "copy" && step !== "manual_copy") {
         res.writeHead(400);
       } else {
         guideSteps.inc({ source, step });

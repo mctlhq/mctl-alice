@@ -79,7 +79,7 @@ class Histogram {
 
 export const guideSteps = new Counter(
   "mctl_alice_guide_steps_total",
-  "Opt-in setup events, not unique users. OAuth starts require the same browser.",
+  "Best-effort opt-in events per document view, successful copy action, manual copy intent or signed-out OAuth start for a known client. Repeated actions count separately.",
 );
 export const httpRequests = new Counter(
   "mctl_alice_http_requests_total",

@@ -73,6 +73,12 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     expect(unavailable.headers.get("location")).toMatch(/^\/auth\/login/);
     expect(count("oauth_lookup_error")).toBe(failures + 1);
     expect(count("oauth_start")).toBe(oauth);
+    const stalled = vi.spyOn(oauthStorage, "getClient").mockImplementationOnce(() => new Promise(() => {}) as never);
+    const timedOut = await fetch(url, opts);
+    stalled.mockRestore();
+    expect(timedOut.headers.get("location")).toMatch(/^\/auth\/login/);
+    expect(count("oauth_lookup_error")).toBe(failures + 2);
+    expect(count("oauth_start")).toBe(oauth);
     const result = await fetch(url, opts);
     expect(result.headers.get("location")).toMatch(/^\/auth\/login/);
     expect(count("oauth_start")).toBe(oauth + 1);

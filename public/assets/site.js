@@ -27,6 +27,13 @@
   // action immediately, even if an earlier POST is pending during navigation.
   // Never replay an ambiguous delivery or persist identifiers for retries.
   var consentRevision = 0;
+  function sharedRevision(advance) {
+    try {
+      var value = Number(window.localStorage.getItem(revisionKey)) || 0;
+      if (advance) window.localStorage.setItem(revisionKey, String((value + 1) % 65536));
+      return value;
+    } catch (_) { return null; }
+  }
   function activeGuideCookie() {
     try {
       return document.cookie.split(/;\s*/).find(function (entry) {
@@ -74,17 +81,16 @@
     }
     syncConsent();
     window.addEventListener("pageshow", syncConsent);
-    // Send an invalidation only, never the source, URL or a visitor ID.
-    var consentChannel;
-    try {
-      if (window.BroadcastChannel) {
-        consentChannel = new window.BroadcastChannel("alice-guide-consent-v2");
-        consentChannel.onmessage = function () {
-          consentRevision++;
-          syncConsent();
-        };
+    // Synchronously compare a small local revision across tabs. Storage
+    // notifications alone can arrive after the clipboard promise resolves.
+    // Never send the revision or store any source, URL or timestamps.
+    var revisionKey = "alice-guide-consent-revision";
+    window.addEventListener("storage", function (event) {
+      if (event.key === revisionKey || event.key === null) {
+        consentRevision++;
+        syncConsent();
       }
-    } catch (_) { /* Storage partitioning can disable cross-tab messages. */ }
+    });
     window.addEventListener("pagehide", function () { consentRevision++; });
     consent.addEventListener("change", function () {
       consentRevision++;
@@ -95,7 +101,7 @@
           "; Path=/; Secure; SameSite=Lax";
       } catch (_) { /* Some browsers throw, others silently ignore a blocked write. */ }
       syncConsent();
-      if (consentChannel) consentChannel.postMessage("changed");
+      sharedRevision(true);
       if (requested && !consent.checked) guide.hidden = true;
     });
   }
@@ -130,6 +136,7 @@
       try {
         var revision = consentRevision;
         var granted = consent && consent.checked && activeGuideCookie();
+        var shared = granted ? sharedRevision(false) : null;
         await navigator.clipboard.writeText(mcpUrl);
       } catch (_) {
         manualCopy();
@@ -142,7 +149,8 @@
         copy.textContent = document.documentElement.lang === "ru" ? "Скопировать" : "Copy";
         copyTimer = null;
       }, 1600);
-      if (granted && revision === consentRevision && granted === activeGuideCookie()) countGuideStep("copy");
+      if (granted && revision === consentRevision && shared !== null &&
+          shared === sharedRevision(false) && granted === activeGuideCookie()) countGuideStep("copy");
     });
   } else if (copy) {
     copy.hidden = true;

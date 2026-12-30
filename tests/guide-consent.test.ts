@@ -58,12 +58,9 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
     cookie: "__Host-alice_guide=ru-google", referrer: "https://google.com/search?q=secret", documentElement: { lang: "ru" },
     getElementById: (id: string) => nodes[id], querySelectorAll: () => [], addEventListener(type: string, fn: typeof manual) { if (type === "copy") manual = fn; },
   };
-  let otherTab!: () => void;
+  let shared = "0";
   const window = {
-    BroadcastChannel: class {
-      set onmessage(fn: () => void) { otherTab = fn; }
-      postMessage() {}
-    },
+    localStorage: { getItem: () => shared, setItem: (_: string, value: string) => { shared = value; } },
     location: { origin: "https://alice.mctl.ai" },
     addEventListener(type: string, fn: () => void) { if (type === "pageshow") show = fn; },
     getSelection: () => ({ anchorNode: field, focusNode: field, toString: () => selected, selectAllChildren() {} }),
@@ -90,8 +87,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
   change();
   await interrupted;
   const fromAnotherTab = click();
-  otherTab();
-  otherTab();
+  shared = String(Number(shared) + 2); // Same cookie, storage events still queued.
   await fromAnotherTab;
   denied = true;
   await click();

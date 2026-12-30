@@ -81,6 +81,28 @@ describe("/auth/callback code exchange persistence", () => {
     }
   });
 
+  it("offers attribution only after first registration and never on a subsequent login", async () => {
+    const storage = new OAuthStorage(":memory:");
+    server = await startServer(18897, true, storage);
+    const origin = "http://localhost:18897";
+    const cookie = "__Host-alice_guide_v2=ru-google";
+    for (const first of [true, false]) {
+      const flow = crypto.randomUUID();
+      const login = await realFetch(origin + "/auth/login?guide_flow=" + flow, {
+        method: "POST", headers: { origin, cookie }, redirect: "manual",
+      });
+      const state = new URL(login.headers.get("refresh")!.split("url=")[1]).searchParams.get("state");
+      const loginCookie = login.headers.get("set-cookie")!.split(";")[0];
+      const result = await realFetch(origin + "/auth/callback?code=abc&state=" + state, {
+        headers: { cookie: cookie + "; " + loginCookie }, redirect: "manual",
+      });
+      expect(result.status).toBe(first ? 200 : 302);
+      if (first) expect(await result.text()).toContain('data-flow="' + flow + '"');
+      expect(storage["db"].prepare("SELECT guide_source FROM users").get()).toEqual({ guide_source: null });
+    }
+    storage.close();
+  });
+
   it("does not write the user's tokens to .env or the Keychain when authRequired is true", async () => {
     const port = 8197;
     server = await startServer(port, true);

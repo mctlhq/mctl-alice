@@ -14,8 +14,9 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     const base = "http://127.0.0.1:" + (server.address() as import("node:net").AddressInfo).port;
     const cookie = "__Host-alice_guide_v2=ru-google";
     const count = (step: string) => guideSteps.get({ source: "ru-google", step });
+    const flow = crypto.randomUUID();
     const log = (step: string, consent = cookie, from = origin) => fetch(base + "/guide-event", {
-      method: "POST", headers: { cookie: consent, origin: from, "X-Guide-Step": step },
+      method: "POST", headers: { cookie: consent, origin: from, "X-Guide-Step": step, "X-Guide-Flow": flow },
     });
     const html = await (await fetch(base + "/ru/setup", { headers: { accept: "text/html" } })).text();
     for (const id of ["setup-chatgpt", "setup-claude", "setup-check"]) {
@@ -50,7 +51,7 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     });
     const opts = { headers: { cookie, origin }, method: "POST", redirect: "manual" } as const;
     const login = (address: string, options: RequestInit) => fetch(
-      base + "/auth/login?return_to=" + encodeURIComponent(address.slice(base.length)), options);
+      base + "/auth/login?guide_flow=" + flow + "&return_to=" + encodeURIComponent(address.slice(base.length)), options);
     const browser = { headers: { cookie, accept: "text/html" }, redirect: "manual" } as const;
     const redirect = await fetch(url, browser);
     const entry = base + redirect.headers.get("location");
@@ -103,11 +104,13 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     const expires = Date.now() + 30000;
     oauthStorage.saveWebSession("fixture-session", user.id, expires);
     oauthStorage.saveBrowserTransaction("guide-registration:fixture-session", JSON.stringify({
-      userId: user.id, createdAt: 1, expires, guide: "ru-google",
+      userId: user.id, createdAt: 1, flow, expires, guide: "ru-google",
     }), expires);
     const session = "; mctl_session=fixture-session";
     expect((await log("registration", stopped + session)).status).toBe(403);
-    expect((await log("registration", cookie + session)).status).toBe(204);
+    const attached = await log("registration", cookie + session);
+    expect(attached.status).toBe(204);
+    expect(attached.headers.has("set-cookie")).toBe(false);
     expect((await log("registration", cookie + session)).status).toBe(403);
     expect(oauthStorage["db"].prepare("SELECT guide_source FROM users").get()).toEqual({ guide_source: "ru-google" });
   } finally {

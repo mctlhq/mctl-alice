@@ -531,12 +531,13 @@ export function confirmedGuideSource(confirmed: GuideSource | undefined, cookie?
 // Only server-built same-origin paths are accepted. A blocked script
 // follows the ordinary sign-in path without forwarding any guide label.
 function sendGuideCheck(res: http.ServerResponse, target: string): void {
+  const flow = randomUUID();
   const fallback = escapeHtml(target + "&skip_guide=1");
   res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
     "Referrer-Policy": "origin", "X-Robots-Tag": "noindex" });
   res.end(`<!doctype html><html><head><meta charset="utf-8"><title>Yandex ID</title>
     <meta http-equiv="refresh" content="2;url=${fallback}"></head><body>
-    <form id="guide-login" method="post" action="${escapeHtml(target)}"></form>
+    <form id="guide-login" data-flow="${flow}" method="post" action="${escapeHtml(target)}&amp;guide_flow=${flow}"></form>
     <a id="continue-login" href="${fallback}">Yandex ID →</a>
     <script src="/assets/guide-login.js?v=${VERSION}"></script></body></html>`);
 }
@@ -933,9 +934,9 @@ export function createHttpServer(
 
   const browserTransactions = new BrowserTransactions<{ browser: string; expires: number }>(oauthStorage, "consent");
   const pendingRegistration = new BrowserTransactions<{
-    expires: number; createdAt: number; userId: string; guide: GuideSource;
+    expires: number; createdAt: number; userId: string; flow: string; guide: GuideSource;
   }>(oauthStorage, "guide-registration");
-  const loginTransactions = new BrowserTransactions<{ browser: string; expires: number; returnTo: string; guide?: GuideSource }>(oauthStorage, "login");
+  const loginTransactions = new BrowserTransactions<{ browser: string; expires: number; returnTo: string; flow?: string; guide?: GuideSource }>(oauthStorage, "login");
   /** The unexpired sign-in `state` names, if this browser started it. */
   async function liveLoginTransaction(state: string | null | undefined, req: http.IncomingMessage) {
     const transaction = state ? await loginTransactions.get(state) : undefined;
@@ -1383,13 +1384,13 @@ export function createHttpServer(
       } else if (source && step === "registration") {
         const session = browserId(req);
         const pending = session && await pendingRegistration.get(session);
-        if (!pending || pending.expires <= Date.now() || pending.guide !== source ||
+        if (!pending || pending.expires <= Date.now() || pending.guide !== source || pending.flow !== req.headers["x-guide-flow"] ||
             (await oauthStorage.getWebSession(session))?.userId !== pending.userId) {
           res.writeHead(403);
         } else {
           await pendingRegistration.delete(session);
           await oauthStorage.attributeRegistration?.(pending.userId, pending.createdAt, source);
-          res.writeHead(204, { "Set-Cookie": "__Host-alice_guide_v2=; Max-Age=0; Path=/; Secure; SameSite=Lax" });
+          res.writeHead(204);
         }
       } else if (!source || step !== "view" && step !== "copy" && step !== "manual_copy") {
         res.writeHead(400);
@@ -2345,7 +2346,8 @@ export function createHttpServer(
         sendGuideCheck(res, target);
         return;
       }
-      const source = req.method === "POST" && req.headers.origin === new URL(baseUrl).origin ? candidate : undefined;
+      const flow = url.searchParams.get("guide_flow") ?? "";
+      const source = /^[a-f0-9-]{36}$/.test(flow) && req.method === "POST" && req.headers.origin === new URL(baseUrl).origin ? candidate : undefined;
       if (source && returnTo.startsWith("/oauth/authorize?")) {
         // Only count well-formed starts for a known client. Never resolve
         // remote metadata before login just to collect a metric.
@@ -2381,7 +2383,7 @@ export function createHttpServer(
           }
         }
       }
-      await loginTransactions.set(state, { browser, expires: Date.now() + 600000, returnTo, guide: source });
+      await loginTransactions.set(state, { browser, expires: Date.now() + 600000, returnTo, guide: source, flow: source ? flow : undefined });
       res.setHeader("Set-Cookie", `mctl_login=${browser}; Path=/; ${baseUrl.startsWith("https:") ? "Secure; " : ""}HttpOnly; SameSite=Lax; Max-Age=600`);
       const oauthUrl = buildOAuthUrl(clientId, redirectUri, responseType, state);
       if (source) return sendClientRedirect(res, oauthUrl);
@@ -2396,6 +2398,7 @@ export function createHttpServer(
       const code = url.searchParams.get("code");
       const error = url.searchParams.get("error");
       let loginReturnTo: string | undefined;
+      let loginFlow: string | undefined;
       let loginGuide: GuideSource | undefined;
       // Self-hosted, the implicit flow returns its state in the fragment, so
       // only a code is checked here; /auth/save-token checks the fragment's.
@@ -2407,6 +2410,7 @@ export function createHttpServer(
         }
         await loginTransactions.delete(state!);
         loginReturnTo = transaction.returnTo;
+        loginFlow = transaction.flow;
         loginGuide = authRequired ? confirmedGuideSource(transaction.guide, req.headers.cookie) : undefined;
       }
       const isPending = Boolean(state && await oauthStorage.getPendingAuth(state));
@@ -2513,23 +2517,20 @@ export function createHttpServer(
           const webSessionId = randomUUID();
           await oauthStorage.saveWebSession(webSessionId, userId, Date.now() + 30 * 86400 * 1000);
           res.appendHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
-          if (loginGuide && registeredAt && loginReturnTo) {
+          if (loginFlow && loginGuide && registeredAt && loginReturnTo) {
             try {
               await pendingRegistration.set(webSessionId, {
-                expires: Date.now() + 30000, userId, createdAt: registeredAt, guide: loginGuide,
+                expires: Date.now() + 30000, userId, createdAt: registeredAt, guide: loginGuide, flow: loginFlow,
               });
               const next = escapeHtml(loginReturnTo);
               res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
                 "Referrer-Policy": "origin", "X-Robots-Tag": "noindex" });
               res.end(`<!doctype html><html><head><meta charset="utf-8"><title>Alice</title>
                 <meta http-equiv="refresh" content="2;url=${next}"></head><body>
-                <a id="continue-login" href="${next}">Alice →</a>
+                <a id="continue-login" data-flow="${escapeHtml(loginFlow)}" href="${next}">Alice →</a>
                 <script src="/assets/guide-login.js?v=${VERSION}"></script></body></html>`);
               return;
             } catch { /* An unavailable analytics store must not fail login. */ }
-          }
-          if (guideSource(req.headers.cookie)) {
-            res.appendHeader("Set-Cookie", "__Host-alice_guide_v2=; Max-Age=0; Path=/; Secure; SameSite=Lax");
           }
 
           if (loginReturnTo) { res.writeHead(302, { Location: loginReturnTo }); res.end(); return; }
@@ -2654,9 +2655,6 @@ export function createHttpServer(
 
           const webSessionId = randomUUID();
           await oauthStorage.saveWebSession(webSessionId, userId, Date.now() + 30 * 86400 * 1000);
-          if (guideSource(req.headers.cookie)) {
-            res.appendHeader("Set-Cookie", "__Host-alice_guide_v2=; Max-Age=0; Path=/; Secure; SameSite=Lax");
-          }
           res.appendHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
 
           res.writeHead(200, { "Content-Type": "application/json" });

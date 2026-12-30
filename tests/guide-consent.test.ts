@@ -40,8 +40,10 @@ it.each(["allowed", "ignored", "throws", "unreadable"])("guide consent reflects 
   expect(cookie).toBe("");
 });
 
-it.each(["success", "offline", "server error"])("counts opted-in copies without referrer paths and retries failed delivery (%s)", async mode => {
+it.each(["success", "offline", "server error", "pending failure", "pending success", "withdrawn"])("counts opted-in copies without referrer paths and retries failed delivery (%s)", async mode => {
   const events: unknown[] = [];
+  let finish!: (response: { status: number }) => void;
+  const pending = mode.startsWith("pending") || mode === "withdrawn";
   let change!: () => void;
   let click!: () => Promise<void>;
   let denied = true;
@@ -58,6 +60,7 @@ it.each(["success", "offline", "server error"])("counts opted-in copies without 
     location: { origin: "https://alice.mctl.ai" }, addEventListener() {},
     fetch: async (path: string, opts: unknown) => {
       events.push([path, opts]);
+      if (events.length === 2 && pending) return new Promise(resolve => { finish = resolve; });
       if (events.length === 2 && mode === "offline") throw Error("offline");
       return { status: events.length === 2 && mode === "server error" ? 503 : 204 };
     },
@@ -75,9 +78,18 @@ it.each(["success", "offline", "server error"])("counts opted-in copies without 
   await click();
   await click();
   expect(help.hidden).toBe(true);
+  if (pending) {
+    expect(events).toHaveLength(2);
+    if (mode === "withdrawn") {
+      input.checked = false;
+      change();
+    }
+    finish({ status: mode === "pending success" ? 204 : 503 });
+  }
   await new Promise(resolve => setImmediate(resolve));
+  if (pending) expect(events).toHaveLength(mode === "pending failure" ? 3 : 2);
   await click();
-  const attempts = mode === "success" ? ["view", "copy"] : ["view", "copy", "copy"];
+  const attempts = ["success", "pending success", "withdrawn"].includes(mode) ? ["view", "copy"] : ["view", "copy", "copy"];
   expect(events).toEqual(attempts.map(step => ["/guide-event", {
     method: "POST", headers: { "X-Guide-Step": step }, keepalive: true,
     referrerPolicy: "origin", credentials: "same-origin",

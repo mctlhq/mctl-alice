@@ -25,7 +25,12 @@
   var guide = document.getElementById("guide-attribution");
   var counted = {};
   async function countGuideStep(step) {
-    if (!guide || !consent || !consent.checked || counted[step] || !window.fetch) return;
+    if (!guide || !consent || !consent.checked || !window.fetch) return;
+    // Coalesce another interaction during delivery. Retry only on failure.
+    if (counted[step]) {
+      if (counted[step] === "pending") counted[step] = "queued";
+      return;
+    }
     counted[step] = "pending";
     try {
       var response = await window.fetch("/guide-event", {
@@ -36,7 +41,11 @@
     } catch (_) {
       // The next interaction can retry a failed delivery.
     } finally {
-      if (counted[step] === "pending") delete counted[step];
+      if (counted[step] !== "sent") {
+        var retry = counted[step] === "queued";
+        delete counted[step];
+        if (retry) countGuideStep(step);
+      }
     }
   }
   if (guide && origin === "https://alice.mctl.ai") {
@@ -65,6 +74,11 @@
     window.addEventListener("pageshow", syncConsent);
     consent.addEventListener("change", function () {
       var requested = consent.checked;
+      if (!requested) {
+        Object.keys(counted).forEach(function (step) {
+          if (counted[step] === "queued") counted[step] = "pending";
+        });
+      }
       var label = document.documentElement.lang + "-" + source;
       try {
         document.cookie = cookieName + (requested ? label + "; Max-Age=1800" : "; Max-Age=0") +

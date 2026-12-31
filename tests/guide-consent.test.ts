@@ -48,10 +48,10 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     setInterval(fn: () => void) { tick = fn; },
     localStorage: {
       removeItem: () => { revision = ""; },
-      getItem: (key: string) => key.endsWith("-receipt") ? receipt : key.endsWith("-withdrawal") ? withdrawal : revision,
+      getItem: (key: string) => key.startsWith("alice-withdrawal-receipt-") ? receipt : key.endsWith("-withdrawal") ? withdrawal : revision,
       setItem(_: string, value: string) {
         if (mode === "quota") throw Error("quota");
-        if (_.endsWith("-receipt")) receipt = value;
+        if (_.startsWith("alice-withdrawal-receipt-")) receipt = value;
         else if (_.endsWith("-withdrawal")) withdrawal = value;
         else revision = value;
       },
@@ -102,7 +102,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
   input.checked = false;
   await change();
   expect(cookie).not.toContain("__Host-alice_guide_v2=");
-  if (mode === "quota") expect(cookie).toMatch(/^__Host-alice_receipt=/);
+  expect(cookie).toBe("");
 });
 
 it.each(["success", "offline", "server error", "pending"])("dispatches each copy independently and never replays views (%s)", async mode => {
@@ -144,7 +144,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
       if (swapOnDispatch) shared = crypto.randomUUID();
       return run({});
     } } },
-    localStorage: { removeItem: () => { shared = ""; }, getItem: (key: string) => key.endsWith("-receipt") ? receipt : key.endsWith("-withdrawal") ? withdrawal : shared, setItem: (key: string, value: string) => { if (key.endsWith("-receipt")) receipt = value; else if (key.endsWith("-withdrawal")) withdrawal = value; else shared = value; } },
+    localStorage: { removeItem: () => { shared = ""; }, getItem: (key: string) => key.startsWith("alice-withdrawal-receipt-") ? receipt : key.endsWith("-withdrawal") ? withdrawal : shared, setItem: (key: string, value: string) => { if (key.startsWith("alice-withdrawal-receipt-")) receipt = value; else if (key.endsWith("-withdrawal")) withdrawal = value; else shared = value; } },
     location: { origin: "https://alice.mctl.ai" },
     addEventListener(type: string, fn: () => void) { if (type === "pageshow") show = fn; },
     getSelection: () => ({ anchorNode: field, focusNode: field, toString: () => selected, selectAllChildren() {} }),
@@ -314,6 +314,7 @@ it.each([false, true])("persists a failed withdrawal warning without replaying u
   expect(openTab().warning.hidden).toBe(false);
   success = true;
   await openTab().handlers.change();
+  if (quota) expect([...cookies.keys()].some(key => key.startsWith("__Host-alice_receipt_"))).toBe(true);
   await first.handlers.focus();
   expect(first.warning.hidden).toBe(true);
 });

@@ -87,7 +87,7 @@
     // Independent of the grant, so a later withdrawal cannot be overwritten
     // by an opt-in that has started reading cookies but not yet reserved.
     var withdrawalKey = "alice-withdrawal";
-    var receiptKey = "alice-withdrawal-receipt";
+    var receiptKey = "alice-withdrawal-receipt-";
     function withdrawalVersion() {
       try {
         var fallback = document.cookie.split(/;\s*/).find(function (entry) { return entry.startsWith("__Host-alice_retry=!"); });
@@ -105,8 +105,8 @@
       if (version === null) return true;
       if (!version) return false;
       try {
-        return window.localStorage.getItem(receiptKey) !== version &&
-          !document.cookie.split(/;\s*/).includes("__Host-alice_receipt=" + version);
+        return window.localStorage.getItem(receiptKey + version) !== "1" &&
+          !document.cookie.split(/;\s*/).includes("__Host-alice_receipt_" + version + "=1");
       } catch (_) { return true; }
     }
     var withdrawalPending = unconfirmedWithdrawal();
@@ -125,6 +125,7 @@
         try {
           if (value) {
             var before = window.localStorage.getItem(withdrawalKey) || "";
+            if (before && !/^![a-f0-9-]{16}$/.test(before)) return null;
             document.cookie = "__Host-alice_retry=" + value + "; Max-Age=2592000; Path=/; Secure; SameSite=Lax";
             var stored = withdrawalVersion();
             if (stored === before + "~" + value) return stored;
@@ -174,11 +175,11 @@
     // notifications alone can arrive after the clipboard promise resolves.
     // Never send the revision or store any source, URL or timestamps.
     window.addEventListener("storage", function (event) {
-      if (event.key === withdrawalKey || event.key === receiptKey) {
+      if (event.key === withdrawalKey || event.key?.startsWith(receiptKey)) {
         withdrawalPending = unconfirmedWithdrawal();
         if (withdrawalStatus) withdrawalStatus.hidden = true;
       }
-      if (event.key === revisionKey || event.key === withdrawalKey || event.key === receiptKey || event.key === null) {
+      if (event.key === revisionKey || event.key === withdrawalKey || event.key?.startsWith(receiptKey) || event.key === null) {
         consentRevision++;
         syncConsent();
       }
@@ -211,7 +212,12 @@
       consent.checked = false;
       try { window.localStorage.removeItem(revisionKey); } catch (_) { /* Still clear the cookie. */ }
       var sequence = ++latestWithdrawal;
+      var previous = withdrawalVersion();
       var attempt = markWithdrawal();
+      if (attempt && previous && /^[!a-f0-9~-]{1,36}$/.test(previous) && previous !== attempt) {
+        try { window.localStorage.removeItem(receiptKey + previous); } catch (_) {}
+        try { document.cookie = "__Host-alice_receipt_" + previous + "=; Max-Age=0; Path=/; Secure; SameSite=Lax"; } catch (_) {}
+      }
       unrecordedWithdrawal = attempt === null;
       // Catch a grant racing the first removal and marker invalidation.
       if (activeGuideCookie()) clearGrant();
@@ -237,9 +243,14 @@
         if (!withdrawalPending && attempt && attempt === withdrawalVersion()) {
           // A response can acknowledge only its own revision. Never overwrite
           // the withdrawal key, even if a different tab changes it mid-write.
-          try { window.localStorage.setItem(receiptKey, attempt); }
+          try { window.localStorage.setItem(receiptKey + attempt, "1"); }
           catch (_) {
-            document.cookie = "__Host-alice_receipt=" + attempt + "; Max-Age=2592000; Path=/; Secure; SameSite=Lax";
+            document.cookie = "__Host-alice_receipt_" + attempt + "=1; Max-Age=2592000; Path=/; Secure; SameSite=Lax";
+          }
+          if (!stillCurrent()) {
+            try { window.localStorage.removeItem(receiptKey + attempt); } catch (_) {}
+            document.cookie = "__Host-alice_receipt_" + attempt + "=; Max-Age=0; Path=/; Secure; SameSite=Lax";
+            return;
           }
           withdrawalPending = unconfirmedWithdrawal();
         }
@@ -267,15 +278,16 @@
           syncConsent();
         });
       }
-      // Reserve this request synchronously while there is no active cookie.
-      // Withdrawal deletes the reservation, including in a different tab.
+      // Only the exclusive holder can reserve or publish a grant. While
+      // waiting, any withdrawal changes the captured baseline.
       if (!locks || baseline === null || withdrawalPending || unconfirmedWithdrawal()) return syncConsent();
-      if (activeGuideCookie() || baseline !== withdrawalVersion()) return syncConsent();
-      var marker = sharedRevision(true);
-      if (!marker) return syncConsent();
+      var requestRevision = consentRevision;
       async function apply() {
         try {
-          if (baseline !== withdrawalVersion() || marker !== sharedRevision(false)) return;
+          if (requestRevision !== consentRevision || activeGuideCookie() ||
+              baseline !== withdrawalVersion() || unconfirmedWithdrawal()) return;
+          var marker = sharedRevision(true);
+          if (!marker || baseline !== withdrawalVersion() || marker !== sharedRevision(false)) return;
           if (stopped()) {
             document.cookie = stopName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
             if (stopped()) return;

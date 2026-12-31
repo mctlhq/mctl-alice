@@ -1,6 +1,8 @@
 // No source, marker, token or client URL is copied into the form.
 // Without an active local grant the plain sign-in link skips analytics.
 (async function () {
+  var next = document.getElementById("continue-login");
+  var fallback = next.href;
   try {
     var key = "alice-guide-login";
     var marker = window.localStorage.getItem("alice-guide-consent-revision");
@@ -26,6 +28,12 @@
           if (!granted()) return;
           // A single navigation owns login. No fetch timeout or concurrent
           // refresh can consume a second login slot while storage is slow.
+          // Disable the manual fallback too: a second navigation could
+          // cancel this POST after its login slot was already consumed.
+          next.removeAttribute("href");
+          window.addEventListener("pageshow", function (event) {
+            if (event.persisted) next.href = fallback;
+          });
           form.submit();
           submitted = true;
           return;
@@ -60,5 +68,5 @@
       });
     }
   } catch (_) { /* Storage blocked: continue without attribution. */ }
-  if (!submitted) window.location.replace(document.getElementById("continue-login").href);
+  if (!submitted) window.location.replace(fallback);
 })();

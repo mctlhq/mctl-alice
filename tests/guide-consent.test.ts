@@ -218,6 +218,7 @@ it.each(["active", "pending", "fallback", "withdrawn", "blocked", "busy", "renew
       await run(mode === "busy" ? null : {});
       locked = false;
     } } },
+    addEventListener() {},
     sessionStorage: { setItem() {} },
     localStorage: { getItem(key: string) {
       if (key === "alice-withdrawal") return mode === "pending" ? "!pending" : null;
@@ -231,7 +232,8 @@ it.each(["active", "pending", "fallback", "withdrawn", "blocked", "busy", "renew
       return { ok: true, json: async () => ({ url: "https://oauth.yandex.ru/authorize" }) };
     },
   };
-  const document = { cookie: mode === "fallback" ? "__Host-alice_retry=!test" : "", getElementById: () => ({ dataset: { flow: "flow" }, href: "skip", submit: () => actions.push(locked ? "submit" : "unlocked") }) };
+  const next = { href: "skip", removeAttribute() { this.href = ""; } };
+  const document = { cookie: mode === "fallback" ? "__Host-alice_retry=!test" : "", getElementById: (id: string) => id === "continue-login" ? next : ({ dataset: { flow: "flow" }, submit: () => actions.push(locked && !next.href ? "submit" : "unlocked") }) };
   await vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"),
     { window, document, setTimeout, clearTimeout, AbortController, URL });
   expect(actions).toEqual(mode === "active" ? ["submit"] : ["skip"]);

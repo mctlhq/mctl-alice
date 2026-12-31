@@ -296,10 +296,12 @@ export class PostgresStorage implements IStorage {
 
   // --- Users & Credentials ---
 
-  async guideStatus(id: string): Promise<string> {
+  async guideStatus(sessionId: string): Promise<string> {
     const { rows: [row] } = await this.guideQuery(
-      "SELECT guide_source, guide_revoked FROM users WHERE id = $1", [id], Date.now() + 200, true);
-    return row?.guide_source ? "active" : row?.guide_revoked ? "revoked" : "none";
+      `SELECT u.guide_source, u.guide_revoked FROM web_sessions s JOIN users u ON u.id = s.user_id
+       WHERE s.session_hash IN ($1, $2) AND s.expires_at >= extract(epoch FROM clock_timestamp()) * 1000`,
+      secretLookupKeys(sessionId), Date.now() + 200, true);
+    return !row ? "signed-out" : row.guide_source ? "active" : row.guide_revoked ? "revoked" : "none";
   }
 
   async revokeGuideAttribution(id: string): Promise<void> {

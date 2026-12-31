@@ -552,6 +552,8 @@
       oauth_retention_revoke: "You can revoke the app's access or delete your account at any time on your account page; backups are kept for about 14 days.",
       oauth_btn_approve: "Authorize Access",
       oauth_btn_deny: "Cancel",
+      oauth_signin_title: "Sign in with Yandex ID",
+      oauth_signin_lead: "If Yandex ID does not open, use the button to continue.",
       oauth_continue_title: "Returning to the application",
       oauth_continue_lead: "You are being sent back to the application. If nothing happens, use the button.",
       oauth_continue_link: "Continue",

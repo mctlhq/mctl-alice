@@ -467,10 +467,12 @@ export class OAuthStorage implements IStorage {
     ).changes === 1;
   }
 
-  guideStatus(id: string): string {
-    const row = this.db.prepare("SELECT guide_source, guide_revoked FROM users WHERE id = ?").get(id) as
+  guideStatus(sessionId: string): string {
+    const row = this.db.prepare(`SELECT u.guide_source, u.guide_revoked FROM web_sessions s
+      JOIN users u ON u.id = s.user_id WHERE s.session_hash = ? AND s.expires_at >= unixepoch('subsec') * 1000`
+    ).get(hashToken(sessionId)) as
       { guide_source: string | null; guide_revoked: number } | undefined;
-    return row?.guide_source ? "active" : row?.guide_revoked ? "revoked" : "none";
+    return !row ? "signed-out" : row.guide_source ? "active" : row.guide_revoked ? "revoked" : "none";
   }
 
   revokeGuideAttribution(id: string): void {

@@ -142,6 +142,8 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     expect((await log("registration", cookie + session)).status).toBe(403);
     expect(oauthStorage["db"].prepare("SELECT guide_source FROM users").get()).toEqual({ guide_source: "ru-google" });
     expect((await log("status", session.slice(2), "https://example.org")).status).toBe(403);
+    oauthStorage.saveWebSession("missing-account", "deleted", expires);
+    expect(oauthStorage.guideStatus("missing-account")).toBe("signed-out");
     const readStatus = oauthStorage.guideStatus;
     Object.assign(oauthStorage, { guideStatus: undefined });
     expect((await log("status", session.slice(2))).status).toBe(503);
@@ -248,6 +250,7 @@ it.each(["script", "fallback", "throttled"])("uses one login slot for a guided s
       });
       expect(response.status).toBe(200);
       expect(response.headers.get("refresh")).toContain("https://oauth.yandex.ru/");
+      expect(await response.text()).toContain("If Yandex ID does not open");
     } else {
       expect((await get(mode === "fallback" ? "?skip_guide=1" : "")).status).toBe(302);
     }

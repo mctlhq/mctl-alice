@@ -450,7 +450,7 @@ export function formActionSourceFor(redirectUri: string): string | undefined {
  * (native app callbacks) keep the plain redirect: a refresh to a custom scheme
  * is not reliably followed.
  */
-function sendClientRedirect(res: http.ServerResponse, redirectUrl: string): void {
+function sendClientRedirect(res: http.ServerResponse, redirectUrl: string, signingIn = false): void {
   let protocol = "";
   try {
     protocol = new URL(redirectUrl).protocol;
@@ -469,11 +469,14 @@ function sendClientRedirect(res: http.ServerResponse, redirectUrl: string): void
     Refresh: `0;url=${redirectUrl}`,
   });
   res.end(renderAuthPage({
-    title: "mctl-alice — Возврат в приложение",
-    titleKey: "oauth_continue_title",
+    title: signingIn ? "mctl-alice — Yandex ID" : "mctl-alice — Возврат в приложение",
+    titleKey: signingIn ? "oauth_signin_title" : "oauth_continue_title",
     contentHtml: `
+            ${signingIn ? `
+            <h2 data-i18n="oauth_signin_title">Вход через Яндекс ID</h2>
+            <p class="s-de799f" data-i18n="oauth_signin_lead">Если страница Яндекс ID не открылась, нажмите кнопку.</p>` : `
             <h2 data-i18n="oauth_continue_title">Возврат в приложение</h2>
-            <p class="s-de799f" data-i18n="oauth_continue_lead">Сейчас вы вернётесь в приложение. Если этого не произошло, нажмите кнопку.</p>
+            <p class="s-de799f" data-i18n="oauth_continue_lead">Сейчас вы вернётесь в приложение. Если этого не произошло, нажмите кнопку.</p>`}
             <p><a href="${escapeHtml(redirectUrl)}" class="mx-button" rel="noreferrer" data-i18n="oauth_continue_link">Продолжить</a></p>
           `,
   }));
@@ -1409,10 +1412,8 @@ export function createHttpServer(
         res.setHeader("Cache-Control", "private, no-store");
         try {
           const session = browserId(req);
-          const current = session && await guideDeadline(oauthStorage.getWebSession(session, Date.now() + 200));
-          if (current && !oauthStorage.guideStatus) throw new Error("Guide status unavailable");
-          const status = current
-            ? await guideDeadline(oauthStorage.guideStatus!(current.userId)) : "signed-out";
+          if (session && !oauthStorage.guideStatus) throw new Error("Guide status unavailable");
+          const status = session ? await guideDeadline(oauthStorage.guideStatus!(session)) : "signed-out";
           res.writeHead(204, { "X-Guide-Status": status });
         } catch {
           res.writeHead(503);
@@ -2471,7 +2472,7 @@ export function createHttpServer(
       if (guidedPost) {
         // A fresh navigation avoids applying the form's same-origin CSP to
         // Yandex's redirects. Never retry a slow sign-in as another login.
-        sendClientRedirect(res, oauthUrl);
+        sendClientRedirect(res, oauthUrl, true);
         return;
       }
       res.writeHead(302, { Location: oauthUrl });

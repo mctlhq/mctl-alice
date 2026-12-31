@@ -374,6 +374,18 @@ export class PostgresStorage implements IStorage {
         } catch { discard = ambiguous = true; }
         return false;
       }
+      const verify = async (accepted: boolean) => {
+        if (!accepted || live()) return accepted;
+        // A disconnect can also arrive during the final confirmation.
+        // Release first so reconciliation works with a one-connection pool.
+        if (!released) {
+          client.release();
+          released = true;
+        }
+        await this.pool.query("UPDATE users SET guide_source = NULL, guide_pending_until = NULL WHERE id = $1 AND created_at = $2 AND guide_source = $3",
+          [id, createdAt, source]);
+        return false;
+      };
       // The database confirmation is the decision point. A later opt-out
       // always clears the source in the same row, even if this response is lost.
       try {
@@ -381,7 +393,7 @@ export class PostgresStorage implements IStorage {
           WHERE id = $1 AND created_at = $2 AND guide_source = $3 AND NOT guide_revoked
           AND guide_pending_until > clock_timestamp() AND clock_timestamp() < to_timestamp($4::double precision / 1000)`,
           [id, createdAt, source, until]);
-        return confirmed.rowCount === 1;
+        return verify(confirmed.rowCount === 1);
       } catch {
         client.release(true);
         released = true;
@@ -390,7 +402,7 @@ export class PostgresStorage implements IStorage {
         const outcome = await this.pool.query(`SELECT guide_source, guide_pending_until, guide_revoked
           FROM users WHERE id = $1 AND created_at = $2 FOR UPDATE`, [id, createdAt]);
         const row = outcome.rows[0];
-        return row?.guide_source === source && row.guide_pending_until === null && !row.guide_revoked;
+        return verify(row?.guide_source === source && row.guide_pending_until === null && !row.guide_revoked);
       }
     } finally {
       if (transaction) {

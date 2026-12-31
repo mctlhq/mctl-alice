@@ -7,6 +7,7 @@ const script = readFileSync(new URL("../public/assets/site.js", import.meta.url)
 
 it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent reflects %s cookie storage", async mode => {
   let cookie = "";
+  let revokeOnRead = false;
   let change!: () => void;
   const input = {
     checked: false,
@@ -22,6 +23,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     addEventListener() {},
     get cookie() {
       if (mode === "unreadable") throw new Error("blocked");
+      if (revokeOnRead) withdrawal = crypto.randomUUID();
       return cookie;
     },
     set cookie(value: string) {
@@ -32,6 +34,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
   };
   let tick!: () => void;
   let revision = "0";
+  let withdrawal = "";
   let refuseDelete = false;
   let withdrawals = 0;
   let queued: (() => Promise<void>) | undefined;
@@ -44,10 +47,11 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     setInterval(fn: () => void) { tick = fn; },
     localStorage: {
       removeItem: () => { revision = ""; },
-      getItem: () => revision,
+      getItem: (key: string) => key.endsWith("-withdrawal") ? withdrawal : revision,
       setItem(_: string, value: string) {
         if (mode === "quota") throw Error("quota");
-        revision = value;
+        if (_.endsWith("-withdrawal")) withdrawal = value;
+        else revision = value;
       },
     },
   };
@@ -83,6 +87,11 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     await change();
     expect(withdrawals).toBe(2);
     await queued!();
+    defer = false;
+    revokeOnRead = true;
+    input.checked = true;
+    await change();
+    revokeOnRead = false;
     expect(cookie).toBe("");
     expect(input.checked).toBe(false);
   }
@@ -111,6 +120,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
     getElementById: (id: string) => nodes[id], querySelectorAll: () => [], addEventListener(type: string, fn: typeof manual) { if (type === "copy") manual = fn; },
   };
   let shared = "0";
+  let withdrawal = "";
   let savedCookie = document.cookie;
   let invalidateOnRead = false;
   Object.defineProperty(document, "cookie", {
@@ -129,7 +139,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
       if (swapOnDispatch) shared = crypto.randomUUID();
       return run({});
     } } },
-    localStorage: { removeItem: () => { shared = ""; }, getItem: () => shared, setItem: (_: string, value: string) => { shared = value; } },
+    localStorage: { removeItem: () => { shared = ""; }, getItem: (key: string) => key.endsWith("-withdrawal") ? withdrawal : shared, setItem: (key: string, value: string) => { if (key.endsWith("-withdrawal")) withdrawal = value; else shared = value; } },
     location: { origin: "https://alice.mctl.ai" },
     addEventListener(type: string, fn: () => void) { if (type === "pageshow") show = fn; },
     getSelection: () => ({ anchorNode: field, focusNode: field, toString: () => selected, selectAllChildren() {} }),

@@ -240,3 +240,18 @@ it.each([true, false])("reads the final confirmation outcome after connection lo
   expect(read).toHaveBeenCalledWith(expect.stringContaining("FOR UPDATE"), ["fixture", 1]);
   expect(release).toHaveBeenCalledTimes(1);
 });
+
+it("compensates when the request ends during the final confirmation", async () => {
+  const { PostgresStorage } = await import("../src/storage/postgres-storage.js");
+  let live = true;
+  const query = vi.fn(async (sql: string) => {
+    if (sql.startsWith("UPDATE users SET guide_pending_until")) live = false;
+    return { rowCount: 1 };
+  });
+  const cleanup = vi.fn();
+  const store = Object.assign(Object.create(PostgresStorage.prototype), {
+    ready: async () => {}, pool: { connect: async () => ({ query, release: vi.fn() }), query: cleanup },
+  });
+  expect(await store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => live)).toBe(false);
+  expect(cleanup).toHaveBeenCalledWith(expect.stringContaining("SET guide_source = NULL"), ["fixture", 1, "ru-google"]);
+});

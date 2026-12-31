@@ -315,8 +315,15 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   await first.handlers.online?.();
   expect(requests).toEqual(["A"]);
   blocked = true;
-  expect(openTab().warning.hidden).toBe(false);
+  success = true;
+  const unreadable = openTab();
+  expect(unreadable.warning.hidden).toBe(false);
+  await unreadable.handlers.change();
+  expect(requests).toEqual(["A", "B"]);
+  expect(unreadable.result.hidden).toBe(true);
+  expect(unreadable.warning.hidden).toBe(false);
   blocked = false;
+  success = false;
   slow = true;
   const stale = first.handlers.change();
   slow = false;

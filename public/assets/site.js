@@ -111,7 +111,8 @@
         // marker never needs a larger slot, even at quota.
         var value = "!" + crypto.randomUUID().slice(0, 16);
         window.localStorage.setItem(withdrawalKey, value);
-        return withdrawalVersion();
+        var written = withdrawalVersion();
+        return written && written.split("~")[0] === value ? written : null;
       } catch (_) {
         // Invalidate previously queued grants even when localStorage is full.
         try {
@@ -242,7 +243,9 @@
       // Catch a grant racing the first removal and marker invalidation.
       if (activeGuideCookie()) clearGrant();
       function stillCurrent() {
-        return sequence === latestWithdrawal && attempt === withdrawalVersion();
+        // An unreadable marker cannot prove this response belongs to the
+        // current withdrawal, even if both reads failed in the same way.
+        return attempt !== null && sequence === latestWithdrawal && attempt === withdrawalVersion();
       }
       withdrawalPending = true;
       if (warning) warning.hidden = false;

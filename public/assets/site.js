@@ -94,6 +94,9 @@
     // Independent of the grant, so a later withdrawal cannot be overwritten
     // by an opt-in that has started reading cookies but not yet reserved.
     var withdrawalKey = "alice-withdrawal";
+    // A queued opt-in is not an active grant. Cancel just that reservation
+    // synchronously, without modifying a reader's locked grant revision.
+    var reservationKey = "alice-guide-grant-intent";
     function withdrawalVersion() {
       try {
         var fallback = document.cookie.split(/;\s*/).find(function (entry) { return entry.startsWith("__Host-alice_retry=!"); });
@@ -262,6 +265,7 @@
       clearGrant();
       blockedMarker = sharedRevision(false);
       consent.checked = false;
+      try { window.localStorage.removeItem(reservationKey); } catch (_) {}
       var sequence = ++latestWithdrawal;
       // The cookie is cleared synchronously for navigation safety. Change
       // the shared revision only inside the exclusive section: if cookies
@@ -335,9 +339,17 @@
       // waiting, any withdrawal changes the captured baseline.
       if (!locks || baseline === null || withdrawalPending) return syncConsent();
       var requestRevision = consentRevision;
+      try {
+        var reservation = crypto.randomUUID();
+        window.localStorage.setItem(reservationKey, reservation);
+      } catch (_) { return syncConsent(); }
+      function reserved() {
+        try { return window.localStorage.getItem(reservationKey) === reservation; }
+        catch (_) { return false; }
+      }
       async function apply() {
         try {
-          if (requestRevision !== consentRevision || activeGuideCookie() ||
+          if (!reserved() || requestRevision !== consentRevision || activeGuideCookie() ||
               baseline !== withdrawalVersion()) return;
           var marker = sharedRevision(true, baseline);
           if (!marker || baseline !== withdrawalVersion() || marker !== sharedRevision(false)) return;
@@ -345,12 +357,12 @@
             document.cookie = stopName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
             if (stopped()) return;
           }
-          if (baseline !== withdrawalVersion() || marker !== sharedRevision(false)) return;
+          if (!reserved() || baseline !== withdrawalVersion() || marker !== sharedRevision(false)) return;
           var label = document.documentElement.lang + "-" + source;
           try {
             document.cookie = cookieName + label + "; Max-Age=1800; Path=/; Secure; SameSite=Lax";
           } catch (_) { /* Verify the actual grant below. */ }
-          if (activeGuideCookie() === cookieName + label && marker === sharedRevision(false) && baseline === withdrawalVersion()) {
+          if (activeGuideCookie() === cookieName + label && marker === sharedRevision(false) && baseline === withdrawalVersion() && reserved()) {
             withdrawn = false;
           } else {
             // Do not leave a stale cookie if a withdrawal raced with the write.
@@ -363,6 +375,9 @@
             }
           }
         } finally {
+          if (reserved()) {
+            try { window.localStorage.removeItem(reservationKey); } catch (_) {}
+          }
           if (updates) updates.postMessage("changed");
           syncConsent();
         }

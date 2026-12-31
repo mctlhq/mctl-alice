@@ -245,6 +245,7 @@ it.each(["script", "fallback", "throttled"])("uses one login slot for a guided s
     const check = await get("");
     const html = await check.text();
     expect(html).toContain("/assets/guide-login.js");
+    expect(html.indexOf("/assets/guide-login.js")).toBeLessThan(html.indexOf("<a href="));
     expect(html.replace(/<noscript>.*?<\/noscript>/g, "")).not.toContain('http-equiv="refresh"');
     if (mode === "script") {
       const response = await fetch(base + "/auth/login?guide_submit=1&guide_flow=" + crypto.randomUUID(), {

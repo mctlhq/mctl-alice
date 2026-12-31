@@ -550,8 +550,10 @@ function sendGuideCheck(res: http.ServerResponse, target: string): void {
   res.end(`<!doctype html><html><head><meta charset="utf-8"><title>Yandex ID</title>
     <noscript><meta http-equiv="refresh" content="0;url=${fallback}"></noscript></head><body>
     <form id="guide-login" data-flow="${flow}" method="post" action="${escapeHtml(target)}&amp;guide_submit=1&amp;guide_flow=${flow}"></form>
-    <a id="continue-login" href="${fallback}">Yandex ID →</a>
-    <script src="/assets/guide-login.js?v=${VERSION}"></script></body></html>`);
+    <div id="continue-login" data-fallback="${fallback}">
+      <script src="/assets/guide-login.js?v=${VERSION}"></script>
+      <a href="${fallback}">Yandex ID →</a>
+    </div></body></html>`);
 }
 
 function parseCookies(req: http.IncomingMessage): Record<string, string> {

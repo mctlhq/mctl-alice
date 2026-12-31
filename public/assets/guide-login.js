@@ -2,21 +2,21 @@
 // Without an active local grant the plain sign-in link skips analytics.
 (async function () {
   var next = document.getElementById("continue-login");
-  var fallback = next.href;
+  var fallback = next.dataset.fallback || next.href;
+  // This parser-blocking script precedes the manual link. Only a blocked
+  // script leaves that link visible during initial navigation.
+  if (next.dataset.fallback) {
+    next.hidden = true;
+    window.addEventListener("pageshow", function (event) {
+      if (event.persisted) next.hidden = false;
+    });
+  }
   try {
     var key = "alice-guide-login";
     var marker = window.localStorage.getItem("alice-guide-consent-revision");
     if (marker) {
       var form = document.getElementById("guide-login");
       var submitted = false;
-      if (form) {
-        // Take ownership before the first await. While the lock is being
-        // acquired the manual link must not start a competing navigation.
-        next.removeAttribute("href");
-        window.addEventListener("pageshow", function (event) {
-          if (event.persisted) next.href = fallback;
-        });
-      }
       // Check consent immediately before form submission and keep the
       // registration confirmation under the same shared lock.
       // Skip if the lock is busy and bound the wait before continuing login.

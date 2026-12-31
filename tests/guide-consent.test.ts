@@ -34,6 +34,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
   };
   let tick!: () => void;
   let revision = "0";
+  let intent = "";
   let withdrawal = "";
   let refuseDelete = false;
   let withdrawals = 0;
@@ -56,11 +57,12 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     fetch: async (_: string, opts: { headers: Record<string, string> }) => { if (opts.headers["X-Guide-Step"] === "withdraw") withdrawals++; return { status: 204 }; },
     setInterval(fn: () => void) { tick = fn; },
     localStorage: {
-      removeItem: () => { revision = ""; },
-      getItem: (key: string) => key.endsWith("-withdrawal") ? withdrawal : revision,
+      removeItem: (k: string) => { if (k.endsWith("-intent")) intent = ""; else revision = ""; },
+      getItem: (key: string) => key.endsWith("-intent") ? intent : key.endsWith("-withdrawal") ? withdrawal : revision,
       setItem(_: string, value: string) {
         if (mode === "quota") throw Error("quota");
-        if (_.endsWith("-withdrawal")) {
+        if (_.endsWith("-intent")) intent = value;
+        else if (_.endsWith("-withdrawal")) {
           if (!removing) unlockedRemoval = true;
           withdrawal = value;
         }
@@ -97,8 +99,10 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     input.checked = true;
     await change();
     expect(queued).toBeDefined();
+    expect(intent).not.toBe("");
     input.checked = false;
     await change();
+    expect(intent).toBe("");
     expect(withdrawals).toBe(3);
     expect(exclusive).toBe(3);
     expect(unlockedRemoval).toBe(false);
@@ -138,6 +142,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
     getElementById: (id: string) => nodes[id], querySelectorAll: () => [], addEventListener(type: string, fn: typeof manual) { if (type === "copy") manual = fn; },
   };
   let shared = "0";
+  let intent = "";
   let withdrawal = "";
   let savedCookie = document.cookie;
   let invalidateOnRead = false;
@@ -157,7 +162,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
       if (swapOnDispatch) shared = withdrawal + ":" + crypto.randomUUID();
       return run({});
     } } },
-    localStorage: { removeItem: () => { shared = ""; }, getItem: (key: string) => key.endsWith("-withdrawal") ? withdrawal : shared, setItem: (key: string, value: string) => { if (key.endsWith("-withdrawal")) withdrawal = value; else shared = value; } },
+    localStorage: { removeItem: (k: string) => { if (k.endsWith("-intent")) intent = ""; else shared = ""; }, getItem: (key: string) => key.endsWith("-intent") ? intent : key.endsWith("-withdrawal") ? withdrawal : shared, setItem: (key: string, value: string) => { if (key.endsWith("-intent")) intent = value; else if (key.endsWith("-withdrawal")) withdrawal = value; else shared = value; } },
     location: { origin: "https://alice.mctl.ai" },
     addEventListener(type: string, fn: () => void) { if (type === "pageshow") show = fn; },
     getSelection: () => ({ anchorNode: field, focusNode: field, toString: () => selected, selectAllChildren() {} }),
@@ -227,10 +232,10 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
 it.each(["active", "pending", "fallback", "withdrawn", "blocked", "busy", "renewed"])("login checks %s consent under lock", async mode => {
   const actions: string[] = [];
   let locked = false;
-  let linkAtLock: string | undefined;
+  let hiddenAtLock: boolean | undefined;
   const window = {
     navigator: { locks: { request: async (_: string, _opts: object, run: (lock: object | null) => Promise<void>) => {
-      linkAtLock = next.href;
+      hiddenAtLock = next.hidden;
       locked = true;
       await run(mode === "busy" ? null : {});
       locked = false;
@@ -249,11 +254,11 @@ it.each(["active", "pending", "fallback", "withdrawn", "blocked", "busy", "renew
       return { ok: true, json: async () => ({ url: "https://oauth.yandex.ru/authorize" }) };
     },
   };
-  const next = { href: "skip", removeAttribute() { this.href = ""; } };
-  const document = { cookie: mode === "fallback" ? "__Host-alice_retry=!test" : "", getElementById: (id: string) => id === "continue-login" ? next : ({ dataset: { flow: "flow" }, submit: () => actions.push(locked && !next.href ? "submit" : "unlocked") }) };
+  const next = { dataset: { fallback: "skip" }, hidden: false };
+  const document = { cookie: mode === "fallback" ? "__Host-alice_retry=!test" : "", getElementById: (id: string) => id === "continue-login" ? next : ({ dataset: { flow: "flow" }, submit: () => actions.push(locked && next.hidden ? "submit" : "unlocked") }) };
   await vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"),
     { window, document, setTimeout, clearTimeout, AbortController, URL });
-  if (linkAtLock !== undefined) expect(linkAtLock).toBe("");
+  if (hiddenAtLock !== undefined) expect(hiddenAtLock).toBe(true);
   expect(actions).toEqual(mode === "active" ? ["submit"] : ["skip"]);
 });
 

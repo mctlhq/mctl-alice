@@ -255,3 +255,19 @@ it("compensates when the request ends during the final confirmation", async () =
   expect(await store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => live)).toBe(false);
   expect(cleanup).toHaveBeenCalledWith(expect.stringContaining("SET guide_source = NULL"), ["fixture", 1, "ru-google"]);
 });
+
+it("retries cleanup on reconnection after losing both confirmation and readback", async () => {
+  const { PostgresStorage } = await import("../src/storage/postgres-storage.js");
+  const query = vi.fn(async (sql: string) => {
+    if (sql.startsWith("UPDATE users SET guide_pending_until")) throw Error("lost reply");
+    return { rowCount: 1 };
+  });
+  const poolQuery = vi.fn().mockRejectedValueOnce(Error("offline")).mockResolvedValue({ rowCount: 1 });
+  const store = Object.assign(Object.create(PostgresStorage.prototype), {
+    ready: async () => {}, cleanupQueue: new Map(), pool: { connect: async () => ({ query, release: vi.fn() }), query: poolQuery },
+  });
+  await expect(store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => true)).rejects.toThrow("offline");
+  await store.expireUnconfirmedGuides();
+  expect(poolQuery).toHaveBeenCalledWith(expect.stringContaining("SET guide_source = NULL"), ["fixture", 1]);
+  expect(store.cleanupQueue.size).toBe(0);
+});

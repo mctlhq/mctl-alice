@@ -94,7 +94,12 @@
     function stopped() {
       return document.cookie.split(/;\s*/).some(function (entry) { return entry === stopName + "1"; });
     }
-    var withdrawalPending = (withdrawalVersion() || "").startsWith("!");
+    function unconfirmedWithdrawal() {
+      var version = withdrawalVersion();
+      return version === null || version.startsWith("!");
+    }
+    var withdrawalPending = unconfirmedWithdrawal();
+    var latestWithdrawal = 0;
     function markWithdrawal() {
       try {
         // Reserve less storage than the removed grant. Replacing an existing
@@ -117,11 +122,15 @@
     function syncConsent() {
       try {
         var current = sharedRevision(false);
+        if (unconfirmedWithdrawal()) {
+          withdrawalPending = true;
+          if (withdrawalStatus) withdrawalStatus.hidden = true;
+        }
         if (current && current !== blockedMarker) withdrawn = false;
         var cookiePresent = document.cookie.split(/;\s*/).some(function (entry) {
           return /^__Host-alice_guide_v2=(en|ru)-(google|other|unknown)$/.test(entry);
         });
-        consent.checked = !withdrawn && !!current && cookiePresent && !stopped();
+        consent.checked = !withdrawalPending && !withdrawn && !!current && cookiePresent && !stopped();
         consent.indeterminate = cookiePresent && !consent.checked;
         if (warning) warning.hidden = !withdrawalPending && (!cookiePresent || consent.checked);
         guide.hidden = false;
@@ -145,7 +154,8 @@
     // Never send the revision or store any source, URL or timestamps.
     window.addEventListener("storage", function (event) {
       if (event.key === withdrawalKey) {
-        withdrawalPending = (withdrawalVersion() || "").startsWith("!");
+        withdrawalPending = unconfirmedWithdrawal();
+        if (withdrawalStatus) withdrawalStatus.hidden = true;
       }
       if (event.key === revisionKey || event.key === withdrawalKey || event.key === null) {
         consentRevision++;
@@ -171,7 +181,11 @@
       blockedMarker = sharedRevision(false);
       consent.checked = false;
       try { window.localStorage.removeItem(revisionKey); } catch (_) { /* Still clear the cookie. */ }
+      var sequence = ++latestWithdrawal;
       var attempt = markWithdrawal();
+      function stillCurrent() {
+        return sequence === latestWithdrawal && attempt !== null && attempt === withdrawalVersion();
+      }
       withdrawalPending = true;
       try {
         document.cookie = cookieName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
@@ -186,6 +200,7 @@
           referrerPolicy: "origin", credentials: "same-origin",
           signal: controller.signal
         });
+        if (!stillCurrent()) return;
         withdrawalPending = result.status !== 204;
         // A failed cookie read cannot confirm removal.
         withdrawalPending = withdrawalPending || document.cookie.split(/;\s*/).some(function (c) {
@@ -201,7 +216,7 @@
             : (account ? "Consent withdrawn for this account." : "Browser collection stopped. Sign in and withdraw again to remove account attribution.");
           withdrawalStatus.hidden = false;
         }
-      } catch (_) { withdrawalPending = true; }
+      } catch (_) { if (stillCurrent()) withdrawalPending = true; }
       finally { clearTimeout(timeout); }
     }
     function changeConsent(requested) {

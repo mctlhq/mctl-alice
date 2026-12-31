@@ -252,6 +252,9 @@ it("persists a failed withdrawal warning without replaying under another account
   const data = new Map<string, string>();
   const requests: string[] = [];
   let account = "A";
+  let slow = false;
+  let complete!: () => void;
+  let blocked = false;
   function openTab() {
     const handlers: Record<string, () => Promise<void>> = {};
     const input = { checked: false, addEventListener: (key: string, fn: () => Promise<void>) => { handlers[key] = fn; } };
@@ -263,11 +266,18 @@ it("persists a failed withdrawal warning without replaying under another account
     const document = { cookie: "", documentElement: { lang: "ru" }, getElementById: (id: string) => nodes[id],
       querySelectorAll: () => [], addEventListener() {} };
     const window = {
-      localStorage: { getItem: (k: string) => data.get(k), removeItem: (k: string) => data.delete(k),
+      localStorage: { getItem: (k: string) => { if (blocked) throw Error("unreadable"); return data.get(k); }, removeItem: (k: string) => data.delete(k),
         setItem: (k: string, value: string) => data.set(k, value) },
       location: { origin: "https://alice.mctl.ai" },
       addEventListener: (key: string, fn: () => Promise<void>) => { handlers[key] = fn; },
-      fetch: async () => { requests.push(account); return { status: 503 }; },
+      fetch: async () => {
+        requests.push(account);
+        if (slow) {
+          await new Promise<void>(resolve => { complete = resolve; });
+          return { status: 204 };
+        }
+        return { status: 503 };
+      },
     };
     vm.runInNewContext(script, { window, document, crypto, URL, setTimeout, clearTimeout, AbortController });
     return { handlers, warning };
@@ -278,4 +288,15 @@ it("persists a failed withdrawal warning without replaying under another account
   expect(openTab().warning.hidden).toBe(false);
   await first.handlers.online?.();
   expect(requests).toEqual(["A"]);
+  blocked = true;
+  expect(openTab().warning.hidden).toBe(false);
+  blocked = false;
+  slow = true;
+  const stale = first.handlers.change();
+  slow = false;
+  await first.handlers.change();
+  complete();
+  await stale;
+  expect(first.warning.hidden).toBe(false);
+  expect(openTab().warning.hidden).toBe(false);
 });

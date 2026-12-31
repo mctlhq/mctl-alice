@@ -400,10 +400,18 @@ export class PostgresStorage implements IStorage {
         released = true;
         // Lock the row on a fresh connection, so the read cannot overtake
         // an uncertain write. Pending claims retain their recovery deadline.
-        const outcome = await this.pool.query(`SELECT guide_source, guide_pending_until, guide_revoked
-          FROM users WHERE id = $1 AND created_at = $2 FOR UPDATE`, [id, createdAt]);
-        const row = outcome.rows[0];
-        return verify(row?.guide_source === source && row.guide_pending_until === null && !row.guide_revoked);
+        try {
+          const outcome = await this.pool.query(`SELECT guide_source, guide_pending_until, guide_revoked
+            FROM users WHERE id = $1 AND created_at = $2 FOR UPDATE`, [id, createdAt]);
+          const row = outcome.rows[0];
+          return verify(row?.guide_source === source && row.guide_pending_until === null && !row.guide_revoked);
+        } catch (error) {
+          // The final acknowledgement and its readback both failed. The
+          // pending deadline might already be NULL, so queue an unconditional
+          // cleanup for this exact account generation on reconnection.
+          this.cleanupQueue.set(id, createdAt);
+          throw error;
+        }
       }
     } finally {
       if (transaction) {

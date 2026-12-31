@@ -129,6 +129,9 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     expect(attached.headers.has("set-cookie")).toBe(false);
     expect((await log("registration", cookie + session)).status).toBe(403);
     expect(oauthStorage["db"].prepare("SELECT guide_source FROM users").get()).toEqual({ guide_source: "ru-google" });
+    expect((await log("withdraw", session.slice(2))).status).toBe(204);
+    expect(oauthStorage.attributeRegistration(user.id, 1, "ru-google", Date.now() + 500)).toBe(false);
+    expect(oauthStorage["db"].prepare("SELECT guide_source FROM users").get()).toEqual({ guide_source: null });
   } finally {
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));

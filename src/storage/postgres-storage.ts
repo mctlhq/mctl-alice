@@ -122,6 +122,7 @@ export class PostgresStorage implements IStorage {
         );
 
         ALTER TABLE users ADD COLUMN IF NOT EXISTS guide_source TEXT;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS guide_revoked BOOLEAN NOT NULL DEFAULT FALSE;
 
         CREATE TABLE IF NOT EXISTS tool_call_daily (
           day INTEGER NOT NULL,
@@ -302,6 +303,13 @@ export class PostgresStorage implements IStorage {
     return inserted.rowCount === 1;
   }
 
+  async revokeGuideAttribution(id: string): Promise<void> {
+    await this.ready();
+    // Do not filter on guide_source. Wait for a racing registration commit
+    // even when the previously visible version of the row had no source.
+    await this.pool.query("UPDATE users SET guide_revoked = TRUE, guide_source = NULL WHERE id = $1", [id]);
+  }
+
   async attributeRegistration(id: string, createdAt: number, source: NonNullable<UserRecord["guideSource"]>, until: number,
     connected: () => boolean): Promise<boolean> {
     const live = () => connected() && Date.now() < until;
@@ -317,10 +325,10 @@ export class PostgresStorage implements IStorage {
       await client.query("SET LOCAL statement_timeout = '250ms'");
       if (!live()) return false;
       const result = await client.query(`WITH available AS MATERIALIZED (
-        SELECT id FROM users WHERE id = $2 AND created_at = $3 AND guide_source IS NULL
+        SELECT id FROM users WHERE id = $2 AND created_at = $3 AND guide_source IS NULL AND NOT guide_revoked
         FOR UPDATE SKIP LOCKED
       ) UPDATE users SET guide_source = $1 FROM available
-        WHERE users.id = available.id AND clock_timestamp() < to_timestamp($4::double precision / 1000)`,
+        WHERE users.id = available.id AND NOT users.guide_revoked AND clock_timestamp() < to_timestamp($4::double precision / 1000)`,
         [source, id, createdAt, until]);
       // If the tab closed or the request expired during the write, the
       // uncommitted source must not survive the lost browser lock.

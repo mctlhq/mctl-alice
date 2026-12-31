@@ -148,6 +148,7 @@ export interface IStorage {
   getUsageTotals(now?: number): Promise<UsageTotals> | UsageTotals;
   // Users & credentials
   insertNewUser?(user: UserRecord): boolean | Promise<boolean>;
+  revokeGuideAttribution(id: string): void | Promise<void>;
   attributeRegistration?(id: string, createdAt: number, source: GuideSource, until: number, connected: () => boolean): boolean | Promise<boolean>;
   saveUser(user: UserRecord): Promise<void> | void;
   getUser(userId: string): Promise<UserRecord | null> | (UserRecord | null);

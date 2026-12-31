@@ -1389,7 +1389,17 @@ export function createHttpServer(
         // Events are headers only. Reject even a declared but never sent body.
         res.writeHead(400, { Connection: "close" });
       } else if (step === "withdraw") {
-        res.writeHead(204, { "Set-Cookie": "__Host-alice_guide_v2=; Max-Age=0; Path=/; Secure; SameSite=Lax" });
+        try {
+          const session = browserId(req);
+          const current = session && await oauthStorage.getWebSession(session);
+          if (current) {
+            await oauthStorage.revokeGuideAttribution(current.userId);
+            await pendingRegistration.delete(session);
+          }
+          res.writeHead(204, { "Set-Cookie": "__Host-alice_guide_v2=; Max-Age=0; Path=/; Secure; SameSite=Lax" });
+        } catch {
+          res.writeHead(503);
+        }
       } else if (source && step === "registration") {
         // Keep the entire claim inside the browser's 750 ms consent lock.
         // A stalled read must never resume a write after the request ends.

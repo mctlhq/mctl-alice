@@ -121,6 +121,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
     addEventListener(type: string, fn: () => void) { if (type === "pageshow") show = fn; },
     getSelection: () => ({ anchorNode: field, focusNode: field, toString: () => selected, selectAllChildren() {} }),
     fetch: async (path: string, opts: unknown) => {
+      if ((opts as { headers: Record<string, string> }).headers["X-Guide-Step"] === "withdraw") return { status: 204 };
       events.push([path, opts]);
       if (mode === "pending") return new Promise(() => {});
       if (mode === "offline") throw Error("offline");

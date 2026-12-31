@@ -239,6 +239,10 @@ export class OAuthStorage implements IStorage {
       this.db.exec("ALTER TABLE users ADD COLUMN guide_source TEXT");
     }
 
+    if (!this.db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'guide_revoked'").get()) {
+      this.db.exec("ALTER TABLE users ADD COLUMN guide_revoked INTEGER NOT NULL DEFAULT 0");
+    }
+
     // Migrations for existing databases
     try {
       this.db.exec(`ALTER TABLE oauth_pending ADD COLUMN yandex_callback_uri TEXT;`);
@@ -463,9 +467,13 @@ export class OAuthStorage implements IStorage {
     ).changes === 1;
   }
 
+  revokeGuideAttribution(id: string): void {
+    this.db.prepare("UPDATE users SET guide_revoked = 1, guide_source = NULL WHERE id = ?").run(id);
+  }
+
   attributeRegistration(id: string, createdAt: number, source: NonNullable<UserRecord["guideSource"]>, until: number): boolean {
     if (Date.now() >= until) return false;
-    return this.db.prepare("UPDATE users SET guide_source = ? WHERE id = ? AND created_at = ? AND guide_source IS NULL")
+    return this.db.prepare("UPDATE users SET guide_source = ? WHERE id = ? AND created_at = ? AND guide_source IS NULL AND guide_revoked = 0")
       .run(source, id, createdAt).changes === 1;
   }
 

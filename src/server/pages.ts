@@ -202,8 +202,8 @@ export function renderSetupPage(siteUrl: string, russian = false): string {
         ? "Разрешаю считать просмотры, копирования кнопкой, ручные команды копирования и начало входа, а при регистрации сохранить язык и источник для учёта первого вызова MCP. Cookie на 30 минут. Случайная метка согласия хранится только в браузере до отзыва или очистки данных сайта."
         : "Help improve this guide. Count views, button copies, manual copy commands and sign-in starts. Save the guide language and referral category at signup to count first MCP use. Optional 30-minute cookie. A random consent marker stays in this browser until withdrawal or site data removal."}</label>
       <span id="guide-withdraw-warning" role="alert" hidden>${russian
-        ? "Отзыв согласия не подтверждён. Проверьте соединение и повторите попытку."
-        : "Withdrawal unconfirmed. Check your connection and retry."}
+        ? "Отзыв не подтверждён. Проверьте соединение и повторите попытку. Если браузер блокирует удаление cookie, очистите данные сайта."
+        : "Withdrawal unconfirmed. Check your connection and retry. If your browser blocks cookie removal, clear site data."}
       </span>
       <button type="button" id="guide-withdraw-retry">${russian ? "Отозвать согласие" : "Withdraw consent"}</button>
       <span id="guide-withdraw-status" role="status" hidden></span>

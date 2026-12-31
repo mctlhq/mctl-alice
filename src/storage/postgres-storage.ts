@@ -702,14 +702,26 @@ export class PostgresStorage implements IStorage {
         await this.ready();
         if (expired || Date.now() >= deadline) throw new Error("Client lookup expired");
         const client = await this.pool.connect();
+        let transaction = false;
+        let discard = false;
         try {
           const remaining = deadline - Date.now();
           // Pool checkout itself cannot be cancelled. A late checkout only
           // releases the connection, without ever issuing the query.
           if (expired || remaining <= 0) throw new Error("Client lookup expired");
-          const query = { text, values: [clientId], query_timeout: remaining };
+          await client.query("BEGIN READ ONLY");
+          transaction = true;
+          await client.query("SELECT set_config('statement_timeout', $1, true)", [String(remaining)]);
+          const budget = deadline - Date.now();
+          if (expired || budget <= 0) throw new Error("Client lookup expired");
+          const query = { text, values: [clientId], query_timeout: budget };
           return await client.query(query);
-        } finally { client.release(); }
+        } finally {
+          if (transaction) {
+            try { await client.query("ROLLBACK"); } catch { discard = true; }
+          }
+          client.release(discard);
+        }
       };
       try {
         return await Promise.race([limited(), new Promise<never>((_, reject) => {

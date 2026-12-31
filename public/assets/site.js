@@ -193,25 +193,34 @@
           syncConsent();
         });
       }
+      // Reserve this request synchronously while there is no active cookie.
+      // Withdrawal deletes the reservation, including in a different tab.
+      if (!locks || activeGuideCookie()) return syncConsent();
+      var marker = sharedRevision(true);
+      if (!marker) return syncConsent();
       async function apply() {
         try {
+          if (marker !== sharedRevision(false)) return;
           if (stopped()) {
             document.cookie = stopName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
             if (stopped()) return;
           }
-          if (activeGuideCookie() && sharedRevision(false)) return;
-          var marker = sharedRevision(true);
-          if (!marker) return;
+          if (marker !== sharedRevision(false)) return;
           var label = document.documentElement.lang + "-" + source;
           try {
             document.cookie = cookieName + label + "; Max-Age=1800; Path=/; Secure; SameSite=Lax";
           } catch (_) { /* Verify the actual grant below. */ }
           if (activeGuideCookie() === cookieName + label && marker === sharedRevision(false)) {
             withdrawn = false;
-          } else if (marker === sharedRevision(false)) {
-            // A failed opt-in is not an account withdrawal.
-            try { window.localStorage.removeItem(revisionKey); } catch (_) {}
-            try { document.cookie = cookieName + "; Max-Age=0; Path=/; Secure; SameSite=Lax"; } catch (_) {}
+          } else {
+            // Do not leave a stale cookie if a withdrawal raced with the write.
+            var current = sharedRevision(false);
+            if (marker === current) {
+              try { window.localStorage.removeItem(revisionKey); } catch (_) {}
+            }
+            if (!current || current === marker) {
+              try { document.cookie = cookieName + "; Max-Age=0; Path=/; Secure; SameSite=Lax"; } catch (_) {}
+            }
           }
         } finally {
           if (updates) updates.postMessage("changed");
@@ -220,7 +229,6 @@
       }
       // Serialize grants only. Withdrawal never sets cookies in a delayed HTTP response.
       // Without Web Locks existing grants can be withdrawn but not created.
-      if (!locks) return syncConsent();
       return locks.request(revisionKey, apply).catch(function () {
         syncConsent();
       });

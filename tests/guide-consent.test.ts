@@ -34,8 +34,10 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
   let revision = "0";
   let refuseDelete = false;
   let withdrawals = 0;
+  let queued: (() => Promise<void>) | undefined;
+  let defer = false;
   const window = {
-    navigator: { locks: { request: (_: string, fn: any, run?: (lock: object) => Promise<void>) => run ? run({}) : fn() } },
+    navigator: { locks: { request: (_: string, fn: any, run?: (lock: object) => Promise<void>) => run ? run({}) : defer ? (queued = fn, Promise.resolve()) : fn() } },
     location: { origin: "https://alice.mctl.ai" }, addEventListener() {},
     BroadcastChannel: class { postMessage() {} },
     fetch: async (_: string, opts: { headers: Record<string, string> }) => { if (opts.headers["X-Guide-Step"] === "withdraw") withdrawals++; },
@@ -72,6 +74,17 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     expect(withdrawals).toBe(1);
     expect(warning.hidden).toBe(false);
     refuseDelete = false;
+    cookie = "";
+    defer = true;
+    input.checked = true;
+    await change();
+    expect(queued).toBeDefined();
+    input.checked = false;
+    await change();
+    expect(withdrawals).toBe(2);
+    await queued!();
+    expect(cookie).toBe("");
+    expect(input.checked).toBe(false);
   }
   if (mode === "quota") cookie = "__Host-alice_guide_v2=ru-google";
   input.checked = false;

@@ -85,7 +85,7 @@
     var revisionKey = "alice-guide-consent-revision";
     // Independent of the grant, so a later withdrawal cannot be overwritten
     // by an opt-in that has started reading cookies but not yet reserved.
-    var withdrawalKey = revisionKey + "-withdrawal";
+    var withdrawalKey = "alice-withdrawal";
     function withdrawalVersion() {
       try { return window.localStorage.getItem(withdrawalKey) || ""; }
       catch (_) { return null; }
@@ -94,7 +94,19 @@
     function stopped() {
       return document.cookie.split(/;\s*/).some(function (entry) { return entry === stopName + "1"; });
     }
-    var withdrawalPending = false;
+    var withdrawalPending = (withdrawalVersion() || "").startsWith("!");
+    function markWithdrawal() {
+      try {
+        // Reserve less storage than the removed grant. Replacing an existing
+        // marker never needs a larger slot, even at quota.
+        var value = "!" + crypto.randomUUID().slice(0, 16);
+        window.localStorage.setItem(withdrawalKey, value);
+        return value;
+      } catch (_) {
+        try { window.localStorage.removeItem(withdrawalKey); } catch (_) {}
+        return null;
+      }
+    }
     var withdrawn = false;
     var blockedMarker;
     var warning = document.getElementById("guide-withdraw-warning");
@@ -132,7 +144,10 @@
     // notifications alone can arrive after the clipboard promise resolves.
     // Never send the revision or store any source, URL or timestamps.
     window.addEventListener("storage", function (event) {
-      if (event.key === revisionKey || event.key === null) {
+      if (event.key === withdrawalKey) {
+        withdrawalPending = (withdrawalVersion() || "").startsWith("!");
+      }
+      if (event.key === revisionKey || event.key === withdrawalKey || event.key === null) {
         consentRevision++;
         syncConsent();
       }
@@ -156,7 +171,7 @@
       blockedMarker = sharedRevision(false);
       consent.checked = false;
       try { window.localStorage.removeItem(revisionKey); } catch (_) { /* Still clear the cookie. */ }
-      try { window.localStorage.setItem(withdrawalKey, crypto.randomUUID()); } catch (_) {}
+      var attempt = markWithdrawal();
       withdrawalPending = true;
       try {
         document.cookie = cookieName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
@@ -176,6 +191,9 @@
         withdrawalPending = withdrawalPending || document.cookie.split(/;\s*/).some(function (c) {
           return c.startsWith(cookieName) && c !== cookieName;
         });
+        if (!withdrawalPending && attempt && attempt === withdrawalVersion()) {
+          window.localStorage.setItem(withdrawalKey, "." + attempt.slice(1));
+        }
         if (!withdrawalPending && withdrawalStatus) {
           var account = result.headers.get("X-Guide-Withdrawal") === "account";
           withdrawalStatus.textContent = document.documentElement.lang === "ru"
@@ -204,7 +222,15 @@
       }
       // Reserve this request synchronously while there is no active cookie.
       // Withdrawal deletes the reservation, including in a different tab.
-      if (!locks || baseline === null || activeGuideCookie() || baseline !== withdrawalVersion()) return syncConsent();
+      if (!locks || baseline === null || withdrawalPending || baseline.startsWith("!")) return syncConsent();
+      if (!baseline) {
+        try {
+          // Allocate the cancellation slot before making any grant reservation.
+          baseline = "." + crypto.randomUUID().slice(0, 16);
+          window.localStorage.setItem(withdrawalKey, baseline);
+        } catch (_) { return syncConsent(); }
+      }
+      if (activeGuideCookie() || baseline !== withdrawalVersion()) return syncConsent();
       var marker = sharedRevision(true);
       if (!marker) return syncConsent();
       async function apply() {
@@ -243,9 +269,8 @@
       });
     }
     consent.addEventListener("change", function () { return changeConsent(consent.checked); });
-    window.addEventListener("online", function () {
-      if (withdrawn && !sharedRevision(false) && (withdrawalPending || activeGuideCookie())) changeConsent(false);
-    });
+    // No automatic retry: the browser may now be signed in to another
+    // account. Let the visitor choose when to retry in the current session.
     if (retry) retry.addEventListener("click", function () { return changeConsent(false); });
   }
 

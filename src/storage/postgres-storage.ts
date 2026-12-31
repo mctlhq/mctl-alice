@@ -60,12 +60,17 @@ export interface PostgresStorageOptions {
 
 export class PostgresStorage implements IStorage {
   private pool: pg.Pool;
+  private readonly cleanupQueue = new Map<string, number>();
   private guideSweep?: ReturnType<typeof setTimeout>;
 
   // Commit and its recovery deadline are atomic. If the connection drops
   // even during cleanup, retry independently of the browser and on restart.
   private async expireUnconfirmedGuides(): Promise<void> {
     try {
+      for (const [id, createdAt] of this.cleanupQueue) {
+        await this.pool.query("UPDATE users SET guide_source = NULL, guide_pending_until = NULL WHERE id = $1 AND created_at = $2", [id, createdAt]);
+        if (this.cleanupQueue.get(id) === createdAt) this.cleanupQueue.delete(id);
+      }
       await this.pool.query(`UPDATE users SET guide_source = NULL, guide_pending_until = NULL
         WHERE guide_pending_until IS NOT NULL AND guide_pending_until < clock_timestamp()`);
     } catch {
@@ -314,14 +319,6 @@ export class PostgresStorage implements IStorage {
 
   // --- Users & Credentials ---
 
-  async insertNewUser(user: UserRecord): Promise<boolean> {
-    await this.ready();
-    const inserted = await this.pool.query(`INSERT INTO users (id, yandex_uid, login, display_name, created_at, updated_at)
-      VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
-      [user.id, user.yandexUid, user.login ?? null, user.displayName ?? null, user.createdAt, user.updatedAt]);
-    return inserted.rowCount === 1;
-  }
-
   async revokeGuideAttribution(id: string): Promise<void> {
     await this.ready();
     // Do not filter on guide_source. Wait for a racing registration commit
@@ -382,8 +379,12 @@ export class PostgresStorage implements IStorage {
           client.release();
           released = true;
         }
-        await this.pool.query("UPDATE users SET guide_source = NULL, guide_pending_until = NULL WHERE id = $1 AND created_at = $2 AND guide_source = $3",
-          [id, createdAt, source]);
+        this.cleanupQueue.set(id, createdAt);
+        try {
+          await this.pool.query("UPDATE users SET guide_source = NULL, guide_pending_until = NULL WHERE id = $1 AND created_at = $2 AND guide_source = $3",
+            [id, createdAt, source]);
+          if (this.cleanupQueue.get(id) === createdAt) this.cleanupQueue.delete(id);
+        } catch { /* The periodic cleanup retries this account on reconnection. */ }
         return false;
       };
       // The database confirmation is the decision point. A later opt-out
@@ -421,7 +422,7 @@ export class PostgresStorage implements IStorage {
     }
   }
 
-  async saveUser(user: UserRecord): Promise<void> {
+  async saveUser(user: UserRecord): Promise<boolean> {
     await this.ready();
     const query = `
       INSERT INTO users (id, yandex_uid, login, display_name, created_at, updated_at, guide_source)
@@ -431,8 +432,11 @@ export class PostgresStorage implements IStorage {
         login = EXCLUDED.login,
         display_name = EXCLUDED.display_name,
         updated_at = EXCLUDED.updated_at
+      RETURNING (xmax = 0) AS inserted
     `;
-    await this.pool.query(query, [
+    // Report insert vs conflict from the same required account upsert.
+    // Never race a second, attribution-only insert against login or deletion.
+    const saved = await this.pool.query(query, [
       user.id,
       user.yandexUid,
       user.login ?? null,
@@ -441,6 +445,7 @@ export class PostgresStorage implements IStorage {
       user.updatedAt,
       user.guideSource ?? null,
     ]);
+    return saved.rows[0]?.inserted === true;
   }
 
   async getUser(userId: string): Promise<UserRecord | null> {

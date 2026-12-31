@@ -150,7 +150,7 @@ export interface IStorage {
   insertNewUser?(user: UserRecord): boolean | Promise<boolean>;
   revokeGuideAttribution(id: string): void | Promise<void>;
   attributeRegistration?(id: string, createdAt: number, source: GuideSource, until: number, connected: () => boolean): boolean | Promise<boolean>;
-  saveUser(user: UserRecord): Promise<void> | void;
+  saveUser(user: UserRecord): Promise<boolean | void> | void;
   getUser(userId: string): Promise<UserRecord | null> | (UserRecord | null);
   getUserByYandexUid(yandexUid: string): Promise<UserRecord | null> | (UserRecord | null);
   saveUserCredentials(userId: string, creds: UserCredentials): Promise<void> | void;

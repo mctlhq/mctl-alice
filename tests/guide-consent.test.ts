@@ -43,7 +43,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     navigator: { locks: { request: (_: string, fn: any, run?: (lock: object) => Promise<void>) => run ? run({}) : defer ? (queued = fn, Promise.resolve()) : fn() } },
     location: { origin: "https://alice.mctl.ai" }, addEventListener() {},
     BroadcastChannel: class { postMessage() {} },
-    fetch: async (_: string, opts: { headers: Record<string, string> }) => { if (opts.headers["X-Guide-Step"] === "withdraw") withdrawals++; },
+    fetch: async (_: string, opts: { headers: Record<string, string> }) => { if (opts.headers["X-Guide-Step"] === "withdraw") withdrawals++; return { status: 204 }; },
     setInterval(fn: () => void) { tick = fn; },
     localStorage: {
       removeItem: () => { revision = ""; },
@@ -79,13 +79,14 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     expect(warning.hidden).toBe(false);
     refuseDelete = false;
     cookie = "";
+    await change();
     defer = true;
     input.checked = true;
     await change();
     expect(queued).toBeDefined();
     input.checked = false;
     await change();
-    expect(withdrawals).toBe(2);
+    expect(withdrawals).toBe(3);
     await queued!();
     defer = false;
     revokeOnRead = true;
@@ -245,4 +246,36 @@ it.each(["marker", "renewed", null])("post-registration attribution checks the o
   const document = { getElementById: (id: string) => id === "guide-login" ? null : { href: "continue", dataset: { flow: "flow" } } };
   await vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"), { window, document, setTimeout, clearTimeout, AbortController });
   expect(steps).toEqual(marker === "marker" ? [...Array(5).fill("registration"), "continue"] : ["continue"]);
+});
+
+it("persists a failed withdrawal warning without replaying under another account", async () => {
+  const data = new Map<string, string>();
+  const requests: string[] = [];
+  let account = "A";
+  function openTab() {
+    const handlers: Record<string, () => Promise<void>> = {};
+    const input = { checked: false, addEventListener: (key: string, fn: () => Promise<void>) => { handlers[key] = fn; } };
+    const warning = { hidden: true };
+    const nodes: Record<string, unknown> = {
+      "guide-attribution": { dataset: { consentVersion: "2" }, querySelector: () => input },
+      "guide-withdraw-warning": warning,
+    };
+    const document = { cookie: "", documentElement: { lang: "ru" }, getElementById: (id: string) => nodes[id],
+      querySelectorAll: () => [], addEventListener() {} };
+    const window = {
+      localStorage: { getItem: (k: string) => data.get(k), removeItem: (k: string) => data.delete(k),
+        setItem: (k: string, value: string) => data.set(k, value) },
+      location: { origin: "https://alice.mctl.ai" },
+      addEventListener: (key: string, fn: () => Promise<void>) => { handlers[key] = fn; },
+      fetch: async () => { requests.push(account); return { status: 503 }; },
+    };
+    vm.runInNewContext(script, { window, document, crypto, URL, setTimeout, clearTimeout, AbortController });
+    return { handlers, warning };
+  }
+  const first = openTab();
+  await first.handlers.change();
+  account = "B";
+  expect(openTab().warning.hidden).toBe(false);
+  await first.handlers.online?.();
+  expect(requests).toEqual(["A"]);
 });

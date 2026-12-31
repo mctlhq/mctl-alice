@@ -2389,6 +2389,7 @@ export function createHttpServer(
       const guidedPost = req.method === "POST" && req.headers.origin === new URL(baseUrl).origin &&
         req.headers["x-guide-login"] === "start";
       const source = guidedPost && /^[a-f0-9-]{36}$/.test(flow) ? candidate : undefined;
+      await loginTransactions.set(state, { browser, expires: Date.now() + 600000, returnTo, guide: source, flow: source ? flow : undefined });
       if (source && returnTo.startsWith("/oauth/authorize?")) {
         // Only count well-formed starts for a known client. Never resolve
         // remote metadata before login just to collect a metric.
@@ -2424,7 +2425,6 @@ export function createHttpServer(
           }
         }
       }
-      await loginTransactions.set(state, { browser, expires: Date.now() + 600000, returnTo, guide: source, flow: source ? flow : undefined });
       res.setHeader("Set-Cookie", `mctl_login=${browser}; Path=/; ${baseUrl.startsWith("https:") ? "Secure; " : ""}HttpOnly; SameSite=Lax; Max-Age=600`);
       const oauthUrl = buildOAuthUrl(clientId, redirectUri, responseType, state);
       if (guidedPost) {
@@ -2540,7 +2540,10 @@ export function createHttpServer(
                 if (await guideDeadline(oauthStorage.insertNewUser?.(user))) registeredAt = now;
               } catch { /* Fall back to the ordinary, idempotent account upsert. */ }
             }
-            if (registeredAt === undefined) await oauthStorage.saveUser(user);
+            if (registeredAt === undefined) {
+              const inserted = await oauthStorage.saveUser(user);
+              if (loginGuide && inserted === true) registeredAt = now;
+            }
           } catch {
             if (authRequired) throw new Error("Yandex profile verification failed; reconnect");
             await oauthStorage.saveUser({

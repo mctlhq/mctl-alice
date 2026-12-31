@@ -167,7 +167,7 @@ it("rolls back if the browser disconnects during the registration update", async
     release: vi.fn(),
   };
   const store = Object.assign(Object.create(PostgresStorage.prototype), {
-    ready: async () => {}, pool: { connect: async () => client },
+    ready: async () => {}, cleanupQueue: new Map(), pool: { connect: async () => client },
   });
   expect(await store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => connected)).toBe(false);
   expect(queries.at(-1)).toBe("ROLLBACK");
@@ -183,7 +183,7 @@ it("clears only the matching registration if the connection drops during commit"
     return { rowCount: 1 };
   });
   const store = Object.assign(Object.create(PostgresStorage.prototype), {
-    ready: async () => {}, pool: { connect: async () => ({ query, release: vi.fn() }) },
+    ready: async () => {}, cleanupQueue: new Map(), pool: { connect: async () => ({ query, release: vi.fn() }) },
   });
   expect(await store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => connected)).toBe(false);
   expect(query).toHaveBeenLastCalledWith(expect.stringContaining("SET guide_source = NULL"), ["fixture", 1, "ru-google"]);
@@ -200,7 +200,7 @@ it("discards an ambiguous commit connection before reconciling the account", asy
     expect(release).toHaveBeenCalledWith(true);
   });
   const store = Object.assign(Object.create(PostgresStorage.prototype), {
-    ready: async () => {}, pool: { connect: async () => ({ query, release }), query: reconcile },
+    ready: async () => {}, cleanupQueue: new Map(), pool: { connect: async () => ({ query, release }), query: reconcile },
   });
   expect(await store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => true)).toBe(false);
   expect(reconcile).toHaveBeenCalledWith(expect.stringContaining("guide_pending_until IS NOT NULL"), ["fixture", 1, "ru-google"]);
@@ -214,7 +214,7 @@ it("retains a durable cleanup path across a lost commit and a failed first recon
   });
   const reconcile = vi.fn().mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce({ rowCount: 1 });
   const store = Object.assign(Object.create(PostgresStorage.prototype), {
-    ready: async () => {}, pool: { connect: async () => ({ query, release: vi.fn() }), query: reconcile },
+    ready: async () => {}, cleanupQueue: new Map(), pool: { connect: async () => ({ query, release: vi.fn() }), query: reconcile },
   });
   expect(await store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => true)).toBe(false);
   expect(query.mock.calls.some(([sql]) => sql.includes("guide_pending_until = clock_timestamp()"))).toBe(true);
@@ -234,7 +234,7 @@ it.each([true, false])("reads the final confirmation outcome after connection lo
     return { rows: [{ guide_source: "ru-google", guide_pending_until: confirmed ? null : new Date(), guide_revoked: false }] };
   });
   const store = Object.assign(Object.create(PostgresStorage.prototype), {
-    ready: async () => {}, pool: { connect: async () => ({ query, release }), query: read },
+    ready: async () => {}, cleanupQueue: new Map(), pool: { connect: async () => ({ query, release }), query: read },
   });
   expect(await store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => true)).toBe(confirmed);
   expect(read).toHaveBeenCalledWith(expect.stringContaining("FOR UPDATE"), ["fixture", 1]);
@@ -250,7 +250,7 @@ it("compensates when the request ends during the final confirmation", async () =
   });
   const cleanup = vi.fn();
   const store = Object.assign(Object.create(PostgresStorage.prototype), {
-    ready: async () => {}, pool: { connect: async () => ({ query, release: vi.fn() }), query: cleanup },
+    ready: async () => {}, cleanupQueue: new Map(), pool: { connect: async () => ({ query, release: vi.fn() }), query: cleanup },
   });
   expect(await store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => live)).toBe(false);
   expect(cleanup).toHaveBeenCalledWith(expect.stringContaining("SET guide_source = NULL"), ["fixture", 1, "ru-google"]);

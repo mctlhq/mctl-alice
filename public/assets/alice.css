@@ -15,3 +15,22 @@ html.mx-site {
 .setup-endpoint {
   margin-top: 1.5rem;
 }
+.guide-jumps {
+  margin-top: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+  align-items: center;
+}
+.guide-jumps > a, .mx-site .setup-endpoint > .mx-button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+#guide-attribution { font-size: .875rem; line-height: 1.45; }
+#guide-attribution input { width: 1.125rem; height: 1.125rem; vertical-align: middle; }
+.mx-doc [id^="setup-"] { scroll-margin-top: 6rem; }
+@media (max-width: 480px) {
+  .mx-site .setup-endpoint { flex-direction: column; align-items: stretch; padding: .5rem; }
+  .mx-site .setup-endpoint code { flex: auto; padding-block: .375rem; text-align: center; }
+}

@@ -61,16 +61,35 @@
   // ── Copy URL button ─────────────────────────────────────────────────────
   var copy = document.getElementById("copy-url");
   var copyTimer = null;
-  if (copy && navigator.clipboard) {
-    copy.addEventListener("click", function () {
-      navigator.clipboard.writeText(mcpUrl).then(function () {
-        if (copyTimer) clearTimeout(copyTimer);
-        copy.textContent = document.documentElement.lang === "ru" ? "Готово!" : "Copied!";
-        copyTimer = setTimeout(function () {
-          copy.textContent = document.documentElement.lang === "ru" ? "Скопировать" : "Copy";
-          copyTimer = null;
-        }, 1600);
-      });
+  var help = document.getElementById("copy-help");
+  var copyAttempt = 0;
+  function resetCopyLabel() {
+    if (copyTimer) clearTimeout(copyTimer);
+    copyTimer = null;
+    copy.textContent = document.documentElement.lang === "ru" ? "Скопировать" : "Copy";
+  }
+  function manualCopy() {
+    if (help) help.hidden = false;
+    var field = document.getElementById("mcp-url");
+    if (field && window.getSelection) {
+      var selection = window.getSelection();
+      if (selection) selection.selectAllChildren(field);
+    }
+  }
+  if (copy && (navigator.clipboard || help)) {
+    copy.addEventListener("click", async function () {
+      var attempt = ++copyAttempt;
+      resetCopyLabel();
+      try {
+        await navigator.clipboard.writeText(mcpUrl);
+      } catch (_) {
+        if (attempt === copyAttempt) manualCopy();
+        return;
+      }
+      if (attempt !== copyAttempt) return;
+      if (help) help.hidden = true;
+      copy.textContent = document.documentElement.lang === "ru" ? "Готово!" : "Copied!";
+      copyTimer = setTimeout(resetCopyLabel, 1600);
     });
   } else if (copy) {
     copy.hidden = true;

@@ -78,6 +78,15 @@ describe("English site with a standalone Russian guide", () => {
     expect((await get("/en", { method: "POST", headers: { Origin: ORIGIN } })).res.status).toBe(404);
   });
 
+  it("links each Russian assistant guide and offers manual MCP URL copying", async () => {
+    const { body } = await get("/ru/setup");
+    for (const name of ["chatgpt", "claude", "codex"]) {
+      expect(body).toContain(`href="#setup-${name}"`);
+      expect(body.split(`id="setup-${name}"`)).toHaveLength(2);
+    }
+    expect(body).toContain('id="copy-help" role="status" hidden');
+  });
+
   it("structured data is English", async () => {
     const { body } = await get("/");
     const ld = [...body.matchAll(/<script type="application\/ld\+json">\s*([\s\S]*?)\s*<\/script>/g)].map((m) => JSON.parse(m[1]));

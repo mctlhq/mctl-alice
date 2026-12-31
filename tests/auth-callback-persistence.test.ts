@@ -96,7 +96,8 @@ describe("/auth/callback code exchange persistence", () => {
     const origin = "http://localhost:" + port;
     const cookie = "__Host-alice_guide_v2=ru-google";
     for (const first of [true, false]) {
-      const flow = crypto.randomUUID();
+      const page = await realFetch(origin + "/auth/login", { headers: { cookie, accept: "text/html" } });
+      const flow = (await page.text()).match(/data-flow="([^"]+)"/)![1];
       const login = await realFetch(origin + "/auth/login?guide_submit=1&guide_flow=" + flow, {
         method: "POST", headers: { origin, cookie }, redirect: "manual",
       });

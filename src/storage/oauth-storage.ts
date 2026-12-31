@@ -594,6 +594,12 @@ export class OAuthStorage implements IStorage {
     const row = this.db.prepare("SELECT payload FROM browser_transactions WHERE key IN (?,?) AND expires_at>?").get(...secretLookupKeys(key), Date.now());
     return row ? decryptToken(String(row.payload), key) : null;
   }
+  consumeGuideForm(flow: string): string | null {
+    const key = "guide-form:" + flow;
+    const row = this.db.prepare("DELETE FROM browser_transactions WHERE key IN (?,?) AND expires_at>? RETURNING payload")
+      .get(...secretLookupKeys(key), Date.now());
+    return row ? decryptToken(String(row.payload), key) : null;
+  }
   deleteBrowserTransaction(key: string): void {
     this.db.prepare("DELETE FROM browser_transactions WHERE key IN (?,?)").run(...secretLookupKeys(key));
   }

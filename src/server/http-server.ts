@@ -542,8 +542,7 @@ export function confirmedGuideSource(confirmed: GuideSource | undefined, cookie?
 
 // Only server-built same-origin paths are accepted. A blocked script
 // follows the ordinary sign-in path without forwarding any guide label.
-function sendGuideCheck(res: http.ServerResponse, target: string): void {
-  const flow = randomUUID();
+function sendGuideCheck(res: http.ServerResponse, target: string, flow: string): void {
   const fallback = escapeHtml(target + "&skip_guide=1");
   res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
     "Referrer-Policy": "origin", "X-Robots-Tag": "noindex" });
@@ -1319,6 +1318,9 @@ export function createHttpServer(
       return;
     }
 
+    function guideFormBinding(flow: string, returnTo: string) {
+      return createHash("sha256").update(JSON.stringify([flow, returnTo, guideSource(req.headers.cookie)])).digest("hex");
+    }
     function loginReturnPath() {
       const requested = url.searchParams.get("return_to") || "/account";
       return requested.startsWith("/oauth/authorize?") ? requested : "/account";
@@ -1329,8 +1331,17 @@ export function createHttpServer(
     if (url.pathname === "/auth/login" && req.method === "GET" && authRequired && clientSecret &&
         req.headers.accept?.includes("text/html") && !url.searchParams.has("skip_guide") &&
         guideSource(req.headers.cookie) && limiters.guide.hit(`ip:${clientAddress(req, proxyHops, ipHeader)}`).allowed) {
-      sendGuideCheck(res, "/auth/login?return_to=" + encodeURIComponent(loginReturnPath()));
-      return;
+      // Browser history can replay a native form without re-running JS.
+      // Issue a short-lived nonce and consume it atomically, across replicas.
+      const flow = randomUUID();
+      const returnTo = loginReturnPath();
+      const expires = Date.now() + 60000;
+      try {
+        await guideDeadline(oauthStorage.saveBrowserTransaction("guide-form:" + flow,
+          JSON.stringify({ binding: guideFormBinding(flow, returnTo), expires }), expires));
+        sendGuideCheck(res, "/auth/login?return_to=" + encodeURIComponent(returnTo), flow);
+        return;
+      } catch { /* Continue through ordinary login without attribution. */ }
     }
 
     const bucket = rateLimitBucket(url.pathname, req.method, String(req.headers.accept || ""), String(req.headers["x-guide-step"] || ""));
@@ -2424,7 +2435,16 @@ export function createHttpServer(
       const flow = url.searchParams.get("guide_flow") ?? "";
       const guidedPost = req.method === "POST" && req.headers.origin === new URL(baseUrl).origin &&
         url.searchParams.get("guide_submit") === "1";
-      const source = guidedPost && /^[a-f0-9-]{36}$/.test(flow) ? candidate : undefined;
+      let source: GuideSource | undefined;
+      if (guidedPost && /^[a-f0-9-]{36}$/.test(flow)) {
+        try {
+          const raw = await guideDeadline(oauthStorage.consumeGuideForm?.(flow));
+          const form = raw && JSON.parse(raw);
+          if (form && form.expires > Date.now() && form.binding === guideFormBinding(flow, returnTo)) {
+            source = candidate;
+          }
+        } catch { /* A missing or replayed form still signs in normally. */ }
+      }
       await loginTransactions.set(state, { browser, expires: Date.now() + 600000, returnTo, guide: source, flow: source ? flow : undefined });
       if (source && returnTo.startsWith("/oauth/authorize?")) {
         // Only count well-formed starts for a known client. Never resolve

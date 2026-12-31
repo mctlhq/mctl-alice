@@ -30,6 +30,8 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
       if (value.includes("Max-Age=0") && intent) deleteBeforeCancellation = true;
       if (refuseDelete) return;
       if (mode === "throws") throw new Error("blocked");
+      // Expiring the grant must not delete the separate retry cookie.
+      if (value.includes("Max-Age=0") && !cookie.startsWith(value.split("=")[0] + "=")) return;
       if (mode === "allowed" || mode === "quota") cookie = value.includes("Max-Age=0") ? "" : value.split(";")[0];
     },
   };
@@ -42,8 +44,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
   let withdrawals = 0;
   let exclusive = 0;
   let admittedAtQueue = "";
-  let removing = false;
-  let unlockedRemoval = false;
+  let versionAtQueue = "";
   let queued: (() => Promise<void>) | undefined;
   let defer = false;
   const window = {
@@ -51,8 +52,8 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
       if (fn.mode === "exclusive") {
         admittedAtQueue = revision;
         exclusive++;
-        removing = true;
-        try { return run!({}); } finally { removing = false; }
+        versionAtQueue = withdrawal;
+        return run!({});
       }
       return run ? run({}) : defer ? (queued = fn, Promise.resolve()) : fn();
     } } },
@@ -67,7 +68,6 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
         if (mode === "quota") throw Error("quota");
         if (_.endsWith("-intent")) intent = value;
         else if (_.endsWith("-withdrawal")) {
-          if (!removing) unlockedRemoval = true;
           withdrawal = value;
         }
         else revision = value;
@@ -112,7 +112,8 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     expect(deleteBeforeCancellation).toBe(false);
     expect(withdrawals).toBe(3);
     expect(exclusive).toBe(3);
-    expect(unlockedRemoval).toBe(false);
+    expect(versionAtQueue).toBe(withdrawal);
+    expect(versionAtQueue).not.toBe("");
     await queued!();
     defer = false;
     revokeOnRead = true;

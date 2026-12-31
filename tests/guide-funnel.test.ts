@@ -53,9 +53,15 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
       code_challenge_method: "S256", code_challenge: Buffer.alloc(32, 1).toString("base64url"),
     });
     const opts = { headers: { cookie, origin }, method: "POST", redirect: "manual" } as const;
-    const login = (address: string, options: RequestInit) => fetch(
-      base + "/auth/login?guide_submit=1&guide_flow=" + flow + "&return_to=" + encodeURIComponent(address.slice(base.length)), options);
     const browser = { headers: { cookie, accept: "text/html" }, redirect: "manual" } as const;
+    let lastAction = "";
+    const login = async (address: string, options: RequestInit) => {
+      const target = encodeURIComponent(address.slice(base.length));
+      const page = await fetch(base + "/auth/login?return_to=" + target, browser);
+      const id = (await page.text()).match(/data-flow="([^"]+)"/)![1];
+      lastAction = base + "/auth/login?guide_submit=1&guide_flow=" + id + "&return_to=" + target;
+      return fetch(lastAction, options);
+    };
     const redirect = await fetch(url, browser);
     const entry = base + redirect.headers.get("location");
     const check = await fetch(entry, browser);
@@ -101,6 +107,7 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     expect(count("oauth_start")).toBe(oauth);
     const result = await login(url, opts);
     expect(result.status).toBe(200);
+    expect((await fetch(lastAction, opts)).status).toBe(200);
     expect(count("oauth_start")).toBe(oauth + 1);
     expect((await log("registration")).status).toBe(403);
     const user = { id: "fixture", yandexUid: "fixture", createdAt: 1, updatedAt: 1 };

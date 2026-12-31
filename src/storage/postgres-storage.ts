@@ -578,7 +578,7 @@ export class PostgresStorage implements IStorage {
   async saveBrowserTransaction(key: string, payload: string, expiresAt: number): Promise<void> {
     const sql = "INSERT INTO browser_transactions VALUES ($1,$2,$3) ON CONFLICT (key) DO UPDATE SET payload=EXCLUDED.payload, expires_at=EXCLUDED.expires_at";
     const values = [secretDigest(key), encryptToken(payload, key), expiresAt];
-    if (key.startsWith("guide-registration:")) {
+    if (key.startsWith("guide-registration:") || key.startsWith("guide-form:")) {
       // Ordinary login transactions already sweep expired rows. Avoid a
       // table-wide cleanup on the optional attribution path.
       await this.guideQuery(sql, values, Math.min(expiresAt, Date.now() + 200), false);
@@ -596,6 +596,13 @@ export class PostgresStorage implements IStorage {
     const result = guide
       ? await this.guideQuery(sql, values, Date.now() + 200, true)
       : await this.pool.query(sql, values);
+    return result.rows[0] ? decryptToken(result.rows[0].payload, key) : null;
+  }
+  async consumeGuideForm(flow: string): Promise<string | null> {
+    const key = "guide-form:" + flow;
+    const result = await this.guideQuery(
+      "DELETE FROM browser_transactions WHERE key IN ($1,$2) AND expires_at>$3 RETURNING payload",
+      [...secretLookupKeys(key), Date.now()], Date.now() + 200, false);
     return result.rows[0] ? decryptToken(result.rows[0].payload, key) : null;
   }
   async deleteBrowserTransaction(key: string): Promise<void> {

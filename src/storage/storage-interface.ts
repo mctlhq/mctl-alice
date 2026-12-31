@@ -162,6 +162,7 @@ export interface IStorage {
 
   saveBrowserTransaction(key: string, payload: string, expiresAt: number): Promise<void> | void;
   getBrowserTransaction(key: string): Promise<string | null> | string | null;
+  consumeGuideForm?(flow: string): Promise<string | null> | string | null;
   deleteBrowserTransaction(key: string): Promise<void> | void;
 
   // Web sessions

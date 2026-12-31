@@ -147,7 +147,12 @@ export interface IStorage {
   recordToolCall(userId: string, now?: number): Promise<void> | void;
   getUsageTotals(now?: number): Promise<UsageTotals> | UsageTotals;
   // Users & credentials
-  saveUser(user: UserRecord): Promise<void> | void;
+  insertNewUser?(user: UserRecord): boolean | Promise<boolean>;
+  guideStatus?(id: string): string | Promise<string>;
+  revokeGuideAttribution(id: string): void | Promise<void>;
+  prepareRegistration?(id: string, createdAt: number, until: number): Promise<boolean>;
+  attributeRegistration?(id: string, createdAt: number, source: GuideSource, until: number, connected: () => boolean): boolean | Promise<boolean>;
+  saveUser(user: UserRecord): Promise<boolean | void> | void;
   getUser(userId: string): Promise<UserRecord | null> | (UserRecord | null);
   getUserByYandexUid(yandexUid: string): Promise<UserRecord | null> | (UserRecord | null);
   saveUserCredentials(userId: string, creds: UserCredentials): Promise<void> | void;
@@ -172,7 +177,7 @@ export interface IStorage {
 
   // OAuth Clients
   saveClient(client: OAuthClient): Promise<void> | void;
-  getClient(clientId: string): Promise<OAuthClient | null> | (OAuthClient | null);
+  getClient(clientId: string, lookupTimeoutMs?: number): Promise<OAuthClient | null> | (OAuthClient | null);
 
   // Pending Auth
   savePendingAuth(pending: PendingAuth): Promise<void> | void;

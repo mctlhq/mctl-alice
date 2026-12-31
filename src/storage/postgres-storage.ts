@@ -122,6 +122,8 @@ export class PostgresStorage implements IStorage {
         );
 
         ALTER TABLE users ADD COLUMN IF NOT EXISTS guide_source TEXT;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS guide_revoked BOOLEAN NOT NULL DEFAULT FALSE;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS guide_pending_until TIMESTAMPTZ;
 
         CREATE TABLE IF NOT EXISTS tool_call_daily (
           day INTEGER NOT NULL,
@@ -294,7 +296,55 @@ export class PostgresStorage implements IStorage {
 
   // --- Users & Credentials ---
 
-  async saveUser(user: UserRecord): Promise<void> {
+  async guideStatus(id: string): Promise<string> {
+    await this.ready();
+    const { rows: [row] } = await this.pool.query("SELECT guide_source, guide_revoked FROM users WHERE id = $1", [id]);
+    return row?.guide_source ? "active" : row?.guide_revoked ? "revoked" : "none";
+  }
+
+  async revokeGuideAttribution(id: string): Promise<void> {
+    await this.ready();
+    // Do not filter on guide_source. Wait for a racing registration commit
+    // even when the previously visible version of the row had no source.
+    await this.pool.query("UPDATE users SET guide_revoked = TRUE, guide_source = NULL, guide_pending_until = NULL WHERE id = $1", [id]);
+  }
+
+  // Reserve only a deadline. No source is stored or counted if the browser
+  // never receives the response, even across a database or process restart.
+  async prepareRegistration(id: string, createdAt: number, until: number): Promise<boolean> {
+    await this.ready();
+    if (Date.now() >= until) return false;
+    const result = await this.pool.query(`WITH available AS MATERIALIZED (
+      SELECT id FROM users WHERE id = $1 AND created_at = $2 AND guide_source IS NULL AND NOT guide_revoked
+      FOR UPDATE SKIP LOCKED
+    ) UPDATE users SET guide_pending_until = to_timestamp($3::double precision / 1000)
+      FROM available WHERE users.id = available.id AND clock_timestamp() < to_timestamp($3::double precision / 1000)`,
+      [id, createdAt, until]);
+    return result.rowCount === 1;
+  }
+
+  // Receipt of the browser's second, consent-checked request authorizes
+  // this single atomic write. Its response is not needed to finalize it.
+  // Withdrawal serializes on the same row and permanently wins in either order.
+  async attributeRegistration(id: string, createdAt: number, source: NonNullable<UserRecord["guideSource"]>, until: number,
+    connected: () => boolean): Promise<boolean> {
+    await this.ready();
+    const client = await this.pool.connect();
+    try {
+      if (!connected() || Date.now() >= until) return false;
+      const result = await client.query(`WITH available AS MATERIALIZED (
+        SELECT id FROM users WHERE id = $2 AND created_at = $3 AND guide_source IS NULL AND NOT guide_revoked
+        FOR UPDATE SKIP LOCKED
+      ) UPDATE users SET guide_source = $1, guide_pending_until = NULL FROM available
+        WHERE users.id = available.id AND guide_pending_until > clock_timestamp()
+        AND clock_timestamp() < to_timestamp($4::double precision / 1000)`, [source, id, createdAt, until]);
+      return result.rowCount === 1;
+    } finally {
+      client.release();
+    }
+  }
+
+  async saveUser(user: UserRecord): Promise<boolean> {
     await this.ready();
     const query = `
       INSERT INTO users (id, yandex_uid, login, display_name, created_at, updated_at, guide_source)
@@ -304,8 +354,11 @@ export class PostgresStorage implements IStorage {
         login = EXCLUDED.login,
         display_name = EXCLUDED.display_name,
         updated_at = EXCLUDED.updated_at
+      RETURNING (xmax = 0) AS inserted
     `;
-    await this.pool.query(query, [
+    // Report insert vs conflict from the same required account upsert.
+    // Never race a second, attribution-only insert against login or deletion.
+    const saved = await this.pool.query(query, [
       user.id,
       user.yandexUid,
       user.login ?? null,
@@ -314,6 +367,7 @@ export class PostgresStorage implements IStorage {
       user.updatedAt,
       user.guideSource ?? null,
     ]);
+    return saved.rows[0]?.inserted === true;
   }
 
   async getUser(userId: string): Promise<UserRecord | null> {
@@ -573,9 +627,51 @@ export class PostgresStorage implements IStorage {
     );
   }
 
-  async getClient(clientId: string): Promise<OAuthClient | null> {
-    await this.ready();
-    const res = await this.pool.query("SELECT * FROM oauth_clients WHERE client_id = $1", [clientId]);
+  async getClient(clientId: string, lookupTimeoutMs?: number): Promise<OAuthClient | null> {
+    const text = "SELECT * FROM oauth_clients WHERE client_id = $1";
+    const lookup = async () => {
+      if (!lookupTimeoutMs) {
+        await this.ready();
+        return this.pool.query(text, [clientId]);
+      }
+      const deadline = Date.now() + lookupTimeoutMs;
+      let expired = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const limited = async () => {
+        await this.ready();
+        if (expired || Date.now() >= deadline) throw new Error("Client lookup expired");
+        const client = await this.pool.connect();
+        let transaction = false;
+        let discard = false;
+        try {
+          const remaining = deadline - Date.now();
+          // Pool checkout itself cannot be cancelled. A late checkout only
+          // releases the connection, without ever issuing the query.
+          if (expired || remaining <= 0) throw new Error("Client lookup expired");
+          await client.query("BEGIN READ ONLY");
+          transaction = true;
+          await client.query("SELECT set_config('statement_timeout', $1, true)", [String(remaining)]);
+          const budget = deadline - Date.now();
+          if (expired || budget <= 0) throw new Error("Client lookup expired");
+          const query = { text, values: [clientId], query_timeout: budget };
+          return await client.query(query);
+        } finally {
+          if (transaction) {
+            try { await client.query("ROLLBACK"); } catch { discard = true; }
+          }
+          client.release(discard);
+        }
+      };
+      try {
+        return await Promise.race([limited(), new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            expired = true;
+            reject(new Error("Client lookup expired"));
+          }, lookupTimeoutMs);
+        })]);
+      } finally { clearTimeout(timer); }
+    };
+    const res = await lookup();
     const row = res.rows[0];
     if (!row) return null;
     return {

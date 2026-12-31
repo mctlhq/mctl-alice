@@ -81,6 +81,47 @@ describe("/auth/callback code exchange persistence", () => {
     }
   });
 
+  it.each(["ok", "error", "insert-timeout", "pending-timeout"])("offers attribution only on a confirmed insert (%s)", async mode => {
+    const failed = mode !== "ok";
+    const storage = new OAuthStorage(":memory:");
+    if (mode === "error") vi.spyOn(storage, "insertNewUser").mockImplementationOnce(() => { throw Error("offline"); });
+    if (mode === "insert-timeout") vi.spyOn(storage, "insertNewUser").mockImplementationOnce(() => new Promise(() => {}) as never);
+    if (mode === "pending-timeout") {
+      const save = storage.saveBrowserTransaction.bind(storage);
+      vi.spyOn(storage, "saveBrowserTransaction").mockImplementation((key, value, expires) =>
+        key.startsWith("guide-registration:") ? new Promise(() => {}) : save(key, value, expires));
+    }
+    const port = 18897 + ["ok", "error", "insert-timeout", "pending-timeout"].indexOf(mode);
+    server = await startServer(port, true, storage);
+    const origin = "http://localhost:" + port;
+    const cookie = "__Host-alice_guide_v2=ru-google";
+    for (const first of [true, false]) {
+      const flow = crypto.randomUUID();
+      const login = await realFetch(origin + "/auth/login?guide_flow=" + flow, {
+        method: "POST", headers: { origin, cookie, "X-Guide-Login": "start" }, redirect: "manual",
+      });
+      const state = new URL((await login.json()).url).searchParams.get("state");
+      const loginCookie = login.headers.get("set-cookie")!.split(";")[0];
+      const result = await realFetch(origin + "/auth/callback?code=abc&state=" + state, {
+        headers: { cookie: cookie + "; " + loginCookie }, redirect: "manual",
+      });
+      expect(result.status).toBe(first && !failed ? 200 : 302);
+      if (first && !failed) {
+        expect(await result.text()).toContain('data-flow="' + flow + '"');
+        const session = result.headers.get("set-cookie")!.split(";")[0];
+        // Both transport and database latency consume the grant budget.
+        await new Promise(resolve => setTimeout(resolve, 760));
+        const late = await realFetch(origin + "/guide-event", {
+          method: "POST", headers: { origin, cookie: cookie + "; " + session,
+            "X-Guide-Step": "registration", "X-Guide-Flow": flow },
+        });
+        expect(late.status).toBe(403);
+      }
+      expect(storage["db"].prepare("SELECT guide_source FROM users").get()).toEqual({ guide_source: null });
+    }
+    storage.close();
+  });
+
   it("does not write the user's tokens to .env or the Keychain when authRequired is true", async () => {
     const port = 8197;
     server = await startServer(port, true);

@@ -239,6 +239,10 @@ export class OAuthStorage implements IStorage {
       this.db.exec("ALTER TABLE users ADD COLUMN guide_source TEXT");
     }
 
+    if (!this.db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'guide_revoked'").get()) {
+      this.db.exec("ALTER TABLE users ADD COLUMN guide_revoked INTEGER NOT NULL DEFAULT 0");
+    }
+
     // Migrations for existing databases
     try {
       this.db.exec(`ALTER TABLE oauth_pending ADD COLUMN yandex_callback_uri TEXT;`);
@@ -455,6 +459,29 @@ export class OAuthStorage implements IStorage {
   }
 
   // --- User & Credentials Management ---
+
+  insertNewUser(user: UserRecord): boolean {
+    return this.db.prepare(`INSERT INTO users (id, yandex_uid, login, display_name, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`).run(
+      user.id, user.yandexUid, user.login ?? null, user.displayName ?? null, user.createdAt, user.updatedAt,
+    ).changes === 1;
+  }
+
+  guideStatus(id: string): string {
+    const row = this.db.prepare("SELECT guide_source, guide_revoked FROM users WHERE id = ?").get(id) as
+      { guide_source: string | null; guide_revoked: number } | undefined;
+    return row?.guide_source ? "active" : row?.guide_revoked ? "revoked" : "none";
+  }
+
+  revokeGuideAttribution(id: string): void {
+    this.db.prepare("UPDATE users SET guide_revoked = 1, guide_source = NULL WHERE id = ?").run(id);
+  }
+
+  attributeRegistration(id: string, createdAt: number, source: NonNullable<UserRecord["guideSource"]>, until: number, connected = () => true): boolean {
+    if (!connected() || Date.now() >= until) return false;
+    return this.db.prepare("UPDATE users SET guide_source = ? WHERE id = ? AND created_at = ? AND guide_source IS NULL AND guide_revoked = 0 AND unixepoch('subsec') * 1000 < ?")
+      .run(source, id, createdAt, until).changes === 1;
+  }
 
   saveUser(user: UserRecord): void {
     this.insertUserStmt.run(

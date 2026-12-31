@@ -1,41 +1,352 @@
+import { webcrypto as crypto } from "node:crypto";
 import { expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const script = readFileSync(new URL("../public/assets/site.js", import.meta.url), "utf8");
 
-it.each(["allowed", "ignored", "throws", "unreadable"])("guide consent reflects %s cookie storage", mode => {
+it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent reflects %s cookie storage", async mode => {
   let cookie = "";
+  let revokeOnRead = false;
   let change!: () => void;
   const input = {
     checked: false,
     addEventListener: (_event: string, handler: () => void) => { change = handler; },
   };
-  const guide = { hidden: true, querySelector: () => input };
+  const guide = { dataset: { consentVersion: "2" }, hidden: true, querySelector: () => input };
+  const warning = { hidden: true };
   const document = {
     referrer: "https://www.google.ru/search?q=private",
     documentElement: { lang: "ru" },
-    getElementById: (id: string) => id === "guide-attribution" ? guide : null,
+    getElementById: (id: string) => id === "guide-attribution" ? guide : id === "guide-withdraw-warning" ? warning : null,
     querySelectorAll: () => [],
     addEventListener() {},
     get cookie() {
       if (mode === "unreadable") throw new Error("blocked");
+      if (revokeOnRead) withdrawal = crypto.randomUUID();
       return cookie;
     },
     set cookie(value: string) {
+      if (refuseDelete) return;
       if (mode === "throws") throw new Error("blocked");
-      if (mode === "allowed") cookie = value.includes("Max-Age=0") ? "" : value.split(";")[0];
+      if (mode === "allowed" || mode === "quota") cookie = value.includes("Max-Age=0") ? "" : value.split(";")[0];
     },
   };
-  const window = { location: { origin: "https://alice.mctl.ai" }, addEventListener() {} };
-  vm.runInNewContext(script, { window, document, URL });
+  let tick!: () => void;
+  let revision = "0";
+  let withdrawal = "";
+  let receipt = "";
+  let refuseDelete = false;
+  let withdrawals = 0;
+  let queued: (() => Promise<void>) | undefined;
+  let defer = false;
+  const window = {
+    navigator: { locks: { request: (_: string, fn: any, run?: (lock: object) => Promise<void>) => run ? run({}) : defer ? (queued = fn, Promise.resolve()) : fn() } },
+    location: { origin: "https://alice.mctl.ai" }, addEventListener() {},
+    BroadcastChannel: class { postMessage() {} },
+    fetch: async (_: string, opts: { headers: Record<string, string> }) => { if (opts.headers["X-Guide-Step"] === "withdraw") withdrawals++; return { status: 204 }; },
+    setInterval(fn: () => void) { tick = fn; },
+    localStorage: {
+      removeItem: () => { revision = ""; },
+      getItem: (key: string) => key.startsWith("alice-withdrawal-receipt-") ? receipt : key.endsWith("-withdrawal") ? withdrawal : revision,
+      setItem(_: string, value: string) {
+        if (mode === "quota") throw Error("quota");
+        if (_.startsWith("alice-withdrawal-receipt-")) receipt = value;
+        else if (_.endsWith("-withdrawal")) withdrawal = value;
+        else revision = value;
+      },
+    },
+  };
+  vm.runInNewContext(script, { AbortController, setTimeout, clearTimeout, crypto, window, document, URL });
   expect(cookie).toBe("");
-  expect(guide.hidden).toBe(mode === "unreadable");
+  expect(guide.hidden).toBe(false);
+  if (mode === "unreadable") expect(warning.hidden).toBe(false);
   input.checked = true;
-  change();
+  await change();
   expect(input.checked).toBe(mode === "allowed");
-  expect(cookie).toBe(mode === "allowed" ? "__Host-alice_guide=ru-google" : "");
+  expect(cookie).toBe(mode === "allowed" ? "__Host-alice_guide_v2=ru-google" : "");
+  if (mode === "allowed") {
+    cookie = "";
+    tick();
+    expect(input.checked).toBe(false);
+    input.checked = true;
+    await change();
+    expect(input.checked).toBe(true);
+    refuseDelete = true;
+    input.checked = false;
+    await change();
+    tick();
+    expect(input.checked).toBe(false);
+    expect(withdrawals).toBe(1);
+    expect(warning.hidden).toBe(false);
+    refuseDelete = false;
+    cookie = "";
+    await change();
+    defer = true;
+    input.checked = true;
+    await change();
+    expect(queued).toBeDefined();
+    input.checked = false;
+    await change();
+    expect(withdrawals).toBe(3);
+    await queued!();
+    defer = false;
+    revokeOnRead = true;
+    input.checked = true;
+    await change();
+    revokeOnRead = false;
+    expect(cookie).toBe("");
+    expect(input.checked).toBe(false);
+  }
+  if (mode === "quota") cookie = "__Host-alice_guide_v2=ru-google";
   input.checked = false;
-  change();
+  await change();
+  expect(cookie).not.toContain("__Host-alice_guide_v2=");
   expect(cookie).toBe("");
+});
+
+it.each(["success", "offline", "server error", "pending"])("dispatches each copy independently and never replays views (%s)", async mode => {
+  const events: unknown[] = [];
+  let manual!: (event: { isTrusted: boolean }) => void;
+  let show!: () => void;
+  let selected = "";
+  const field = { textContent: "", contains: (node: unknown) => node === field };
+  let change!: () => void;
+  let click!: () => Promise<void>;
+  let denied = true;
+  const input = { checked: false, addEventListener: (_: string, f: () => void) => { change = f; } };
+  const guide = { dataset: { consentVersion: "2" }, hidden: true, querySelector: () => input };
+  const button = { addEventListener: (_: string, f: () => Promise<void>) => { click = f; } };
+  const help = { hidden: true };
+  const nodes: Record<string, unknown> = { "mcp-url": field, "guide-attribution": guide, "copy-url": button, "copy-help": help };
+  const document = {
+    cookie: "__Host-alice_guide=ru-google", referrer: "https://google.com/search?q=secret", documentElement: { lang: "ru" },
+    getElementById: (id: string) => nodes[id], querySelectorAll: () => [], addEventListener(type: string, fn: typeof manual) { if (type === "copy") manual = fn; },
+  };
+  let shared = "0";
+  let withdrawal = "";
+  let receipt = "";
+  let savedCookie = document.cookie;
+  let invalidateOnRead = false;
+  Object.defineProperty(document, "cookie", {
+    get() {
+      if (invalidateOnRead) shared = crypto.randomUUID();
+      return savedCookie;
+    },
+    set(value: string) { savedCookie = value.includes("Max-Age=0") ? "" : value; },
+  });
+  let swapOnDispatch = true;
+  let skippedView = false;
+  const window = {
+    navigator: { locks: { request: (_: string, fn: any, run?: (lock: object) => Promise<void>) => {
+      if (!run) return fn();
+      if (fn.ifAvailable) skippedView = true;
+      if (swapOnDispatch) shared = crypto.randomUUID();
+      return run({});
+    } } },
+    localStorage: { removeItem: () => { shared = ""; }, getItem: (key: string) => key.startsWith("alice-withdrawal-receipt-") ? receipt : key.endsWith("-withdrawal") ? withdrawal : shared, setItem: (key: string, value: string) => { if (key.startsWith("alice-withdrawal-receipt-")) receipt = value; else if (key.endsWith("-withdrawal")) withdrawal = value; else shared = value; } },
+    location: { origin: "https://alice.mctl.ai" },
+    addEventListener(type: string, fn: () => void) { if (type === "pageshow") show = fn; },
+    getSelection: () => ({ anchorNode: field, focusNode: field, toString: () => selected, selectAllChildren() {} }),
+    fetch: async (path: string, opts: unknown) => {
+      if ((opts as { headers: Record<string, string> }).headers["X-Guide-Step"] === "withdraw") return { status: 204 };
+      events.push([path, opts]);
+      if (mode === "pending") return new Promise(() => {});
+      if (mode === "offline") throw Error("offline");
+      return { status: mode === "server error" ? 503 : 204 };
+    },
+  };
+  const navigator = { clipboard: { writeText: async () => { if (denied) throw Error("denied"); } } };
+  vm.runInNewContext(script, { AbortController, clearTimeout, crypto, document, window, navigator, URL, setTimeout: () => 0 });
+  expect(events).toEqual([]);
+  expect(input.checked).toBe(false);
+  denied = false;
+  const beforeConsent = click();
+  input.checked = true;
+  await change();
+  await beforeConsent;
+  expect(events).toHaveLength(0);
+  swapOnDispatch = false;
+  show();
+  expect(events).toHaveLength(1);
+  const interrupted = click();
+  input.checked = false;
+  await change();
+  input.checked = true;
+  await change();
+  await interrupted;
+  const fromAnotherTab = click();
+  shared = crypto.randomUUID(); // Same cookie, storage events still queued.
+  await fromAnotherTab;
+  const raced = click();
+  invalidateOnRead = true;
+  await raced;
+  invalidateOnRead = false;
+  expect(skippedView).toBe(false);
+  swapOnDispatch = true;
+  await click();
+  swapOnDispatch = false;
+  denied = true;
+  await click();
+  expect(help.hidden).toBe(false);
+  expect(events).toHaveLength(1);
+  selected = "partial";
+  manual({ isTrusted: true });
+  selected = field.textContent;
+  manual({ isTrusted: false });
+  manual({ isTrusted: true });
+  show();
+  denied = false;
+  await click();
+  await click();
+  expect(help.hidden).toBe(true);
+  input.checked = false;
+  await change();
+  await click();
+  manual({ isTrusted: true });
+  const attempts = ["view", "manual_copy", "copy", "copy"];
+  expect(events).toEqual(attempts.map(step => ["/guide-event", {
+    method: "POST", headers: { "X-Guide-Step": step }, signal: expect.any(AbortSignal),
+    referrerPolicy: "origin", credentials: "same-origin",
+  }]));
+});
+
+it.each(["active", "pending", "fallback", "withdrawn", "blocked", "busy", "renewed"])("login checks %s consent under lock", async mode => {
+  const actions: string[] = [];
+  let locked = false;
+  const window = {
+    navigator: { locks: { request: async (_: string, _opts: object, run: (lock: object | null) => Promise<void>) => {
+      locked = true;
+      await run(mode === "busy" ? null : {});
+      locked = false;
+    } } },
+    sessionStorage: { setItem() {} },
+    localStorage: { getItem(key: string) {
+      if (key === "alice-withdrawal") return mode === "pending" ? "!pending" : null;
+      if (mode === "blocked") throw Error("blocked");
+      if (mode === "withdrawn") return null;
+      return mode === "renewed" && locked ? "new" : "local";
+    } },
+    location: { replace: (href: string) => actions.push(href) },
+    fetch: async () => {
+      actions.push(locked ? "locked" : "unlocked");
+      return { ok: true, json: async () => ({ url: "https://oauth.yandex.ru/authorize" }) };
+    },
+  };
+  const document = { cookie: mode === "fallback" ? "__Host-alice_retry=!test" : "", getElementById: () => ({ dataset: { flow: "flow" }, href: "skip" }) };
+  await vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"),
+    { window, document, setTimeout, clearTimeout, AbortController, URL });
+  expect(actions).toEqual(mode === "active" ? ["locked", "https://oauth.yandex.ru/authorize"] : ["skip"]);
+});
+
+it.each(["marker", "renewed", null])("post-registration attribution checks the original grant (%s)", async marker => {
+  const steps: string[] = [];
+  const window = {
+    navigator: { locks: { request: (_: string, _opts: object, run: (lock: object) => Promise<void>) => run({}) } },
+    sessionStorage: { getItem: () => "flow:marker", removeItem() {} },
+    localStorage: { getItem: (key: string) => key === "alice-guide-consent-revision" ? marker : null },
+    location: { replace: (href: string) => steps.push(href) },
+    fetch: async (_: string, opts: { headers: Record<string, string> }) => { steps.push(opts.headers["X-Guide-Step"]); return { status: steps.length <= 4 ? 409 : steps.length === 5 ? 202 : 204 }; },
+  };
+  const document = { cookie: "", getElementById: (id: string) => id === "guide-login" ? null : { href: "continue", dataset: { flow: "flow" } } };
+  await vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"), { window, document, setTimeout, clearTimeout, AbortController });
+  expect(steps).toEqual(marker === "marker" ? [...Array(5).fill("registration"), "registration_confirm", "continue"] : ["continue"]);
+});
+
+it.each([false, true])("persists a failed withdrawal warning without replaying under another account (quota %s)", async quota => {
+  const cookies = new Map<string, string>();
+  const data = new Map<string, string>();
+  const requests: string[] = [];
+  let account = "A";
+  let success = false;
+  let slow = false;
+  let complete!: () => void;
+  let blocked = false;
+  function openTab() {
+    const handlers: Record<string, () => Promise<void>> = {};
+    const input = { checked: false, addEventListener: (key: string, fn: () => Promise<void>) => { handlers[key] = fn; } };
+    const warning = { hidden: true };
+    const nodes: Record<string, unknown> = {
+      "guide-attribution": { dataset: { consentVersion: "2" }, querySelector: () => input },
+      "guide-withdraw-warning": warning,
+    };
+    const document = {
+      get cookie() { return [...cookies.values()].join("; "); },
+      set cookie(value: string) {
+        const name = value.split("=")[0];
+        if (value.includes("Max-Age=0")) cookies.delete(name);
+        else cookies.set(name, value.split(";")[0]);
+      }, documentElement: { lang: "ru" }, getElementById: (id: string) => nodes[id],
+      querySelectorAll: () => [], addEventListener() {} };
+    const window = {
+      localStorage: { getItem: (k: string) => { if (blocked) throw Error("unreadable"); return data.get(k); }, removeItem: (k: string) => data.delete(k),
+        setItem: (k: string, value: string) => { if (quota) throw Error("full"); data.set(k, value); } },
+      location: { origin: "https://alice.mctl.ai" },
+      addEventListener: (key: string, fn: () => Promise<void>) => { handlers[key] = fn; },
+      fetch: async () => {
+        requests.push(account);
+        if (success) return { status: 204 };
+        if (slow) {
+          await new Promise<void>(resolve => { complete = resolve; });
+          return { status: 204 };
+        }
+        return { status: 503 };
+      },
+    };
+    vm.runInNewContext(script, { window, document, crypto, URL, setTimeout, clearTimeout, AbortController });
+    return { handlers, warning };
+  }
+  if (quota) {
+    data.set("alice-withdrawal", "!1234567890123456");
+    data.set("alice-withdrawal-receipt-!1234567890123456", "1");
+  }
+  const first = openTab();
+  await first.handlers.change();
+  account = "B";
+  expect(openTab().warning.hidden).toBe(false);
+  await first.handlers.online?.();
+  expect(requests).toEqual(["A"]);
+  blocked = true;
+  expect(openTab().warning.hidden).toBe(false);
+  blocked = false;
+  slow = true;
+  const stale = first.handlers.change();
+  slow = false;
+  await first.handlers.change();
+  complete();
+  await stale;
+  expect(first.warning.hidden).toBe(false);
+  expect(openTab().warning.hidden).toBe(false);
+  success = true;
+  await openTab().handlers.change();
+  if (quota) expect([...cookies.keys()].some(key => key.startsWith("__Host-alice_receipt_"))).toBe(true);
+  await first.handlers.focus();
+  expect(first.warning.hidden).toBe(true);
+  cookies.clear();
+  expect(openTab().warning.hidden).toBe(true);
+});
+
+it.each(["active", "revoked"])("reads current account state after fallback cookies expire (%s)", async status => {
+  const handlers: Record<string, () => void> = {};
+  const account = { textContent: "retry" };
+  const warning = { hidden: true };
+  const nodes: Record<string, unknown> = {
+    "guide-attribution": { dataset: { consentVersion: "2" }, querySelector: () => ({ addEventListener() {} }) },
+    "guide-account-state": account, "guide-withdraw-warning": warning,
+  };
+  const document = { cookie: "", documentElement: { lang: "en" }, getElementById: (id: string) => nodes[id],
+    querySelectorAll: () => [], addEventListener() {} };
+  const calls: string[] = [];
+  const window = {
+    location: { origin: "https://alice.mctl.ai" },
+    localStorage: { getItem: (key: string) => status === "revoked" && key === "alice-withdrawal" ? "!previous" : null },
+    addEventListener: (key: string, fn: () => void) => { handlers[key] = fn; },
+    fetch: async (url: string) => { calls.push(url); return { status: 204, headers: { get: () => status } }; },
+  };
+  vm.runInNewContext(script, { window, document, crypto, URL, setTimeout, clearTimeout, AbortController });
+  handlers.pageshow();
+  await new Promise(resolve => setImmediate(resolve));
+  expect(calls).toEqual(["/guide-status"]);
+  expect(account.textContent).toContain(status === "active" ? "Withdraw consent" : "cleared");
+  expect(warning.hidden).toBe(true);
 });

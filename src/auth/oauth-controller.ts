@@ -351,7 +351,7 @@ export class OAuthController {
   /**
    * Check whether a redirect URI is permissible
    */
-  async isAllowedRedirectUri(redirectUri: string, clientId?: string): Promise<boolean> {
+  async isAllowedRedirectUri(redirectUri: string, clientId?: string, lookupTimeoutMs?: number): Promise<boolean> {
     if (!redirectUri) return false;
 
     // Applies to stored clients too, so narrowing the list takes effect on the
@@ -370,7 +370,7 @@ export class OAuthController {
     // Hosted mode: only URIs registered for this exact client (DCR or client metadata document).
     if (this.authRequired) {
       if (!clientId) return false;
-      const client = await this.storage.getClient(clientId);
+      const client = await this.storage.getClient(clientId, lookupTimeoutMs);
       return !!client && client.redirectUris.some((registered) => redirectUriMatches(registered, redirectUri));
     }
 

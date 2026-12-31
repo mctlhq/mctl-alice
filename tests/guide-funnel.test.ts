@@ -166,3 +166,17 @@ it("rolls back if the browser disconnects during the registration update", async
   expect(queries).not.toContain("COMMIT");
   expect(client.release).toHaveBeenCalledWith(false);
 });
+
+it("clears only the matching registration if the connection drops during commit", async () => {
+  const { PostgresStorage } = await import("../src/storage/postgres-storage.js");
+  let connected = true;
+  const query = vi.fn(async (sql: string, _values?: unknown[]) => {
+    if (sql === "COMMIT") connected = false;
+    return { rowCount: 1 };
+  });
+  const store = Object.assign(Object.create(PostgresStorage.prototype), {
+    ready: async () => {}, pool: { connect: async () => ({ query, release: vi.fn() }) },
+  });
+  expect(await store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => connected)).toBe(false);
+  expect(query).toHaveBeenLastCalledWith(expect.stringContaining("SET guide_source = NULL"), ["fixture", 1, "ru-google"]);
+});

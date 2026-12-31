@@ -327,6 +327,13 @@ export class PostgresStorage implements IStorage {
       if (!live() || result.rowCount !== 1) return false;
       await client.query("COMMIT");
       transaction = false;
+      if (!live()) {
+        // A COMMIT already sent cannot be cancelled. Compensate only our
+        // successful first write, matching the account generation and label.
+        await client.query("UPDATE users SET guide_source = NULL WHERE id = $1 AND created_at = $2 AND guide_source = $3",
+          [id, createdAt, source]);
+        return false;
+      }
       return true;
     } finally {
       if (transaction) {
@@ -616,22 +623,38 @@ export class PostgresStorage implements IStorage {
   }
 
   async getClient(clientId: string, lookupTimeoutMs?: number): Promise<OAuthClient | null> {
-    if (lookupTimeoutMs) {
-      const started = Date.now();
+    const text = "SELECT * FROM oauth_clients WHERE client_id = $1";
+    const lookup = async () => {
+      if (!lookupTimeoutMs) {
+        await this.ready();
+        return this.pool.query(text, [clientId]);
+      }
+      const deadline = Date.now() + lookupTimeoutMs;
+      let expired = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
+      const limited = async () => {
+        await this.ready();
+        if (expired || Date.now() >= deadline) throw new Error("Client lookup expired");
+        const client = await this.pool.connect();
+        try {
+          const remaining = deadline - Date.now();
+          // Pool checkout itself cannot be cancelled. A late checkout only
+          // releases the connection, without ever issuing the query.
+          if (expired || remaining <= 0) throw new Error("Client lookup expired");
+          const query = { text, values: [clientId], query_timeout: remaining };
+          return await client.query(query);
+        } finally { client.release(); }
+      };
       try {
-        await Promise.race([this.ready(), new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("Client lookup expired")), lookupTimeoutMs);
+        return await Promise.race([limited(), new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            expired = true;
+            reject(new Error("Client lookup expired"));
+          }, lookupTimeoutMs);
         })]);
       } finally { clearTimeout(timer); }
-      lookupTimeoutMs -= Date.now() - started;
-      if (lookupTimeoutMs <= 0) throw new Error("Client lookup expired");
-    } else await this.ready();
-    const text = "SELECT * FROM oauth_clients WHERE client_id = $1";
-    // Limit only the optional pre-login lookup. Normal authorization keeps
-    // its existing query policy. pg accepts query_timeout per query.
-    const lookup = { text, values: [clientId], query_timeout: lookupTimeoutMs };
-    const res = lookupTimeoutMs ? await this.pool.query(lookup) : await this.pool.query(text, [clientId]);
+    };
+    const res = await lookup();
     const row = res.rows[0];
     if (!row) return null;
     return {

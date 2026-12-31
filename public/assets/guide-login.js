@@ -36,7 +36,7 @@
         var controller = new AbortController();
         var timeout = setTimeout(function () { controller.abort(); }, 750);
         try {
-          for (var attempt = 0; attempt < 4; attempt++) {
+          while (!controller.signal.aborted) {
             if (controller.signal.aborted || window.localStorage.getItem(revision) !== marker) break;
             var response = await window.fetch("/guide-event", {
               method: "POST", headers: { "X-Guide-Step": "registration", "X-Guide-Flow": flow },
@@ -46,10 +46,13 @@
               window.sessionStorage.removeItem(key);
               break;
             }
-            if (response.status !== 409 || attempt === 3) break;
-            await new Promise(function (resolve) { setTimeout(resolve, 40 * (attempt + 1)); });
+            if (response.status !== 409) break;
+            await new Promise(function (resolve) { setTimeout(resolve, 30); });
           }
-        } finally { clearTimeout(timeout); }
+        } finally {
+          clearTimeout(timeout);
+          if (window.sessionStorage.getItem(key) === flow + ":" + marker) window.sessionStorage.removeItem(key);
+        }
       });
     }
   } catch (_) { /* Storage blocked: continue without attribution. */ }

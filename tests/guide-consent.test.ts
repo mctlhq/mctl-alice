@@ -106,8 +106,15 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
     },
     set(value: string) { savedCookie = value.includes("Max-Age=0") ? "" : value; },
   });
+  let swapOnDispatch = false;
+  let skippedView = false;
   const window = {
-    navigator: { locks: { request: (_: string, fn: any, run?: (lock: object) => Promise<void>) => run ? run({}) : fn() } },
+    navigator: { locks: { request: (_: string, fn: any, run?: (lock: object) => Promise<void>) => {
+      if (!run) return fn();
+      if (fn.ifAvailable) skippedView = true;
+      if (swapOnDispatch) shared = crypto.randomUUID();
+      return run({});
+    } } },
     localStorage: { removeItem: () => { shared = ""; }, getItem: () => shared, setItem: (_: string, value: string) => { shared = value; } },
     location: { origin: "https://alice.mctl.ai" },
     addEventListener(type: string, fn: () => void) { if (type === "pageshow") show = fn; },
@@ -141,6 +148,10 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
   invalidateOnRead = true;
   await raced;
   invalidateOnRead = false;
+  expect(skippedView).toBe(false);
+  swapOnDispatch = true;
+  await click();
+  swapOnDispatch = false;
   denied = true;
   await click();
   expect(help.hidden).toBe(false);

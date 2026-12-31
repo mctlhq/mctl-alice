@@ -56,7 +56,7 @@
     }
     try {
       var expected = original || sharedRevision(false);
-      await locks.request(revisionKey, { mode: "shared", ifAvailable: true }, async function (lock) {
+      await locks.request(revisionKey, { mode: "shared" }, async function (lock) {
         if (!lock || !expected || withdrawn || !consent.checked || !activeGuideCookie() ||
             sharedRevision(false) !== expected) return;
         var controller = new AbortController();

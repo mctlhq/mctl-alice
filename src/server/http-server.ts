@@ -1400,7 +1400,7 @@ export function createHttpServer(
         } catch {
           res.writeHead(503);
         }
-      } else if (source && step === "registration") {
+      } else if (source && (step === "registration" || step === "registration_confirm" && oauthStorage.prepareRegistration)) {
         // Keep the entire claim inside the browser's 750 ms consent lock.
         // A stalled read must never resume a write after the request ends.
         let until = Date.now() + 400;
@@ -1418,14 +1418,17 @@ export function createHttpServer(
           } else {
             until = Math.min(until, pending.expires);
             const ms = remaining();
-            const attached = await guideDeadline(oauthStorage.attributeRegistration?.(
+            const prepare = step === "registration" && oauthStorage.prepareRegistration;
+            const attached = prepare
+              ? await guideDeadline(prepare.call(oauthStorage, pending.userId, pending.createdAt, pending.expires), ms)
+              : await guideDeadline(oauthStorage.attributeRegistration?.(
               pending.userId, pending.createdAt, source, until, () => !res.destroyed && !req.aborted), ms);
-            if (attached) {
+            if (attached && !prepare) {
               // The conditional UPDATE is the one-time claim. A cleanup
               // failure cannot overwrite that source on a subsequent request.
               void pendingRegistration.delete(session).catch(() => {});
             }
-            res.writeHead(attached ? 204 : 409);
+            res.writeHead(attached ? (prepare ? 202 : 204) : 409);
           }
         } catch {
           if (res.destroyed) return;

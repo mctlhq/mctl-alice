@@ -241,14 +241,15 @@ it.each(["marker", "renewed", null])("post-registration attribution checks the o
     sessionStorage: { getItem: () => "flow:marker", removeItem() {} },
     localStorage: { getItem: () => marker },
     location: { replace: (href: string) => steps.push(href) },
-    fetch: async (_: string, opts: { headers: Record<string, string> }) => { steps.push(opts.headers["X-Guide-Step"]); return { status: steps.length <= 4 ? 409 : 204 }; },
+    fetch: async (_: string, opts: { headers: Record<string, string> }) => { steps.push(opts.headers["X-Guide-Step"]); return { status: steps.length <= 4 ? 409 : steps.length === 5 ? 202 : 204 }; },
   };
   const document = { getElementById: (id: string) => id === "guide-login" ? null : { href: "continue", dataset: { flow: "flow" } } };
   await vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"), { window, document, setTimeout, clearTimeout, AbortController });
-  expect(steps).toEqual(marker === "marker" ? [...Array(5).fill("registration"), "continue"] : ["continue"]);
+  expect(steps).toEqual(marker === "marker" ? [...Array(5).fill("registration"), "registration_confirm", "continue"] : ["continue"]);
 });
 
-it("persists a failed withdrawal warning without replaying under another account", async () => {
+it.each([false, true])("persists a failed withdrawal warning without replaying under another account (quota %s)", async quota => {
+  const cookies = new Map<string, string>();
   const data = new Map<string, string>();
   const requests: string[] = [];
   let account = "A";
@@ -263,11 +264,17 @@ it("persists a failed withdrawal warning without replaying under another account
       "guide-attribution": { dataset: { consentVersion: "2" }, querySelector: () => input },
       "guide-withdraw-warning": warning,
     };
-    const document = { cookie: "", documentElement: { lang: "ru" }, getElementById: (id: string) => nodes[id],
+    const document = {
+      get cookie() { return [...cookies.values()].join("; "); },
+      set cookie(value: string) {
+        const name = value.split("=")[0];
+        if (value.includes("Max-Age=0")) cookies.delete(name);
+        else cookies.set(name, value.split(";")[0]);
+      }, documentElement: { lang: "ru" }, getElementById: (id: string) => nodes[id],
       querySelectorAll: () => [], addEventListener() {} };
     const window = {
       localStorage: { getItem: (k: string) => { if (blocked) throw Error("unreadable"); return data.get(k); }, removeItem: (k: string) => data.delete(k),
-        setItem: (k: string, value: string) => data.set(k, value) },
+        setItem: (k: string, value: string) => { if (quota) throw Error("full"); data.set(k, value); } },
       location: { origin: "https://alice.mctl.ai" },
       addEventListener: (key: string, fn: () => Promise<void>) => { handlers[key] = fn; },
       fetch: async () => {

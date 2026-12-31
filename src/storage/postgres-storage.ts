@@ -60,25 +60,6 @@ export interface PostgresStorageOptions {
 
 export class PostgresStorage implements IStorage {
   private pool: pg.Pool;
-  private readonly cleanupQueue = new Map<string, number>();
-  private guideSweep?: ReturnType<typeof setTimeout>;
-
-  // Commit and its recovery deadline are atomic. If the connection drops
-  // even during cleanup, retry independently of the browser and on restart.
-  private async expireUnconfirmedGuides(): Promise<void> {
-    try {
-      for (const [id, createdAt] of this.cleanupQueue) {
-        await this.pool.query("UPDATE users SET guide_source = NULL, guide_pending_until = NULL WHERE id = $1 AND created_at = $2", [id, createdAt]);
-        if (this.cleanupQueue.get(id) === createdAt) this.cleanupQueue.delete(id);
-      }
-      await this.pool.query(`UPDATE users SET guide_source = NULL, guide_pending_until = NULL
-        WHERE guide_pending_until IS NOT NULL AND guide_pending_until < clock_timestamp()`);
-    } catch {
-      console.warn("Guide cleanup unavailable; retrying in one minute");
-    } finally {
-      if (this.guideSweep) this.guideSweep = setTimeout(() => void this.expireUnconfirmedGuides(), 60000).unref();
-    }
-  }
   private rehashStoredSecrets: boolean;
   private reencryptStoredCredentials: boolean;
   private initPromise: Promise<void> | null = null;
@@ -102,9 +83,6 @@ export class PostgresStorage implements IStorage {
       console.error("❌ [PostgresStorage] Failed to initialize tables:", err);
       throw err;
     });
-    this.guideSweep = setTimeout(() => {
-      this.ready().then(() => this.expireUnconfirmedGuides(), () => {});
-    }, 1000).unref();
     // Off the ready() path: serving does not wait for the scan, and a failed
     // pass is logged and retried on the next start instead of failing storage.
     this.initPromise.then(
@@ -146,7 +124,6 @@ export class PostgresStorage implements IStorage {
         ALTER TABLE users ADD COLUMN IF NOT EXISTS guide_source TEXT;
         ALTER TABLE users ADD COLUMN IF NOT EXISTS guide_revoked BOOLEAN NOT NULL DEFAULT FALSE;
         ALTER TABLE users ADD COLUMN IF NOT EXISTS guide_pending_until TIMESTAMPTZ;
-        CREATE INDEX IF NOT EXISTS users_guide_pending ON users(guide_pending_until) WHERE guide_pending_until IS NOT NULL;
 
         CREATE TABLE IF NOT EXISTS tool_call_daily (
           day INTEGER NOT NULL,
@@ -326,107 +303,38 @@ export class PostgresStorage implements IStorage {
     await this.pool.query("UPDATE users SET guide_revoked = TRUE, guide_source = NULL, guide_pending_until = NULL WHERE id = $1", [id]);
   }
 
+  // Reserve only a deadline. No source is stored or counted if the browser
+  // never receives the response, even across a database or process restart.
+  async prepareRegistration(id: string, createdAt: number, until: number): Promise<boolean> {
+    await this.ready();
+    if (Date.now() >= until) return false;
+    const result = await this.pool.query(`WITH available AS MATERIALIZED (
+      SELECT id FROM users WHERE id = $1 AND created_at = $2 AND guide_source IS NULL AND NOT guide_revoked
+      FOR UPDATE SKIP LOCKED
+    ) UPDATE users SET guide_pending_until = to_timestamp($3::double precision / 1000)
+      FROM available WHERE users.id = available.id AND clock_timestamp() < to_timestamp($3::double precision / 1000)`,
+      [id, createdAt, until]);
+    return result.rowCount === 1;
+  }
+
+  // Receipt of the browser's second, consent-checked request authorizes
+  // this single atomic write. Its response is not needed to finalize it.
+  // Withdrawal serializes on the same row and permanently wins in either order.
   async attributeRegistration(id: string, createdAt: number, source: NonNullable<UserRecord["guideSource"]>, until: number,
     connected: () => boolean): Promise<boolean> {
-    const live = () => connected() && Date.now() < until;
     await this.ready();
-    if (!live()) return false;
     const client = await this.pool.connect();
-    let transaction = false;
-    let discard = false;
-    let ambiguous = false;
-    let released = false;
     try {
-      if (!live()) return false;
-      await client.query("BEGIN");
-      transaction = true;
-      await client.query("SET LOCAL statement_timeout = '250ms'");
-      if (!live()) return false;
+      if (!connected() || Date.now() >= until) return false;
       const result = await client.query(`WITH available AS MATERIALIZED (
         SELECT id FROM users WHERE id = $2 AND created_at = $3 AND guide_source IS NULL AND NOT guide_revoked
         FOR UPDATE SKIP LOCKED
-      ) UPDATE users SET guide_source = $1,
-        guide_pending_until = clock_timestamp() + interval '10 seconds' FROM available
-        WHERE users.id = available.id AND NOT users.guide_revoked AND clock_timestamp() < to_timestamp($4::double precision / 1000)`,
-        [source, id, createdAt, until]);
-      // If the tab closed or the request expired during the write, the
-      // uncommitted source must not survive the lost browser lock.
-      if (!live() || result.rowCount !== 1) return false;
-      try {
-        await client.query("COMMIT");
-      } catch {
-        // A lost acknowledgement is neither a confirmed rollback nor a
-        // confirmed commit. Discard this connection before reconciliation.
-        transaction = false;
-        discard = ambiguous = true;
-        return false;
-      }
-      transaction = false;
-      if (!live()) {
-        // A COMMIT already sent cannot be cancelled. Compensate only our
-        // successful first write, matching the account generation and label.
-        try {
-          await client.query("UPDATE users SET guide_source = NULL, guide_pending_until = NULL WHERE id = $1 AND created_at = $2 AND guide_source = $3",
-            [id, createdAt, source]);
-        } catch { discard = ambiguous = true; }
-        return false;
-      }
-      const verify = async (accepted: boolean) => {
-        if (!accepted || live()) return accepted;
-        // A disconnect can also arrive during the final confirmation.
-        // Release first so reconciliation works with a one-connection pool.
-        if (!released) {
-          client.release();
-          released = true;
-        }
-        this.cleanupQueue.set(id, createdAt);
-        try {
-          await this.pool.query("UPDATE users SET guide_source = NULL, guide_pending_until = NULL WHERE id = $1 AND created_at = $2 AND guide_source = $3",
-            [id, createdAt, source]);
-          if (this.cleanupQueue.get(id) === createdAt) this.cleanupQueue.delete(id);
-        } catch { /* The periodic cleanup retries this account on reconnection. */ }
-        return false;
-      };
-      // The database confirmation is the decision point. A later opt-out
-      // always clears the source in the same row, even if this response is lost.
-      try {
-        const confirmed = await client.query(`UPDATE users SET guide_pending_until = NULL
-          WHERE id = $1 AND created_at = $2 AND guide_source = $3 AND NOT guide_revoked
-          AND guide_pending_until > clock_timestamp() AND clock_timestamp() < to_timestamp($4::double precision / 1000)`,
-          [id, createdAt, source, until]);
-        return verify(confirmed.rowCount === 1);
-      } catch {
-        client.release(true);
-        released = true;
-        // Lock the row on a fresh connection, so the read cannot overtake
-        // an uncertain write. Pending claims retain their recovery deadline.
-        try {
-          const outcome = await this.pool.query(`SELECT guide_source, guide_pending_until, guide_revoked
-            FROM users WHERE id = $1 AND created_at = $2 FOR UPDATE`, [id, createdAt]);
-          const row = outcome.rows[0];
-          return verify(row?.guide_source === source && row.guide_pending_until === null && !row.guide_revoked);
-        } catch (error) {
-          // The final acknowledgement and its readback both failed. The
-          // pending deadline might already be NULL, so queue an unconditional
-          // cleanup for this exact account generation on reconnection.
-          this.cleanupQueue.set(id, createdAt);
-          throw error;
-        }
-      }
+      ) UPDATE users SET guide_source = $1, guide_pending_until = NULL FROM available
+        WHERE users.id = available.id AND guide_pending_until > clock_timestamp()
+        AND clock_timestamp() < to_timestamp($4::double precision / 1000)`, [source, id, createdAt, until]);
+      return result.rowCount === 1;
     } finally {
-      if (transaction) {
-        try { await client.query("ROLLBACK"); } catch { discard = true; }
-      }
-      if (!released) client.release(discard);
-      if (ambiguous) {
-        // Match the account generation even if its visible source is still
-        // NULL. Waiting on the row serializes this with the uncertain COMMIT.
-        try {
-          await this.pool.query(`UPDATE users SET guide_source = NULL, guide_pending_until = NULL
-            WHERE id = $1 AND created_at = $2 AND guide_source = $3 AND guide_pending_until IS NOT NULL`,
-            [id, createdAt, source]);
-        } catch { /* The durable deadline remains for expireUnconfirmedGuides. */ }
-      }
+      client.release();
     }
   }
 
@@ -1099,8 +1007,6 @@ export class PostgresStorage implements IStorage {
   }
 
   async close(): Promise<void> {
-    clearTimeout(this.guideSweep);
-    this.guideSweep = undefined;
     await this.pool.end();
   }
 }

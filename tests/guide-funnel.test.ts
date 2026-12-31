@@ -154,120 +154,24 @@ it("registration requires both fresh browser confirmation and matching current c
   expect(confirmedGuideSource("ru-google", cookie)).toBe("ru-google");
 });
 
-it("rolls back if the browser disconnects during the registration update", async () => {
+it("reserves no source until a fresh browser receipt and rejects stale claims", async () => {
   const { PostgresStorage } = await import("../src/storage/postgres-storage.js");
-  let connected = true;
-  const queries: string[] = [];
-  const client = {
-    query: async (sql: string) => {
-      queries.push(sql);
-      if (sql.includes("UPDATE users")) connected = false;
-      return { rowCount: 1 };
-    },
-    release: vi.fn(),
-  };
+  const client = { query: vi.fn(async () => ({ rowCount: 1 })), release: vi.fn() };
+  const query = vi.fn(async (_sql: string, _args: unknown[]) => ({ rowCount: 1 }));
   const store = Object.assign(Object.create(PostgresStorage.prototype), {
-    ready: async () => {}, cleanupQueue: new Map(), pool: { connect: async () => client },
+    ready: async () => {}, pool: { query, connect: async () => client },
   });
-  expect(await store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => connected)).toBe(false);
-  expect(queries.at(-1)).toBe("ROLLBACK");
-  expect(queries).not.toContain("COMMIT");
-  expect(client.release).toHaveBeenCalledWith(false);
-});
-
-it("clears only the matching registration if the connection drops during commit", async () => {
-  const { PostgresStorage } = await import("../src/storage/postgres-storage.js");
-  let connected = true;
-  const query = vi.fn(async (sql: string, _values?: unknown[]) => {
-    if (sql === "COMMIT") connected = false;
-    return { rowCount: 1 };
-  });
-  const store = Object.assign(Object.create(PostgresStorage.prototype), {
-    ready: async () => {}, cleanupQueue: new Map(), pool: { connect: async () => ({ query, release: vi.fn() }) },
-  });
-  expect(await store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => connected)).toBe(false);
-  expect(query).toHaveBeenLastCalledWith(expect.stringContaining("SET guide_source = NULL"), ["fixture", 1, "ru-google"]);
-});
-
-it("discards an ambiguous commit connection before reconciling the account", async () => {
-  const { PostgresStorage } = await import("../src/storage/postgres-storage.js");
-  const release = vi.fn();
-  const query = vi.fn(async (sql: string) => {
-    if (sql === "COMMIT") throw new Error("connection lost");
-    return { rowCount: 1 };
-  });
-  const reconcile = vi.fn(async () => {
-    expect(release).toHaveBeenCalledWith(true);
-  });
-  const store = Object.assign(Object.create(PostgresStorage.prototype), {
-    ready: async () => {}, cleanupQueue: new Map(), pool: { connect: async () => ({ query, release }), query: reconcile },
-  });
-  expect(await store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => true)).toBe(false);
-  expect(reconcile).toHaveBeenCalledWith(expect.stringContaining("guide_pending_until IS NOT NULL"), ["fixture", 1, "ru-google"]);
-});
-
-it("retains a durable cleanup path across a lost commit and a failed first reconciliation", async () => {
-  const { PostgresStorage } = await import("../src/storage/postgres-storage.js");
-  const query = vi.fn(async (sql: string) => {
-    if (sql === "COMMIT") throw Error("lost connection");
-    return { rowCount: 1 };
-  });
-  const reconcile = vi.fn().mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce({ rowCount: 1 });
-  const store = Object.assign(Object.create(PostgresStorage.prototype), {
-    ready: async () => {}, cleanupQueue: new Map(), pool: { connect: async () => ({ query, release: vi.fn() }), query: reconcile },
-  });
-  expect(await store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => true)).toBe(false);
-  expect(query.mock.calls.some(([sql]) => sql.includes("guide_pending_until = clock_timestamp()"))).toBe(true);
-  await store.expireUnconfirmedGuides();
-  expect(reconcile).toHaveBeenLastCalledWith(expect.stringContaining("guide_pending_until < clock_timestamp()"));
-});
-
-it.each([true, false])("reads the final confirmation outcome after connection loss (%s)", async confirmed => {
-  const { PostgresStorage } = await import("../src/storage/postgres-storage.js");
-  const release = vi.fn();
-  const query = vi.fn(async (sql: string) => {
-    if (sql.startsWith("UPDATE users SET guide_pending_until")) throw Error("lost reply");
-    return { rowCount: 1 };
-  });
-  const read = vi.fn(async () => {
-    expect(release).toHaveBeenCalledWith(true);
-    return { rows: [{ guide_source: "ru-google", guide_pending_until: confirmed ? null : new Date(), guide_revoked: false }] };
-  });
-  const store = Object.assign(Object.create(PostgresStorage.prototype), {
-    ready: async () => {}, cleanupQueue: new Map(), pool: { connect: async () => ({ query, release }), query: read },
-  });
-  expect(await store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => true)).toBe(confirmed);
-  expect(read).toHaveBeenCalledWith(expect.stringContaining("FOR UPDATE"), ["fixture", 1]);
-  expect(release).toHaveBeenCalledTimes(1);
-});
-
-it("compensates when the request ends during the final confirmation", async () => {
-  const { PostgresStorage } = await import("../src/storage/postgres-storage.js");
-  let live = true;
-  const query = vi.fn(async (sql: string) => {
-    if (sql.startsWith("UPDATE users SET guide_pending_until")) live = false;
-    return { rowCount: 1 };
-  });
-  const cleanup = vi.fn();
-  const store = Object.assign(Object.create(PostgresStorage.prototype), {
-    ready: async () => {}, cleanupQueue: new Map(), pool: { connect: async () => ({ query, release: vi.fn() }), query: cleanup },
-  });
-  expect(await store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => live)).toBe(false);
-  expect(cleanup).toHaveBeenCalledWith(expect.stringContaining("SET guide_source = NULL"), ["fixture", 1, "ru-google"]);
-});
-
-it("retries cleanup on reconnection after losing both confirmation and readback", async () => {
-  const { PostgresStorage } = await import("../src/storage/postgres-storage.js");
-  const query = vi.fn(async (sql: string) => {
-    if (sql.startsWith("UPDATE users SET guide_pending_until")) throw Error("lost reply");
-    return { rowCount: 1 };
-  });
-  const poolQuery = vi.fn().mockRejectedValueOnce(Error("offline")).mockResolvedValue({ rowCount: 1 });
-  const store = Object.assign(Object.create(PostgresStorage.prototype), {
-    ready: async () => {}, cleanupQueue: new Map(), pool: { connect: async () => ({ query, release: vi.fn() }), query: poolQuery },
-  });
-  await expect(store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => true)).rejects.toThrow("offline");
-  await store.expireUnconfirmedGuides();
-  expect(poolQuery).toHaveBeenCalledWith(expect.stringContaining("SET guide_source = NULL"), ["fixture", 1]);
-  expect(store.cleanupQueue.size).toBe(0);
+  const until = Date.now() + 500;
+  expect(await store.prepareRegistration("fixture", 1, until)).toBe(true);
+  expect(query.mock.calls[0][1]).toEqual(["fixture", 1, until]);
+  expect(query.mock.calls[0][0]).not.toContain("SET guide_source");
+  const claim = (connected: boolean, deadline = until) =>
+    store.attributeRegistration("fixture", 1, "ru-google", deadline, () => connected);
+  expect(await claim(false)).toBe(false);
+  expect(await claim(true, 0)).toBe(false);
+  expect(client.query).not.toHaveBeenCalled();
+  expect(await claim(true)).toBe(true);
+  expect(client.query).toHaveBeenCalledWith(expect.stringContaining("guide_pending_until > clock_timestamp()"),
+    ["ru-google", "fixture", 1, until]);
+  expect(client.release).toHaveBeenCalledTimes(3);
 });

@@ -36,12 +36,17 @@
         var controller = new AbortController();
         var timeout = setTimeout(function () { controller.abort(); }, 750);
         try {
+          var step = "registration";
           while (!controller.signal.aborted) {
             if (controller.signal.aborted || window.localStorage.getItem(revision) !== marker) break;
             var response = await window.fetch("/guide-event", {
-              method: "POST", headers: { "X-Guide-Step": "registration", "X-Guide-Flow": flow },
+              method: "POST", headers: { "X-Guide-Step": step, "X-Guide-Flow": flow },
               credentials: "same-origin", referrerPolicy: "origin", signal: controller.signal
             });
+            if (response.status === 202 && step === "registration") {
+              step = "registration_confirm";
+              continue;
+            }
             if (response.status === 204) {
               window.sessionStorage.removeItem(key);
               break;

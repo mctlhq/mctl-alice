@@ -469,12 +469,12 @@ function sendClientRedirect(res: http.ServerResponse, redirectUrl: string, signi
     Refresh: `0;url=${redirectUrl}`,
   });
   res.end(renderAuthPage({
-    title: signingIn ? "mctl-alice — Yandex ID" : "mctl-alice — Возврат в приложение",
-    titleKey: signingIn ? "oauth_signin_title" : "oauth_continue_title",
+    title: signingIn ? "Sign in with Yandex ID" : "mctl-alice — Возврат в приложение",
+    titleKey: signingIn ? undefined : "oauth_continue_title",
     contentHtml: `
             ${signingIn ? `
-            <h2 data-i18n="oauth_signin_title">Вход через Яндекс ID</h2>
-            <p class="s-de799f" data-i18n="oauth_signin_lead">Если страница Яндекс ID не открылась, нажмите кнопку.</p>` : `
+            <h2>Sign in with Yandex ID</h2>
+            <p class="s-de799f">If Yandex ID does not open, use the button to continue.</p>` : `
             <h2 data-i18n="oauth_continue_title">Возврат в приложение</h2>
             <p class="s-de799f" data-i18n="oauth_continue_lead">Сейчас вы вернётесь в приложение. Если этого не произошло, нажмите кнопку.</p>`}
             <p><a href="${escapeHtml(redirectUrl)}" class="mx-button" rel="noreferrer" data-i18n="oauth_continue_link">Продолжить</a></p>

@@ -55,7 +55,7 @@
     if (step === "view" && viewAttempted) return;
     try {
       var expected = original || sharedRevision(false);
-      await locks.request(revisionKey, { mode: "shared" }, async function (lock) {
+      await locks.request(revisionKey, { mode: "shared" }, function (lock) {
         if (!lock || !expected || withdrawn || !consent.checked || !activeGuideCookie() ||
             sharedRevision(false) !== expected) return;
         // Multiple sync events can enqueue views while a grant is changing.
@@ -64,13 +64,18 @@
         var controller = new AbortController();
         var timeout = setTimeout(function () { controller.abort(); }, 750);
         try {
-          if (sharedRevision(false) !== expected || stopped() || !activeGuideCookie()) return;
+          if (stopped() || !activeGuideCookie() || sharedRevision(false) !== expected) {
+            clearTimeout(timeout);
+            return;
+          }
           if (step === "view") viewAttempted = true;
-          await window.fetch("/guide-event", {
+          // Hold the shared lock through dispatch only. A hung response
+          // must never hold up an exclusive withdrawal.
+          void window.fetch("/guide-event", {
             method: "POST", headers: { "X-Guide-Step": step },
             referrerPolicy: "origin", credentials: "same-origin", signal: controller.signal
-          });
-        } finally { clearTimeout(timeout); }
+          }).catch(function () {}).finally(function () { clearTimeout(timeout); });
+        } catch (_) { clearTimeout(timeout); }
       });
     } catch (_) { /* Delivery is optional. Never block setup. */ }
   }
@@ -257,11 +262,22 @@
       clearGrant();
       blockedMarker = sharedRevision(false);
       consent.checked = false;
-      try { window.localStorage.removeItem(revisionKey); } catch (_) { /* Still clear the cookie. */ }
       var sequence = ++latestWithdrawal;
+      // Cancel queued grants immediately, even if the tab closes before
+      // the exclusive lock is granted. Existing readers finish dispatch
+      // before the grant is removed. New readers see a changed baseline.
       var attempt = markWithdrawal();
-      // Catch a grant racing the first removal and marker invalidation.
-      if (activeGuideCookie()) clearGrant();
+      function removeGrant() {
+        if (sequence !== latestWithdrawal || attempt !== withdrawalVersion()) return;
+        // A newer explicit grant must survive delayed cleanup.
+        if (attempt && sharedRevision(false)) return;
+        try { window.localStorage.removeItem(revisionKey); } catch (_) {}
+        if (activeGuideCookie()) clearGrant();
+      }
+      var removal;
+      try {
+        removal = locks ? locks.request(revisionKey, { mode: "exclusive" }, removeGrant) : removeGrant();
+      } catch (_) { removeGrant(); }
       function stillCurrent() {
         // An unreadable marker cannot prove this response belongs to the
         // current withdrawal, even if both reads failed in the same way.
@@ -272,11 +288,14 @@
       var controller = new AbortController();
       var timeout = setTimeout(function () { controller.abort(); }, 5000);
       try {
-        var result = await window.fetch("/guide-event", {
+        // Dispatch keepalive in the click task. Wait for both the server
+        // and the exclusive browser cleanup before confirming success.
+        var response = window.fetch("/guide-event", {
           method: "POST", headers: { "X-Guide-Step": "withdraw" }, keepalive: true,
           referrerPolicy: "origin", credentials: "same-origin",
           signal: controller.signal
         });
+        var result = (await Promise.all([response, removal]))[0];
         if (!stillCurrent()) return;
         // Read the raw key here. The analytics helper intentionally treats
         // unreadable grants as absent, which cannot establish removal.
@@ -349,7 +368,7 @@
           syncConsent();
         }
       }
-      // Serialize grants only. Withdrawal never sets cookies in a delayed HTTP response.
+      // Serialize grants and browser cleanup. HTTP responses never set consent cookies.
       // Without Web Locks existing grants can be withdrawn but not created.
       return locks.request(revisionKey, apply).catch(function () {
         syncConsent();
@@ -552,8 +571,6 @@
       oauth_retention_revoke: "You can revoke the app's access or delete your account at any time on your account page; backups are kept for about 14 days.",
       oauth_btn_approve: "Authorize Access",
       oauth_btn_deny: "Cancel",
-      oauth_signin_title: "Sign in with Yandex ID",
-      oauth_signin_lead: "If Yandex ID does not open, use the button to continue.",
       oauth_continue_title: "Returning to the application",
       oauth_continue_lead: "You are being sent back to the application. If nothing happens, use the button.",
       oauth_continue_link: "Continue",

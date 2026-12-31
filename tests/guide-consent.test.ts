@@ -37,10 +37,14 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
   let withdrawal = "";
   let refuseDelete = false;
   let withdrawals = 0;
+  let exclusive = 0;
   let queued: (() => Promise<void>) | undefined;
   let defer = false;
   const window = {
-    navigator: { locks: { request: (_: string, fn: any, run?: (lock: object) => Promise<void>) => run ? run({}) : defer ? (queued = fn, Promise.resolve()) : fn() } },
+    navigator: { locks: { request: (_: string, fn: any, run?: (lock: object) => Promise<void>) => {
+      if (fn.mode === "exclusive") exclusive++;
+      return run ? run({}) : defer ? (queued = fn, Promise.resolve()) : fn();
+    } } },
     location: { origin: "https://alice.mctl.ai" }, addEventListener() {},
     BroadcastChannel: class { postMessage() {} },
     fetch: async (_: string, opts: { headers: Record<string, string> }) => { if (opts.headers["X-Guide-Step"] === "withdraw") withdrawals++; return { status: 204 }; },
@@ -87,6 +91,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     input.checked = false;
     await change();
     expect(withdrawals).toBe(3);
+    expect(exclusive).toBe(3);
     await queued!();
     defer = false;
     revokeOnRead = true;

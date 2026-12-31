@@ -308,7 +308,7 @@ export class PostgresStorage implements IStorage {
     // Do not filter on guide_source. Wait for a racing registration commit
     // even when the previously visible version of the row had no source.
     const result = await this.guideQuery(`UPDATE users SET guide_revoked = TRUE, guide_source = NULL, guide_pending_until = NULL
-      WHERE id = (SELECT user_id FROM web_sessions WHERE session_hash IN ($1, $2)
+      WHERE id = (SELECT DISTINCT user_id FROM web_sessions WHERE session_hash IN ($1, $2)
         AND expires_at >= extract(epoch FROM clock_timestamp()) * 1000)`,
       secretLookupKeys(sessionId), Date.now() + 3000, false);
     return result.rowCount === 1;

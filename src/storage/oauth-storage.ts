@@ -475,8 +475,11 @@ export class OAuthStorage implements IStorage {
     return !row ? "signed-out" : row.guide_source ? "active" : row.guide_revoked ? "revoked" : "none";
   }
 
-  revokeGuideAttribution(id: string): void {
-    this.db.prepare("UPDATE users SET guide_revoked = 1, guide_source = NULL WHERE id = ?").run(id);
+  revokeGuideAttribution(sessionId: string): boolean {
+    const result = this.db.prepare(`UPDATE users SET guide_revoked = 1, guide_source = NULL
+      WHERE id = (SELECT user_id FROM web_sessions WHERE session_hash = ?
+        AND expires_at >= unixepoch('subsec') * 1000)`).run(hashToken(sessionId));
+    return result.changes === 1;
   }
 
   attributeRegistration(id: string, createdAt: number, source: NonNullable<UserRecord["guideSource"]>, until: number, connected = () => true): boolean {

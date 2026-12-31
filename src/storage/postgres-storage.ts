@@ -304,11 +304,14 @@ export class PostgresStorage implements IStorage {
     return !row ? "signed-out" : row.guide_source ? "active" : row.guide_revoked ? "revoked" : "none";
   }
 
-  async revokeGuideAttribution(id: string): Promise<void> {
+  async revokeGuideAttribution(sessionId: string): Promise<boolean> {
     // Do not filter on guide_source. Wait for a racing registration commit
     // even when the previously visible version of the row had no source.
-    await this.guideQuery("UPDATE users SET guide_revoked = TRUE, guide_source = NULL, guide_pending_until = NULL WHERE id = $1",
-      [id], Date.now() + 3000, false);
+    const result = await this.guideQuery(`UPDATE users SET guide_revoked = TRUE, guide_source = NULL, guide_pending_until = NULL
+      WHERE id = (SELECT user_id FROM web_sessions WHERE session_hash IN ($1, $2)
+        AND expires_at >= extract(epoch FROM clock_timestamp()) * 1000)`,
+      secretLookupKeys(sessionId), Date.now() + 3000, false);
+    return result.rowCount === 1;
   }
 
   // Reserve only a deadline. No source is stored or counted if the browser

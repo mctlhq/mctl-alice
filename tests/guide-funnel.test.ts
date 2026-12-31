@@ -144,6 +144,8 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     expect((await log("status", session.slice(2), "https://example.org")).status).toBe(403);
     oauthStorage.saveWebSession("missing-account", "deleted", expires);
     expect(oauthStorage.guideStatus("missing-account")).toBe("signed-out");
+    const missing = await log("withdraw", "mctl_session=missing-account");
+    expect(missing.headers.get("x-guide-withdrawal")).toBe("browser");
     const readStatus = oauthStorage.guideStatus;
     Object.assign(oauthStorage, { guideStatus: undefined });
     expect((await log("status", session.slice(2))).status).toBe(503);
@@ -250,7 +252,11 @@ it.each(["script", "fallback", "throttled"])("uses one login slot for a guided s
       });
       expect(response.status).toBe(200);
       expect(response.headers.get("refresh")).toContain("https://oauth.yandex.ru/");
-      expect(await response.text()).toContain("If Yandex ID does not open");
+      // renderAuthPage calls localizePage before sending the HTML. Verify
+      // the fallback works even in clients that never execute site.js.
+      const rendered = await response.text();
+      expect(rendered).toContain('<html lang="en"');
+      expect(rendered).toContain("If Yandex ID does not open");
     } else {
       expect((await get(mode === "fallback" ? "?skip_guide=1" : "")).status).toBe(302);
     }

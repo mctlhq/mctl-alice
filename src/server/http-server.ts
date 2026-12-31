@@ -1421,12 +1421,11 @@ export function createHttpServer(
       } else if (step === "withdraw") {
         try {
           const session = browserId(req);
-          const current = session && await guideDeadline(oauthStorage.getWebSession(session, Date.now() + 500), 600);
-          if (current) {
-            await oauthStorage.revokeGuideAttribution(current.userId);
-            await pendingRegistration.delete(session);
-          }
-          res.writeHead(204, { "X-Guide-Withdrawal": current ? "account" : "browser" });
+          const revoked = session && await oauthStorage.revokeGuideAttribution(session);
+          // A revoked row cannot be claimed again. Expiry also removes the
+          // temporary registration if this best-effort cleanup fails.
+          if (revoked) void pendingRegistration.delete(session).catch(() => {});
+          res.writeHead(204, { "X-Guide-Withdrawal": revoked ? "account" : "browser" });
         } catch {
           res.writeHead(503);
         }

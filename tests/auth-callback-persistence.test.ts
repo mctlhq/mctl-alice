@@ -81,10 +81,17 @@ describe("/auth/callback code exchange persistence", () => {
     }
   });
 
-  it.each([false, true])("offers attribution only on a confirmed insert (storage failure: %s)", async failed => {
+  it.each(["ok", "error", "insert-timeout", "pending-timeout"])("offers attribution only on a confirmed insert (%s)", async mode => {
+    const failed = mode !== "ok";
     const storage = new OAuthStorage(":memory:");
-    if (failed) vi.spyOn(storage, "insertNewUser").mockImplementationOnce(() => { throw Error("offline"); });
-    const port = failed ? 18898 : 18897;
+    if (mode === "error") vi.spyOn(storage, "insertNewUser").mockImplementationOnce(() => { throw Error("offline"); });
+    if (mode === "insert-timeout") vi.spyOn(storage, "insertNewUser").mockImplementationOnce(() => new Promise(() => {}) as never);
+    if (mode === "pending-timeout") {
+      const save = storage.saveBrowserTransaction.bind(storage);
+      vi.spyOn(storage, "saveBrowserTransaction").mockImplementation((key, value, expires) =>
+        key.startsWith("guide-registration:") ? new Promise(() => {}) : save(key, value, expires));
+    }
+    const port = 18897 + ["ok", "error", "insert-timeout", "pending-timeout"].indexOf(mode);
     server = await startServer(port, true, storage);
     const origin = "http://localhost:" + port;
     const cookie = "__Host-alice_guide_v2=ru-google";

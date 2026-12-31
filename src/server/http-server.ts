@@ -524,6 +524,15 @@ export function guideSource(cookie = ""): GuideSource | undefined {
   return value as GuideSource | undefined;
 }
 
+async function guideDeadline<T>(pending: T | Promise<T>, ms = 250): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([pending, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Guide storage timed out")), ms);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
 export function confirmedGuideSource(confirmed: GuideSource | undefined, cookie?: string): GuideSource | undefined {
   return confirmed && confirmed === guideSource(cookie) ? confirmed : undefined;
 }
@@ -1382,15 +1391,30 @@ export function createHttpServer(
       } else if (step === "withdraw") {
         res.writeHead(204, { "Set-Cookie": "__Host-alice_guide_v2=; Max-Age=0; Path=/; Secure; SameSite=Lax" });
       } else if (source && step === "registration") {
-        const session = browserId(req);
-        const pending = session && await pendingRegistration.get(session);
-        if (!pending || pending.expires <= Date.now() || pending.guide !== source || pending.flow !== req.headers["x-guide-flow"] ||
-            (await oauthStorage.getWebSession(session))?.userId !== pending.userId) {
-          res.writeHead(403);
-        } else {
-          await pendingRegistration.delete(session);
-          await oauthStorage.attributeRegistration?.(pending.userId, pending.createdAt, source);
-          res.writeHead(204);
+        // Keep the entire claim inside the browser's 750 ms consent lock.
+        // A stalled read must never resume a write after the request ends.
+        const until = Date.now() + 400;
+        const remaining = () => {
+          if (res.destroyed || req.aborted || Date.now() >= until) throw new Error("Expired guide event");
+          return Math.max(1, until - Date.now());
+        };
+        try {
+          const session = browserId(req);
+          const pending = session && await guideDeadline(pendingRegistration.get(session), remaining());
+          if (!pending || pending.expires <= Date.now() || pending.guide !== source ||
+              pending.flow !== req.headers["x-guide-flow"] ||
+              (await guideDeadline(oauthStorage.getWebSession(session), remaining()))?.userId !== pending.userId) {
+            res.writeHead(403);
+          } else {
+            await guideDeadline(pendingRegistration.delete(session), remaining());
+            const ms = remaining();
+            await guideDeadline(oauthStorage.attributeRegistration?.(pending.userId, pending.createdAt,
+              source, Math.min(until, pending.expires)), ms);
+            res.writeHead(204);
+          }
+        } catch {
+          if (res.destroyed) return;
+          res.writeHead(503);
         }
       } else if (!source || step !== "view" && step !== "copy" && step !== "manual_copy") {
         res.writeHead(400);
@@ -2498,7 +2522,7 @@ export function createHttpServer(
             // insert can qualify for a fresh browser check after sign-in.
             if (loginGuide) {
               try {
-                if (await oauthStorage.insertNewUser?.(user)) registeredAt = now;
+                if (await guideDeadline(oauthStorage.insertNewUser?.(user))) registeredAt = now;
               } catch { /* Fall back to the ordinary, idempotent account upsert. */ }
             }
             if (registeredAt === undefined) await oauthStorage.saveUser(user);
@@ -2528,13 +2552,10 @@ export function createHttpServer(
           await oauthStorage.saveWebSession(webSessionId, userId, Date.now() + 30 * 86400 * 1000);
           res.appendHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
           if (loginFlow && loginGuide && registeredAt && loginReturnTo) {
-            let expiryTimer: ReturnType<typeof setTimeout> | undefined;
             try {
-              await Promise.race([pendingRegistration.set(webSessionId, {
+              await guideDeadline(pendingRegistration.set(webSessionId, {
                 expires: Date.now() + 30000, userId, createdAt: registeredAt, guide: loginGuide, flow: loginFlow,
-              }), new Promise<never>((_, reject) => {
-                expiryTimer = setTimeout(() => reject(new Error("Guide storage timed out")), 250);
-              })]);
+              }));
               const next = escapeHtml(loginReturnTo);
               res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
                 "Referrer-Policy": "origin", "X-Robots-Tag": "noindex" });
@@ -2544,7 +2565,6 @@ export function createHttpServer(
                 <script src="/assets/guide-login.js?v=${VERSION}"></script></body></html>`);
               return;
             } catch { /* An unavailable analytics store must not fail login. */ }
-            finally { clearTimeout(expiryTimer); }
           }
 
           if (loginReturnTo) { res.writeHead(302, { Location: loginReturnTo }); res.end(); return; }

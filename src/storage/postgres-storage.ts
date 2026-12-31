@@ -302,10 +302,17 @@ export class PostgresStorage implements IStorage {
     return inserted.rowCount === 1;
   }
 
-  async attributeRegistration(id: string, createdAt: number, source: NonNullable<UserRecord["guideSource"]>): Promise<void> {
+  async attributeRegistration(id: string, createdAt: number, source: NonNullable<UserRecord["guideSource"]>, until: number): Promise<void> {
     await this.ready();
-    await this.pool.query("UPDATE users SET guide_source = $1 WHERE id = $2 AND created_at = $3 AND guide_source IS NULL",
-      [source, id, createdAt]);
+    if (Date.now() >= until) return;
+    // Skip contended rows and recheck the deadline in the database after
+    // pool checkout. A late query must not attach a stale source.
+    await this.pool.query(`WITH available AS (
+      SELECT id FROM users WHERE id = $2 AND created_at = $3 AND guide_source IS NULL
+      FOR UPDATE SKIP LOCKED
+    ) UPDATE users SET guide_source = $1 WHERE id IN (SELECT id FROM available)
+      AND clock_timestamp() < to_timestamp($4::double precision / 1000)`,
+      [source, id, createdAt, until]);
   }
 
   async saveUser(user: UserRecord): Promise<void> {

@@ -113,6 +113,14 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     expect((await fetch(base + "/guide-event", {
       method: "POST", headers: { origin, cookie: cookie + session, "X-Guide-Step": "registration", "X-Guide-Flow": crypto.randomUUID() },
     })).status).toBe(403);
+    let resume!: () => void;
+    const delayed = vi.spyOn(oauthStorage, "getWebSession").mockImplementationOnce(() =>
+      new Promise(resolve => { resume = () => resolve({ userId: user.id }); }) as never);
+    expect((await log("registration", cookie + session)).status).toBe(503);
+    resume();
+    delayed.mockRestore();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(oauthStorage["db"].prepare("SELECT guide_source FROM users").get()).toEqual({ guide_source: null });
     const attached = await log("registration", cookie + session);
     expect(attached.status).toBe(204);
     expect(attached.headers.has("set-cookie")).toBe(false);

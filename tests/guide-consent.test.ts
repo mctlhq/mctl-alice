@@ -262,6 +262,8 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   let complete!: () => void;
   let blocked = false;
   let blockedGrant = false;
+  let race = false;
+  let triggerRace = false;
   function openTab() {
     const handlers: Record<string, () => Promise<void>> = {};
     const input = { checked: false, addEventListener: (key: string, fn: () => Promise<void>) => { handlers[key] = fn; } };
@@ -281,13 +283,18 @@ it.each([false, true])("keeps the failed attempt separate from another account a
       }, documentElement: { lang: "ru" }, getElementById: (id: string) => nodes[id],
       querySelectorAll: () => [], addEventListener() {} };
     const window = {
-      localStorage: { getItem: (k: string) => { if (blocked || (blockedGrant && k === "alice-guide-consent-revision")) throw Error("unreadable"); return data.get(k); }, removeItem: (k: string) => data.delete(k),
+      localStorage: { getItem: (k: string) => { if (race && k === "alice-guide-consent-revision") {
+          race = false;
+          data.set("alice-withdrawal", "!another-tab");
+        }
+        if (blocked || (blockedGrant && k === "alice-guide-consent-revision")) throw Error("unreadable"); return data.get(k); }, removeItem: (k: string) => data.delete(k),
         setItem: (k: string, value: string) => { if (quota) throw Error("full"); data.set(k, value); } },
       location: { origin: "https://alice.mctl.ai" },
       addEventListener: (key: string, fn: () => Promise<void>) => { handlers[key] = fn; },
       fetch: async (url: string) => {
         if (url === "/guide-status") return { status: 204, headers: { get: () => signedOut ? "signed-out" : account === "A" ? "active" : "revoked" } };
         requests.push(account);
+        if (triggerRace) race = true;
         if (success) return { status: 204, headers: { get: () => signedOut ? "browser" : "account" } };
         if (slow) {
           await new Promise<void>(resolve => { complete = resolve; });
@@ -330,6 +337,13 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   expect(partial.result.hidden).toBe(true);
   expect(partial.warning.hidden).toBe(false);
   blockedGrant = false;
+  triggerRace = true;
+  const interrupted = openTab();
+  await interrupted.handlers.change();
+  expect(interrupted.warning.hidden).toBe(false);
+  expect(interrupted.result.hidden).toBe(true);
+  triggerRace = false;
+  data.delete("alice-withdrawal");
   success = false;
   slow = true;
   const stale = first.handlers.change();
@@ -367,10 +381,12 @@ it.each([false, true])("keeps the failed attempt separate from another account a
 it.each(["active", "revoked"])("reads current account state after fallback cookies expire (%s)", async status => {
   const handlers: Record<string, () => void> = {};
   const account = { textContent: "retry" };
+  let refresh!: () => Promise<void>;
   const warning = { hidden: true };
   const nodes: Record<string, unknown> = {
     "guide-attribution": { dataset: { consentVersion: "2" }, querySelector: () => ({ addEventListener() {} }) },
     "guide-account-state": account, "guide-withdraw-warning": warning,
+    "guide-status-refresh": { addEventListener: (_: string, fn: () => Promise<void>) => { refresh = fn; } },
   };
   const document = { cookie: "", documentElement: { lang: "en" }, getElementById: (id: string) => nodes[id],
     querySelectorAll: () => [], addEventListener() {} };
@@ -386,5 +402,11 @@ it.each(["active", "revoked"])("reads current account state after fallback cooki
   await new Promise(resolve => setImmediate(resolve));
   expect(calls).toEqual(["/guide-status"]);
   expect(account.textContent).toContain(status === "active" ? "Withdraw consent" : "cleared");
+  expect(account.textContent).toContain("last check");
+  handlers.blur();
+  expect(account.textContent).toBe("retry");
+  await refresh();
+  expect(calls).toEqual(["/guide-status", "/guide-status"]);
+  expect(account.textContent).toContain("last check");
   expect(warning.hidden).toBe(true);
 });

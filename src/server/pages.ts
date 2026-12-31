@@ -207,6 +207,7 @@ export function renderSetupPage(siteUrl: string, russian = false): string {
       <span id="guide-account-state" role="status">${russian
         ? "Статус аккаунта не проверен."
         : "Account status unavailable."}</span>
+      <button type="button" id="guide-status-refresh">${russian ? "Проверить статус аккаунта" : "Check account status"}</button>
       <span id="guide-withdraw-warning" role="alert" hidden>${russian
         ? "Отзыв не подтверждён. Проверьте соединение и повторите попытку. Если браузер блокирует удаление cookie, очистите данные сайта."
         : "Withdrawal unconfirmed. Check your connection and retry. If your browser blocks cookie removal, clear site data."}

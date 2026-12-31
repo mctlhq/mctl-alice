@@ -137,11 +137,21 @@
     var cookieName = "__Host-alice_guide_v2=";
     var accountState = document.getElementById("guide-account-state");
     var accountRevision = 0;
+    var statusExpiry;
+    var refreshButton = document.getElementById("guide-status-refresh");
+    if (refreshButton) refreshButton.addEventListener("click", refreshAccount);
+    function invalidateAccount() {
+      accountRevision++;
+      clearTimeout(statusExpiry);
+      if (accountState) accountState.textContent = fallbackMessage;
+    }
+    window.addEventListener("pagehide", invalidateAccount);
+    window.addEventListener("blur", invalidateAccount);
     var fallbackMessage = accountState && accountState.textContent;
     async function refreshAccount() {
       if (!accountState) return;
-      var read = ++accountRevision;
-      accountState.textContent = fallbackMessage;
+      invalidateAccount();
+      var read = accountRevision;
       var controller = new AbortController();
       var timeout = setTimeout(function () { controller.abort(); }, 3000);
       try {
@@ -152,16 +162,23 @@
         if (read !== accountRevision || response.status !== 204) return;
         var status = response.headers.get("X-Guide-Status");
         var ru = document.documentElement.lang === "ru";
+        // The session is HttpOnly and can change in another tab. This
+        // snapshot expires without polling or identifying the account.
         if (status === "active") accountState.textContent = ru
-          ? "Источник регистрации сохранён в текущем аккаунте. Чтобы удалить его, отзовите согласие."
-          : "This account still has a registration source. Withdraw consent to remove it.";
+          ? "При проверке источник регистрации был сохранён. Для удаления отзовите согласие в том же аккаунте."
+          : "A registration source was present at the last check. Withdraw consent in that account to remove it.";
         if (status === "revoked") accountState.textContent = ru
-          ? "Источник регистрации удалён для текущего аккаунта."
-          : "Registration attribution is cleared for this account.";
+          ? "На момент проверки источник регистрации был удалён. Если вы сменили аккаунт, проверьте статус снова."
+          : "At the last check, attribution was cleared. Check again if you switched accounts.";
         if (status === "signed-out") accountState.textContent = ru
-          ? "Вы не вошли в аккаунт. Отзыв затронет только браузер."
-          : "Signed out. Withdrawal will apply only to this browser.";
-        if (status === "none") accountState.textContent = "";
+          ? "На момент проверки вы не вошли в аккаунт."
+          : "You were signed out at the last check.";
+        if (status === "none") accountState.textContent = ru
+          ? "На момент проверки источник регистрации не был указан."
+          : "No registration source was recorded at the last check.";
+        statusExpiry = setTimeout(function () {
+          if (read === accountRevision) invalidateAccount();
+        }, 15000);
         syncConsent();
       } catch (_) { /* Keep explicit retry guidance if state cannot be read. */ }
       finally { clearTimeout(timeout); }
@@ -229,8 +246,7 @@
     window.addEventListener("pagehide", function () { consentRevision++; });
     async function withdrawGuide() {
       withdrawn = true;
-      accountRevision++;
-      if (accountState) accountState.textContent = fallbackMessage;
+      invalidateAccount();
       function clearGrant() {
         try {
           document.cookie = cookieName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
@@ -266,11 +282,13 @@
         // unreadable grants as absent, which cannot establish removal.
         if (result.status !== 204 || window.localStorage.getItem(revisionKey)) return;
         // A failed cookie read cannot confirm removal.
-        withdrawalPending = document.cookie.split(/;\s*/).some(function (c) {
+        var grantPresent = document.cookie.split(/;\s*/).some(function (c) {
           return c.startsWith(cookieName) && c !== cookieName;
         });
-        if (!withdrawalPending && withdrawalStatus && stillCurrent()) {
-          confirmedWithdrawal = attempt;
+        if (grantPresent || !stillCurrent()) return;
+        confirmedWithdrawal = attempt;
+        withdrawalPending = false;
+        if (withdrawalStatus) {
           var account = result.headers?.get("X-Guide-Withdrawal") === "account";
           withdrawalStatus.textContent = document.documentElement.lang === "ru"
             ? (account ? "Отзыв подтверждён для аккаунта, использованного при отправке запроса." : "Сбор в браузере остановлен. Для удаления источника из аккаунта войдите и повторите отзыв.")

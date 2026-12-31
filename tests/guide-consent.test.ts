@@ -35,7 +35,6 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
   let tick!: () => void;
   let revision = "0";
   let withdrawal = "";
-  let receipt = "";
   let refuseDelete = false;
   let withdrawals = 0;
   let queued: (() => Promise<void>) | undefined;
@@ -48,11 +47,10 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     setInterval(fn: () => void) { tick = fn; },
     localStorage: {
       removeItem: () => { revision = ""; },
-      getItem: (key: string) => key.startsWith("alice-withdrawal-receipt-") ? receipt : key.endsWith("-withdrawal") ? withdrawal : revision,
+      getItem: (key: string) => key.endsWith("-withdrawal") ? withdrawal : revision,
       setItem(_: string, value: string) {
         if (mode === "quota") throw Error("quota");
-        if (_.startsWith("alice-withdrawal-receipt-")) receipt = value;
-        else if (_.endsWith("-withdrawal")) withdrawal = value;
+        if (_.endsWith("-withdrawal")) withdrawal = value;
         else revision = value;
       },
     },
@@ -102,7 +100,8 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
   input.checked = false;
   await change();
   expect(cookie).not.toContain("__Host-alice_guide_v2=");
-  expect(cookie).toBe("");
+  if (mode !== "quota") expect(cookie).toBe("");
+  else expect(cookie).toContain("__Host-alice_retry=");
 });
 
 it.each(["success", "offline", "server error", "pending"])("dispatches each copy independently and never replays views (%s)", async mode => {
@@ -125,12 +124,11 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
   };
   let shared = "0";
   let withdrawal = "";
-  let receipt = "";
   let savedCookie = document.cookie;
   let invalidateOnRead = false;
   Object.defineProperty(document, "cookie", {
     get() {
-      if (invalidateOnRead) shared = crypto.randomUUID();
+      if (invalidateOnRead) shared = withdrawal + ":" + crypto.randomUUID();
       return savedCookie;
     },
     set(value: string) { savedCookie = value.includes("Max-Age=0") ? "" : value; },
@@ -141,10 +139,10 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
     navigator: { locks: { request: (_: string, fn: any, run?: (lock: object) => Promise<void>) => {
       if (!run) return fn();
       if (fn.ifAvailable) skippedView = true;
-      if (swapOnDispatch) shared = crypto.randomUUID();
+      if (swapOnDispatch) shared = withdrawal + ":" + crypto.randomUUID();
       return run({});
     } } },
-    localStorage: { removeItem: () => { shared = ""; }, getItem: (key: string) => key.startsWith("alice-withdrawal-receipt-") ? receipt : key.endsWith("-withdrawal") ? withdrawal : shared, setItem: (key: string, value: string) => { if (key.startsWith("alice-withdrawal-receipt-")) receipt = value; else if (key.endsWith("-withdrawal")) withdrawal = value; else shared = value; } },
+    localStorage: { removeItem: () => { shared = ""; }, getItem: (key: string) => key.endsWith("-withdrawal") ? withdrawal : shared, setItem: (key: string, value: string) => { if (key.endsWith("-withdrawal")) withdrawal = value; else shared = value; } },
     location: { origin: "https://alice.mctl.ai" },
     addEventListener(type: string, fn: () => void) { if (type === "pageshow") show = fn; },
     getSelection: () => ({ anchorNode: field, focusNode: field, toString: () => selected, selectAllChildren() {} }),
@@ -176,7 +174,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
   await change();
   await interrupted;
   const fromAnotherTab = click();
-  shared = crypto.randomUUID(); // Same cookie, storage events still queued.
+  shared = withdrawal + ":" + crypto.randomUUID(); // Same cookie, storage events still queued.
   await fromAnotherTab;
   const raced = click();
   invalidateOnRead = true;
@@ -225,7 +223,7 @@ it.each(["active", "pending", "fallback", "withdrawn", "blocked", "busy", "renew
       if (key === "alice-withdrawal") return mode === "pending" ? "!pending" : null;
       if (mode === "blocked") throw Error("blocked");
       if (mode === "withdrawn") return null;
-      return mode === "renewed" && locked ? "new" : "local";
+      return mode === "renewed" && locked ? ":new" : ":local";
     } },
     location: { replace: (href: string) => actions.push(href) },
     fetch: async () => {
@@ -239,25 +237,26 @@ it.each(["active", "pending", "fallback", "withdrawn", "blocked", "busy", "renew
   expect(actions).toEqual(mode === "active" ? ["locked", "https://oauth.yandex.ru/authorize"] : ["skip"]);
 });
 
-it.each(["marker", "renewed", null])("post-registration attribution checks the original grant (%s)", async marker => {
+it.each([":marker", ":renewed", null])("post-registration attribution checks the original grant (%s)", async marker => {
   const steps: string[] = [];
   const window = {
     navigator: { locks: { request: (_: string, _opts: object, run: (lock: object) => Promise<void>) => run({}) } },
-    sessionStorage: { getItem: () => "flow:marker", removeItem() {} },
+    sessionStorage: { getItem: () => "flow::marker", removeItem() {} },
     localStorage: { getItem: (key: string) => key === "alice-guide-consent-revision" ? marker : null },
     location: { replace: (href: string) => steps.push(href) },
     fetch: async (_: string, opts: { headers: Record<string, string> }) => { steps.push(opts.headers["X-Guide-Step"]); return { status: steps.length <= 4 ? 409 : steps.length === 5 ? 202 : 204 }; },
   };
   const document = { cookie: "", getElementById: (id: string) => id === "guide-login" ? null : { href: "continue", dataset: { flow: "flow" } } };
   await vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"), { window, document, setTimeout, clearTimeout, AbortController });
-  expect(steps).toEqual(marker === "marker" ? [...Array(5).fill("registration"), "registration_confirm", "continue"] : ["continue"]);
+  expect(steps).toEqual(marker === ":marker" ? [...Array(5).fill("registration"), "registration_confirm", "continue"] : ["continue"]);
 });
 
-it.each([false, true])("persists a failed withdrawal warning without replaying under another account (quota %s)", async quota => {
+it.each([false, true])("keeps the failed attempt separate from another account and never replays it (quota %s)", async quota => {
   const cookies = new Map<string, string>();
   const data = new Map<string, string>();
   const requests: string[] = [];
   let account = "A";
+  let signedOut = false;
   let success = false;
   let slow = false;
   let complete!: () => void;
@@ -266,9 +265,11 @@ it.each([false, true])("persists a failed withdrawal warning without replaying u
     const handlers: Record<string, () => Promise<void>> = {};
     const input = { checked: false, addEventListener: (key: string, fn: () => Promise<void>) => { handlers[key] = fn; } };
     const warning = { hidden: true };
+    const state = { textContent: "" };
+    const result = { hidden: true, textContent: "" };
     const nodes: Record<string, unknown> = {
       "guide-attribution": { dataset: { consentVersion: "2" }, querySelector: () => input },
-      "guide-withdraw-warning": warning,
+      "guide-withdraw-warning": warning, "guide-account-state": state, "guide-withdraw-status": result,
     };
     const document = {
       get cookie() { return [...cookies.values()].join("; "); },
@@ -283,9 +284,10 @@ it.each([false, true])("persists a failed withdrawal warning without replaying u
         setItem: (k: string, value: string) => { if (quota) throw Error("full"); data.set(k, value); } },
       location: { origin: "https://alice.mctl.ai" },
       addEventListener: (key: string, fn: () => Promise<void>) => { handlers[key] = fn; },
-      fetch: async () => {
+      fetch: async (url: string) => {
+        if (url === "/guide-status") return { status: 204, headers: { get: () => signedOut ? "signed-out" : account === "A" ? "active" : "revoked" } };
         requests.push(account);
-        if (success) return { status: 204 };
+        if (success) return { status: 204, headers: { get: () => signedOut ? "browser" : "account" } };
         if (slow) {
           await new Promise<void>(resolve => { complete = resolve; });
           return { status: 204 };
@@ -294,16 +296,22 @@ it.each([false, true])("persists a failed withdrawal warning without replaying u
       },
     };
     vm.runInNewContext(script, { window, document, crypto, URL, setTimeout, clearTimeout, AbortController });
-    return { handlers, warning };
+    return { handlers, warning, state, result };
   }
   if (quota) {
     data.set("alice-withdrawal", "!1234567890123456");
-    data.set("alice-withdrawal-receipt-!1234567890123456", "1");
   }
   const first = openTab();
   await first.handlers.change();
+  expect(first.warning.hidden).toBe(false);
+  cookies.clear();
+  const reloaded = openTab();
+  await reloaded.handlers.pageshow();
+  expect(reloaded.state.textContent).toContain("отзовите согласие");
   account = "B";
-  expect(openTab().warning.hidden).toBe(false);
+  await first.handlers.focus();
+  expect(first.state.textContent).toContain("удалён");
+  expect(first.warning.hidden).toBe(false);
   await first.handlers.online?.();
   expect(requests).toEqual(["A"]);
   blocked = true;
@@ -316,14 +324,22 @@ it.each([false, true])("persists a failed withdrawal warning without replaying u
   complete();
   await stale;
   expect(first.warning.hidden).toBe(false);
-  expect(openTab().warning.hidden).toBe(false);
   success = true;
-  await openTab().handlers.change();
-  if (quota) expect([...cookies.keys()].some(key => key.startsWith("__Host-alice_receipt_"))).toBe(true);
+  const other = openTab();
+  await other.handlers.change();
+  expect(other.warning.hidden).toBe(true);
   await first.handlers.focus();
-  expect(first.warning.hidden).toBe(true);
+  expect(first.warning.hidden).toBe(false);
   cookies.clear();
-  expect(openTab().warning.hidden).toBe(true);
+  const afterExpiry = openTab();
+  await afterExpiry.handlers.pageshow();
+  expect(afterExpiry.warning.hidden).toBe(true);
+  expect(afterExpiry.state.textContent).toContain("удалён");
+  signedOut = true;
+  await other.handlers.change();
+  await other.handlers.focus();
+  expect(other.result.hidden).toBe(false);
+  expect(other.result.textContent).toContain("войдите и повторите отзыв");
 });
 
 it.each(["active", "revoked"])("reads current account state after fallback cookies expire (%s)", async status => {

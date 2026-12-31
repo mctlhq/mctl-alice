@@ -1396,8 +1396,9 @@ export function createHttpServer(
         try {
           const session = browserId(req);
           const current = session && await guideDeadline(oauthStorage.getWebSession(session));
-          const status = current && oauthStorage.guideStatus
-            ? await guideDeadline(oauthStorage.guideStatus(current.userId)) : "signed-out";
+          if (current && !oauthStorage.guideStatus) throw new Error("Guide status unavailable");
+          const status = current
+            ? await guideDeadline(oauthStorage.guideStatus!(current.userId)) : "signed-out";
           res.writeHead(204, { "X-Guide-Status": status });
         } catch {
           res.writeHead(503);

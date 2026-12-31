@@ -27,16 +27,18 @@
   // action immediately, even if an earlier POST is pending during navigation.
   // Never replay an ambiguous delivery or persist identifiers for retries.
   var consentRevision = 0;
-  function sharedRevision(advance) {
+  function sharedRevision(advance, baseline) {
     try {
       var value = window.localStorage.getItem(revisionKey);
       if (advance) {
-        var next = crypto.randomUUID();
+        var next = baseline + ":" + crypto.randomUUID();
         window.localStorage.setItem(revisionKey, next);
         if (window.localStorage.getItem(revisionKey) !== next) return null;
         return next;
       }
-      return value;
+      // A new withdrawal invalidates a grant even if a tab died between
+      // reserving it and publishing its cookie.
+      return value && value.startsWith(withdrawalVersion() + ":") ? value : null;
     } catch (_) { return null; }
   }
   function activeGuideCookie() {
@@ -62,7 +64,7 @@
         var controller = new AbortController();
         var timeout = setTimeout(function () { controller.abort(); }, 750);
         try {
-          if (sharedRevision(false) !== expected || unconfirmedWithdrawal() || stopped() || !activeGuideCookie()) return;
+          if (sharedRevision(false) !== expected || stopped() || !activeGuideCookie()) return;
           if (step === "view") viewAttempted = true;
           await window.fetch("/guide-event", {
             method: "POST", headers: { "X-Guide-Step": step },
@@ -87,7 +89,6 @@
     // Independent of the grant, so a later withdrawal cannot be overwritten
     // by an opt-in that has started reading cookies but not yet reserved.
     var withdrawalKey = "alice-withdrawal";
-    var receiptKey = "alice-withdrawal-receipt-";
     function withdrawalVersion() {
       try {
         var fallback = document.cookie.split(/;\s*/).find(function (entry) { return entry.startsWith("__Host-alice_retry=!"); });
@@ -100,28 +101,19 @@
     function stopped() {
       return document.cookie.split(/;\s*/).some(function (entry) { return entry === stopName + "1"; });
     }
-    function unconfirmedWithdrawal() {
-      var version = withdrawalVersion();
-      if (version === null) return true;
-      if (!version) return false;
-      try {
-        return window.localStorage.getItem(receiptKey + version) !== "1" &&
-          !document.cookie.split(/;\s*/).includes("__Host-alice_receipt_" + version + "=1");
-      } catch (_) { return true; }
-    }
-    var withdrawalPending = unconfirmedWithdrawal();
+    // This value cancels browser grants only. An account's state must
+    // never be inferred from a browser receipt, cookie expiry or another login.
     var latestWithdrawal = 0;
-    var unrecordedWithdrawal = false;
+    var withdrawalPending = false;
     function markWithdrawal() {
       try {
         // Reserve less storage than the removed grant. Replacing an existing
         // marker never needs a larger slot, even at quota.
         var value = "!" + crypto.randomUUID().slice(0, 16);
-        if (document.cookie.includes("__Host-alice_retry=!")) throw Error("pending cookie");
         window.localStorage.setItem(withdrawalKey, value);
-        return value;
+        return withdrawalVersion();
       } catch (_) {
-        // Preserve any earlier pending marker when localStorage is full.
+        // Invalidate previously queued grants even when localStorage is full.
         try {
           if (value) {
             var before = window.localStorage.getItem(withdrawalKey) || "";
@@ -143,14 +135,11 @@
     var cookieName = "__Host-alice_guide_v2=";
     var accountState = document.getElementById("guide-account-state");
     var accountRevision = 0;
-    var accountRevoked = false;
     var fallbackMessage = accountState && accountState.textContent;
     async function refreshAccount() {
       if (!accountState) return;
       var read = ++accountRevision;
-      accountRevoked = false;
       accountState.textContent = fallbackMessage;
-      if (withdrawalStatus) withdrawalStatus.hidden = true;
       var controller = new AbortController();
       var timeout = setTimeout(function () { controller.abort(); }, 3000);
       try {
@@ -161,13 +150,15 @@
         if (read !== accountRevision || response.status !== 204) return;
         var status = response.headers.get("X-Guide-Status");
         var ru = document.documentElement.lang === "ru";
-        accountRevoked = status === "revoked";
         if (status === "active") accountState.textContent = ru
           ? "Источник регистрации сохранён в текущем аккаунте. Чтобы удалить его, отзовите согласие."
           : "This account still has a registration source. Withdraw consent to remove it.";
-        if (accountRevoked) accountState.textContent = ru
+        if (status === "revoked") accountState.textContent = ru
           ? "Источник регистрации удалён для текущего аккаунта."
           : "Registration attribution is cleared for this account.";
+        if (status === "signed-out") accountState.textContent = ru
+          ? "Вы не вошли в аккаунт. Отзыв затронет только браузер."
+          : "Signed out. Withdrawal will apply only to this browser.";
         if (status === "none") accountState.textContent = "";
         syncConsent();
       } catch (_) { /* Keep explicit retry guidance if state cannot be read. */ }
@@ -175,8 +166,8 @@
     }
     function syncConsent() {
       try {
+        if (withdrawalVersion() === null) throw Error("Consent storage unavailable");
         var current = sharedRevision(false);
-        withdrawalPending = unrecordedWithdrawal || unconfirmedWithdrawal();
         if (withdrawalPending) {
           if (withdrawalStatus) withdrawalStatus.hidden = true;
         }
@@ -186,7 +177,7 @@
         });
         consent.checked = !withdrawalPending && !withdrawn && !!current && cookiePresent && !stopped();
         consent.indeterminate = cookiePresent && !consent.checked;
-        if (warning) warning.hidden = (!withdrawalPending || accountRevoked && !cookiePresent) && (!cookiePresent || consent.checked);
+        if (warning) warning.hidden = !withdrawalPending && (!cookiePresent || consent.checked);
         guide.hidden = false;
         consent.disabled = withdrawalPending || (!consent.checked && (!locks || cookiePresent));
         countGuideStep("view");
@@ -202,8 +193,9 @@
     }
     syncConsent();
     function refreshGuide() {
-      void refreshAccount();
+      var refresh = refreshAccount();
       syncConsent();
+      return refresh;
     }
     window.addEventListener("pageshow", refreshGuide);
     window.addEventListener("focus", refreshGuide);
@@ -211,11 +203,7 @@
     // notifications alone can arrive after the clipboard promise resolves.
     // Never send the revision or store any source, URL or timestamps.
     window.addEventListener("storage", function (event) {
-      if (event.key === withdrawalKey || event.key?.startsWith(receiptKey)) {
-        withdrawalPending = unconfirmedWithdrawal();
-        if (withdrawalStatus) withdrawalStatus.hidden = true;
-      }
-      if (event.key === revisionKey || event.key === withdrawalKey || event.key?.startsWith(receiptKey) || event.key === null) {
+      if (event.key === revisionKey || event.key === withdrawalKey || event.key === null) {
         consentRevision++;
         syncConsent();
       }
@@ -237,7 +225,6 @@
     async function withdrawGuide() {
       withdrawn = true;
       accountRevision++;
-      accountRevoked = false;
       if (accountState) accountState.textContent = fallbackMessage;
       function clearGrant() {
         try {
@@ -251,18 +238,11 @@
       consent.checked = false;
       try { window.localStorage.removeItem(revisionKey); } catch (_) { /* Still clear the cookie. */ }
       var sequence = ++latestWithdrawal;
-      var previous = withdrawalVersion();
       var attempt = markWithdrawal();
-      if (attempt && previous && /^[!a-f0-9~-]{1,36}$/.test(previous) && previous !== attempt &&
-          !attempt.startsWith(previous + "~")) {
-        try { window.localStorage.removeItem(receiptKey + previous); } catch (_) {}
-        try { document.cookie = "__Host-alice_receipt_" + previous + "=; Max-Age=0; Path=/; Secure; SameSite=Lax"; } catch (_) {}
-      }
-      unrecordedWithdrawal = attempt === null;
       // Catch a grant racing the first removal and marker invalidation.
       if (activeGuideCookie()) clearGrant();
       function stillCurrent() {
-        return sequence === latestWithdrawal && attempt !== null && attempt === withdrawalVersion();
+        return sequence === latestWithdrawal && attempt === withdrawalVersion();
       }
       withdrawalPending = true;
       if (warning) warning.hidden = false;
@@ -275,38 +255,16 @@
           signal: controller.signal
         });
         if (!stillCurrent()) return;
-        withdrawalPending = result.status !== 204;
+        withdrawalPending = result.status !== 204 || !!sharedRevision(false);
         // A failed cookie read cannot confirm removal.
         withdrawalPending = withdrawalPending || document.cookie.split(/;\s*/).some(function (c) {
           return c.startsWith(cookieName) && c !== cookieName;
         });
-        if (!withdrawalPending && attempt && attempt === withdrawalVersion()) {
-          // A response can acknowledge only its own revision. Never overwrite
-          // the withdrawal key, even if a different tab changes it mid-write.
-          // Keep the underlying local receipt valid after the retry cookie
-          // expires. A cookie-only revision needs no permanent storage.
-          if (attempt.includes("~")) {
-            var underlying = attempt.split("~")[0];
-            if (underlying) {
-              try { window.localStorage.setItem(receiptKey + underlying, "1"); } catch (_) {}
-            }
-            document.cookie = "__Host-alice_receipt_" + attempt + "=1; Max-Age=2592000; Path=/; Secure; SameSite=Lax";
-          } else try { window.localStorage.setItem(receiptKey + attempt, "1"); }
-          catch (_) {
-            document.cookie = "__Host-alice_receipt_" + attempt + "=1; Max-Age=2592000; Path=/; Secure; SameSite=Lax";
-          }
-          if (!stillCurrent()) {
-            try { window.localStorage.removeItem(receiptKey + attempt); } catch (_) {}
-            document.cookie = "__Host-alice_receipt_" + attempt + "=; Max-Age=0; Path=/; Secure; SameSite=Lax";
-            return;
-          }
-          withdrawalPending = unconfirmedWithdrawal();
-        }
         if (!withdrawalPending && withdrawalStatus) {
-          var account = result.headers.get("X-Guide-Withdrawal") === "account";
+          var account = result.headers?.get("X-Guide-Withdrawal") === "account";
           withdrawalStatus.textContent = document.documentElement.lang === "ru"
-            ? (account ? "Согласие отозвано для текущего аккаунта." : "Сбор в браузере остановлен. Для удаления источника из аккаунта войдите и повторите отзыв.")
-            : (account ? "Consent withdrawn for this account." : "Browser collection stopped. Sign in and withdraw again to remove account attribution.");
+            ? (account ? "Отзыв подтверждён для аккаунта, использованного при отправке запроса." : "Сбор в браузере остановлен. Для удаления источника из аккаунта войдите и повторите отзыв.")
+            : (account ? "Withdrawal confirmed for the account used when the request was sent." : "Browser collection stopped. Sign in and withdraw again to remove account attribution.");
           withdrawalStatus.hidden = false;
         }
       } catch (_) { if (stillCurrent()) withdrawalPending = true; }
@@ -329,13 +287,13 @@
       }
       // Only the exclusive holder can reserve or publish a grant. While
       // waiting, any withdrawal changes the captured baseline.
-      if (!locks || baseline === null || withdrawalPending || unconfirmedWithdrawal()) return syncConsent();
+      if (!locks || baseline === null || withdrawalPending) return syncConsent();
       var requestRevision = consentRevision;
       async function apply() {
         try {
           if (requestRevision !== consentRevision || activeGuideCookie() ||
-              baseline !== withdrawalVersion() || unconfirmedWithdrawal()) return;
-          var marker = sharedRevision(true);
+              baseline !== withdrawalVersion()) return;
+          var marker = sharedRevision(true, baseline);
           if (!marker || baseline !== withdrawalVersion() || marker !== sharedRevision(false)) return;
           if (stopped()) {
             document.cookie = stopName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
@@ -622,7 +580,7 @@
       privacy_title: "Privacy Policy",
       privacy_version: "Updated 6 November 2026",
       privacy_sec1_title: "Data We Collect",
-      privacy_sec1_desc: "<p>What we store, why, and for how long:</p><ul><li><strong>Account:</strong> Yandex UID, login and display name. Kept until you delete the account.</li><li><strong>Yandex access:</strong> Yandex OAuth access and refresh tokens and, if you connected Quasar, your Yandex web session cookie. Encrypted with AES-256-GCM, kept until you delete the account (the cookie until you disconnect Quasar).</li><li><strong>AI client access:</strong> client registrations (name and redirect addresses), authorization codes (valid for 5 minutes) and MCP tokens (valid for 30 days). Codes and tokens are stored only as SHA-256 hashes.</li><li><strong>Sign-in and sessions:</strong> the account page session (valid for 30 days, stored as a hash) and short-lived sign-in, consent and QR records (valid for 5–10 minutes). Expired codes, tokens, sessions and short-lived records are deleted within 6 hours.</li><li><strong>Call counter:</strong> the number of tool calls per day for each account, used for service statistics. Deleted with the account.</li><li><strong>Speaker scenarios:</strong> the ids of the <code>mctl-*</code> scenarios the service created in your Smart Home, so it can delete them when you disconnect.</li><li><strong>Device telemetry:</strong> not collected in the hosted service. Readings recorded before 21 October 2026 are deleted automatically 30 days after they were taken.</li><li><strong>Optional guide attribution.</strong> If you opt in, we count guide views, successful button copies, manual copy commands and OAuth starts in aggregate. The first-party consent cookie lasts up to 30 minutes. A random localStorage value synchronizes consent changes across tabs. It stays in your browser until withdrawal or site data removal and is never sent to us. If cookie removal fails, a separate 30-minute opt-out cookie blocks attribution. If local storage is full, retry and receipt cookies track withdrawal status for up to 30 days. A separate local withdrawal revision prevents queued grants from overriding a withdrawal and stays until site data is cleared. A sessionStorage copy used for the registration check may remain until the tab closes. On registration we store the guide language and referral category with your account to count registrations and first tool use. Sign in and choose Withdraw consent in the guide to clear the account source and prevent reattachment, even after the cookie expires. Otherwise it remains until account deletion.</li><li><strong>Website analytics:</strong> to count page views, the service uses a self-hosted Umami instance at <code>stats.mctl.ai</code>. Umami does not use cookies and does not store IP addresses in the clear: a session id is derived from the IP address and browser details, with a salt that changes monthly. It stores the page address, referrer, browser, operating system, device, screen size and language, plus the country, region and city derived from the IP address. Records are deleted after 2 years. This data is not shared with third parties.</li></ul><p>Data is stored in PostgreSQL on Hetzner servers in Germany. Daily backups are kept for 14 days in Cloudflare R2. Site traffic passes through Cloudflare. We do not sell data or share it with anyone other than these infrastructure providers and Yandex itself, whose API your requests go to.</p>",
+      privacy_sec1_desc: "<p>What we store, why, and for how long:</p><ul><li><strong>Account:</strong> Yandex UID, login and display name. Kept until you delete the account.</li><li><strong>Yandex access:</strong> Yandex OAuth access and refresh tokens and, if you connected Quasar, your Yandex web session cookie. Encrypted with AES-256-GCM, kept until you delete the account (the cookie until you disconnect Quasar).</li><li><strong>AI client access:</strong> client registrations (name and redirect addresses), authorization codes (valid for 5 minutes) and MCP tokens (valid for 30 days). Codes and tokens are stored only as SHA-256 hashes.</li><li><strong>Sign-in and sessions:</strong> the account page session (valid for 30 days, stored as a hash) and short-lived sign-in, consent and QR records (valid for 5–10 minutes). Expired codes, tokens, sessions and short-lived records are deleted within 6 hours.</li><li><strong>Call counter:</strong> the number of tool calls per day for each account, used for service statistics. Deleted with the account.</li><li><strong>Speaker scenarios:</strong> the ids of the <code>mctl-*</code> scenarios the service created in your Smart Home, so it can delete them when you disconnect.</li><li><strong>Device telemetry:</strong> not collected in the hosted service. Readings recorded before 21 October 2026 are deleted automatically 30 days after they were taken.</li><li><strong>Optional guide attribution.</strong> If you opt in, we count guide views, successful button copies, manual copy commands and OAuth starts in aggregate. The first-party consent cookie lasts up to 30 minutes. A random localStorage value synchronizes consent changes across tabs. It stays in your browser until withdrawal or site data removal and is never sent to us. If cookie removal fails, a separate 30-minute opt-out cookie blocks attribution. If local storage is full, a 30-day fallback cookie cancels queued browser grants. A separate local withdrawal revision prevents queued grants from overriding a withdrawal and stays until site data is cleared. A sessionStorage copy used for the registration check may remain until the tab closes. On registration we store the guide language and referral category with your account to count registrations and first tool use. Sign in and choose Withdraw consent in the guide to clear the account source and prevent reattachment, even after the cookie expires. Otherwise it remains until account deletion.</li><li><strong>Website analytics:</strong> to count page views, the service uses a self-hosted Umami instance at <code>stats.mctl.ai</code>. Umami does not use cookies and does not store IP addresses in the clear: a session id is derived from the IP address and browser details, with a salt that changes monthly. It stores the page address, referrer, browser, operating system, device, screen size and language, plus the country, region and city derived from the IP address. Records are deleted after 2 years. This data is not shared with third parties.</li></ul><p>Data is stored in PostgreSQL on Hetzner servers in Germany. Daily backups are kept for 14 days in Cloudflare R2. Site traffic passes through Cloudflare. We do not sell data or share it with anyone other than these infrastructure providers and Yandex itself, whose API your requests go to.</p>",
       privacy_sec2_title: "Threat Model & Data Protection",
       privacy_sec2_desc: "<strong>Encryption At-Rest:</strong> All upstream credentials and cookies are encrypted with AES-256-GCM with the User ID used as Additional Authenticated Data (AAD), preventing cross-tenant substitution attacks.<br><br><strong>Architectural Disclosure:</strong> Under the MCP protocol architecture, our server acts as a trusted proxy between the AI client and the Yandex API. During a tool call, credentials are decrypted in volatile memory to make the outbound HTTPS request. We do not claim 'Zero-Knowledge', as any server-side proxy must process credentials in memory.",
       privacy_sec3_title: "Speaker Operations (Yandex Quasar)",

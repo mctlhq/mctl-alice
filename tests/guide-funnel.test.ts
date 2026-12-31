@@ -24,6 +24,7 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
       expect(html).toContain('id="' + id + '"');
     }
     expect(html).toContain('data-consent-version="2"');
+    expect(html).toContain('id="guide-withdraw-reminder"');
     const legacy = "__Host-alice_guide=ru-google";
     const stopped = cookie + "; __Host-alice_guide_stop=1";
     expect((await log("copy", stopped)).status).toBe(403);
@@ -141,6 +142,11 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     expect((await log("registration", cookie + session)).status).toBe(403);
     expect(oauthStorage["db"].prepare("SELECT guide_source FROM users").get()).toEqual({ guide_source: "ru-google" });
     expect((await log("status", session.slice(2), "https://example.org")).status).toBe(403);
+    const readStatus = oauthStorage.guideStatus;
+    Object.assign(oauthStorage, { guideStatus: undefined });
+    expect((await log("status", session.slice(2))).status).toBe(503);
+    expect((await log("status", "")).headers.get("x-guide-status")).toBe("signed-out");
+    Object.assign(oauthStorage, { guideStatus: readStatus });
     const active = await log("status", session.slice(2));
     expect(active.headers.get("cache-control")).toContain("no-store");
     expect(active.headers.get("x-guide-status")).toBe("active");
@@ -188,4 +194,19 @@ it("reserves no source until a fresh browser receipt and rejects stale claims", 
   expect(client.query).toHaveBeenCalledWith(expect.stringContaining("guide_pending_until > clock_timestamp()"),
     ["ru-google", "fixture", 1, until]);
   expect(client.release).toHaveBeenCalledTimes(3);
+});
+
+it.each(["BEGIN READ ONLY", "SELECT set_config", "ROLLBACK", "COMMIT"])("discards a connection stalled at %s", async stage => {
+  const { PostgresStorage } = await import("../src/storage/postgres-storage.js");
+  const client = {
+    query: vi.fn(async ({ text }: { text: string }) =>
+      text.startsWith(stage) ? new Promise(() => {}) : { rows: [] }),
+    release: vi.fn(),
+  };
+  const store = Object.assign(Object.create(PostgresStorage.prototype), {
+    ready: async () => {}, pool: { connect: async () => client },
+  });
+  await expect(store.guideQuery("SELECT 1", [], Date.now() + 60, stage !== "COMMIT")).rejects.toThrow("deadline");
+  expect(client.query.mock.calls.at(-1)?.[0].text.startsWith(stage)).toBe(true);
+  expect(client.release).toHaveBeenCalledExactlyOnceWith(true);
 });

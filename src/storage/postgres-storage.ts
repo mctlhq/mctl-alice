@@ -520,10 +520,69 @@ export class PostgresStorage implements IStorage {
 
   // --- Web Sessions ---
 
+  // Bound the entire optional operation, including pool checkout, BEGIN,
+  // timeout setup and transaction cleanup. Destroy an in-flight connection
+  // on timeout. A late checkout must never run a statement.
+  private async guideQuery(text: string, values: unknown[], deadline: number, readOnly: boolean) {
+    let active: pg.PoolClient | undefined;
+    let expired = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Error("Guide database deadline exceeded");
+    const remaining = () => {
+      const ms = deadline - Date.now();
+      if (expired || ms <= 0) throw timeout;
+      return ms;
+    };
+    const run = async () => {
+      await this.ready();
+      remaining();
+      const client = await this.pool.connect();
+      active = client;
+      let discard = true;
+      try {
+        const query = (text: string, values: unknown[] = []) => {
+          const options = { text, values, query_timeout: remaining() };
+          return client.query(options);
+        };
+        await query(readOnly ? "BEGIN READ ONLY" : "BEGIN");
+        await query("SELECT set_config('statement_timeout', $1, true)", [String(remaining())]);
+        const result = await query(text, values);
+        await query(readOnly ? "ROLLBACK" : "COMMIT");
+        discard = false;
+        return result;
+      } finally {
+        if (active) {
+          active = undefined;
+          client.release(discard);
+        }
+      }
+    };
+    const budget = remaining();
+    try {
+      return await Promise.race([run(), new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          expired = true;
+          const client = active;
+          active = undefined;
+          client?.release(true);
+          reject(timeout);
+        }, budget);
+      })]);
+    } finally { clearTimeout(timer); }
+  }
+
   async saveBrowserTransaction(key: string, payload: string, expiresAt: number): Promise<void> {
+    const sql = "INSERT INTO browser_transactions VALUES ($1,$2,$3) ON CONFLICT (key) DO UPDATE SET payload=EXCLUDED.payload, expires_at=EXCLUDED.expires_at";
+    const values = [secretDigest(key), encryptToken(payload, key), expiresAt];
+    if (key.startsWith("guide-registration:")) {
+      // Ordinary login transactions already sweep expired rows. Avoid a
+      // table-wide cleanup on the optional attribution path.
+      await this.guideQuery(sql, values, Math.min(expiresAt, Date.now() + 200), false);
+      return;
+    }
     await this.ready();
     await this.pool.query("DELETE FROM browser_transactions WHERE expires_at <= $1", [Date.now()]);
-    await this.pool.query("INSERT INTO browser_transactions VALUES ($1,$2,$3) ON CONFLICT (key) DO UPDATE SET payload=EXCLUDED.payload, expires_at=EXCLUDED.expires_at", [secretDigest(key), encryptToken(payload, key), expiresAt]);
+    await this.pool.query(sql, values);
   }
   async getBrowserTransaction(key: string): Promise<string | null> {
     await this.ready();
@@ -634,42 +693,7 @@ export class PostgresStorage implements IStorage {
         await this.ready();
         return this.pool.query(text, [clientId]);
       }
-      const deadline = Date.now() + lookupTimeoutMs;
-      let expired = false;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const limited = async () => {
-        await this.ready();
-        if (expired || Date.now() >= deadline) throw new Error("Client lookup expired");
-        const client = await this.pool.connect();
-        let transaction = false;
-        let discard = false;
-        try {
-          const remaining = deadline - Date.now();
-          // Pool checkout itself cannot be cancelled. A late checkout only
-          // releases the connection, without ever issuing the query.
-          if (expired || remaining <= 0) throw new Error("Client lookup expired");
-          await client.query("BEGIN READ ONLY");
-          transaction = true;
-          await client.query("SELECT set_config('statement_timeout', $1, true)", [String(remaining)]);
-          const budget = deadline - Date.now();
-          if (expired || budget <= 0) throw new Error("Client lookup expired");
-          const query = { text, values: [clientId], query_timeout: budget };
-          return await client.query(query);
-        } finally {
-          if (transaction) {
-            try { await client.query("ROLLBACK"); } catch { discard = true; }
-          }
-          client.release(discard);
-        }
-      };
-      try {
-        return await Promise.race([limited(), new Promise<never>((_, reject) => {
-          timer = setTimeout(() => {
-            expired = true;
-            reject(new Error("Client lookup expired"));
-          }, lookupTimeoutMs);
-        })]);
-      } finally { clearTimeout(timer); }
+      return this.guideQuery(text, [clientId], Date.now() + lookupTimeoutMs, true);
     };
     const res = await lookup();
     const row = res.rows[0];

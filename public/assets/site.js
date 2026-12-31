@@ -214,7 +214,8 @@
       var sequence = ++latestWithdrawal;
       var previous = withdrawalVersion();
       var attempt = markWithdrawal();
-      if (attempt && previous && /^[!a-f0-9~-]{1,36}$/.test(previous) && previous !== attempt) {
+      if (attempt && previous && /^[!a-f0-9~-]{1,36}$/.test(previous) && previous !== attempt &&
+          !attempt.startsWith(previous + "~")) {
         try { window.localStorage.removeItem(receiptKey + previous); } catch (_) {}
         try { document.cookie = "__Host-alice_receipt_" + previous + "=; Max-Age=0; Path=/; Secure; SameSite=Lax"; } catch (_) {}
       }
@@ -243,7 +244,15 @@
         if (!withdrawalPending && attempt && attempt === withdrawalVersion()) {
           // A response can acknowledge only its own revision. Never overwrite
           // the withdrawal key, even if a different tab changes it mid-write.
-          try { window.localStorage.setItem(receiptKey + attempt, "1"); }
+          // Keep the underlying local receipt valid after the retry cookie
+          // expires. A cookie-only revision needs no permanent storage.
+          if (attempt.includes("~")) {
+            var underlying = attempt.split("~")[0];
+            if (underlying) {
+              try { window.localStorage.setItem(receiptKey + underlying, "1"); } catch (_) {}
+            }
+            document.cookie = "__Host-alice_receipt_" + attempt + "=1; Max-Age=2592000; Path=/; Secure; SameSite=Lax";
+          } else try { window.localStorage.setItem(receiptKey + attempt, "1"); }
           catch (_) {
             document.cookie = "__Host-alice_receipt_" + attempt + "=1; Max-Age=2592000; Path=/; Secure; SameSite=Lax";
           }

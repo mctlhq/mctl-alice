@@ -211,7 +211,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
   }]));
 });
 
-it.each(["active", "withdrawn", "blocked", "busy", "renewed"])("login checks %s consent under lock", async mode => {
+it.each(["active", "pending", "fallback", "withdrawn", "blocked", "busy", "renewed"])("login checks %s consent under lock", async mode => {
   const actions: string[] = [];
   let locked = false;
   const window = {
@@ -221,7 +221,8 @@ it.each(["active", "withdrawn", "blocked", "busy", "renewed"])("login checks %s 
       locked = false;
     } } },
     sessionStorage: { setItem() {} },
-    localStorage: { getItem() {
+    localStorage: { getItem(key: string) {
+      if (key === "alice-withdrawal") return mode === "pending" ? "!pending" : null;
       if (mode === "blocked") throw Error("blocked");
       if (mode === "withdrawn") return null;
       return mode === "renewed" && locked ? "new" : "local";
@@ -232,7 +233,7 @@ it.each(["active", "withdrawn", "blocked", "busy", "renewed"])("login checks %s 
       return { ok: true, json: async () => ({ url: "https://oauth.yandex.ru/authorize" }) };
     },
   };
-  const document = { getElementById: () => ({ dataset: { flow: "flow" }, href: "skip" }) };
+  const document = { cookie: mode === "fallback" ? "__Host-alice_retry=!test" : "", getElementById: () => ({ dataset: { flow: "flow" }, href: "skip" }) };
   await vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"),
     { window, document, setTimeout, clearTimeout, AbortController, URL });
   expect(actions).toEqual(mode === "active" ? ["locked", "https://oauth.yandex.ru/authorize"] : ["skip"]);
@@ -243,11 +244,11 @@ it.each(["marker", "renewed", null])("post-registration attribution checks the o
   const window = {
     navigator: { locks: { request: (_: string, _opts: object, run: (lock: object) => Promise<void>) => run({}) } },
     sessionStorage: { getItem: () => "flow:marker", removeItem() {} },
-    localStorage: { getItem: () => marker },
+    localStorage: { getItem: (key: string) => key === "alice-guide-consent-revision" ? marker : null },
     location: { replace: (href: string) => steps.push(href) },
     fetch: async (_: string, opts: { headers: Record<string, string> }) => { steps.push(opts.headers["X-Guide-Step"]); return { status: steps.length <= 4 ? 409 : steps.length === 5 ? 202 : 204 }; },
   };
-  const document = { getElementById: (id: string) => id === "guide-login" ? null : { href: "continue", dataset: { flow: "flow" } } };
+  const document = { cookie: "", getElementById: (id: string) => id === "guide-login" ? null : { href: "continue", dataset: { flow: "flow" } } };
   await vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"), { window, document, setTimeout, clearTimeout, AbortController });
   expect(steps).toEqual(marker === "marker" ? [...Array(5).fill("registration"), "registration_confirm", "continue"] : ["continue"]);
 });
@@ -295,6 +296,10 @@ it.each([false, true])("persists a failed withdrawal warning without replaying u
     vm.runInNewContext(script, { window, document, crypto, URL, setTimeout, clearTimeout, AbortController });
     return { handlers, warning };
   }
+  if (quota) {
+    data.set("alice-withdrawal", "!1234567890123456");
+    data.set("alice-withdrawal-receipt-!1234567890123456", "1");
+  }
   const first = openTab();
   await first.handlers.change();
   account = "B";
@@ -317,4 +322,6 @@ it.each([false, true])("persists a failed withdrawal warning without replaying u
   if (quota) expect([...cookies.keys()].some(key => key.startsWith("__Host-alice_receipt_"))).toBe(true);
   await first.handlers.focus();
   expect(first.warning.hidden).toBe(true);
+  cookies.clear();
+  expect(openTab().warning.hidden).toBe(true);
 });

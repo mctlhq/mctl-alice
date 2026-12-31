@@ -11,13 +11,23 @@
       // cannot replace the grant between the final check and cookie dispatch.
       // Skip if the lock is busy and bound the wait before continuing login.
       var revision = "alice-guide-consent-revision";
+      function granted() {
+        var cookies = document.cookie.split(/;\s*/);
+        var retry = cookies.find(function (c) { return c.startsWith("__Host-alice_retry=!"); });
+        var version = window.localStorage.getItem("alice-withdrawal") || "";
+        if (retry) version += "~" + retry.split("=")[1];
+        if (version && window.localStorage.getItem("alice-withdrawal-receipt-" + version) !== "1" &&
+            !cookies.includes("__Host-alice_receipt_" + version + "=1")) return false;
+        return !cookies.includes("__Host-alice_guide_stop=1") && marker === window.localStorage.getItem(revision);
+      }
       await window.navigator.locks.request(revision, { mode: "shared", ifAvailable: true }, async function (lock) {
-        if (!lock || marker !== window.localStorage.getItem(revision)) return;
+        if (!lock || !granted()) return;
         if (form) {
           window.sessionStorage.setItem(key, form.dataset.flow + ":" + marker);
           var login = new AbortController();
           var deadline = setTimeout(function () { login.abort(); }, 1500);
           try {
+            if (!granted()) return;
             var result = await window.fetch(form.action, {
               method: "POST", headers: { "X-Guide-Login": "start" }, redirect: "error",
               credentials: "same-origin", referrerPolicy: "origin", signal: login.signal
@@ -38,7 +48,7 @@
         try {
           var step = "registration";
           while (!controller.signal.aborted) {
-            if (controller.signal.aborted || window.localStorage.getItem(revision) !== marker) break;
+            if (controller.signal.aborted || !granted()) break;
             var response = await window.fetch("/guide-event", {
               method: "POST", headers: { "X-Guide-Step": step, "X-Guide-Flow": flow },
               credentials: "same-origin", referrerPolicy: "origin", signal: controller.signal

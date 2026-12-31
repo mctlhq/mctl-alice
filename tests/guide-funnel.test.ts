@@ -183,3 +183,20 @@ it("clears only the matching registration if the connection drops during commit"
   expect(await store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => connected)).toBe(false);
   expect(query).toHaveBeenLastCalledWith(expect.stringContaining("SET guide_source = NULL"), ["fixture", 1, "ru-google"]);
 });
+
+it("discards an ambiguous commit connection before reconciling the account", async () => {
+  const { PostgresStorage } = await import("../src/storage/postgres-storage.js");
+  const release = vi.fn();
+  const query = vi.fn(async (sql: string) => {
+    if (sql === "COMMIT") throw new Error("connection lost");
+    return { rowCount: 1 };
+  });
+  const reconcile = vi.fn(async () => {
+    expect(release).toHaveBeenCalledWith(true);
+  });
+  const store = Object.assign(Object.create(PostgresStorage.prototype), {
+    ready: async () => {}, pool: { connect: async () => ({ query, release }), query: reconcile },
+  });
+  expect(await store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => true)).toBe(false);
+  expect(reconcile).toHaveBeenCalledWith(expect.stringContaining("guide_revoked = TRUE"), ["fixture", 1, "ru-google"]);
+});

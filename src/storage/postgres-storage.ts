@@ -318,6 +318,7 @@ export class PostgresStorage implements IStorage {
     const client = await this.pool.connect();
     let transaction = false;
     let discard = false;
+    let ambiguous = false;
     try {
       if (!live()) return false;
       await client.query("BEGIN");
@@ -333,13 +334,23 @@ export class PostgresStorage implements IStorage {
       // If the tab closed or the request expired during the write, the
       // uncommitted source must not survive the lost browser lock.
       if (!live() || result.rowCount !== 1) return false;
-      await client.query("COMMIT");
+      try {
+        await client.query("COMMIT");
+      } catch {
+        // A lost acknowledgement is neither a confirmed rollback nor a
+        // confirmed commit. Discard this connection before reconciliation.
+        transaction = false;
+        discard = ambiguous = true;
+        return false;
+      }
       transaction = false;
       if (!live()) {
         // A COMMIT already sent cannot be cancelled. Compensate only our
         // successful first write, matching the account generation and label.
-        await client.query("UPDATE users SET guide_source = NULL WHERE id = $1 AND created_at = $2 AND guide_source = $3",
-          [id, createdAt, source]);
+        try {
+          await client.query("UPDATE users SET guide_source = NULL WHERE id = $1 AND created_at = $2 AND guide_source = $3",
+            [id, createdAt, source]);
+        } catch { discard = ambiguous = true; }
         return false;
       }
       return true;
@@ -348,6 +359,13 @@ export class PostgresStorage implements IStorage {
         try { await client.query("ROLLBACK"); } catch { discard = true; }
       }
       client.release(discard);
+      if (ambiguous) {
+        // Match the account generation even if its visible source is still
+        // NULL. Waiting on the row serializes this with the uncertain COMMIT.
+        await this.pool.query(`UPDATE users SET
+          guide_source = CASE WHEN guide_source = $3 THEN NULL ELSE guide_source END,
+          guide_revoked = TRUE WHERE id = $1 AND created_at = $2`, [id, createdAt, source]);
+      }
     }
   }
 

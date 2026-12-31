@@ -258,6 +258,7 @@ it.each(["active", "pending", "fallback", "withdrawn", "blocked", "busy", "renew
     } },
     location: { replace: (href: string) => actions.push(href) },
     fetch: async () => {
+      await new Promise(resolve => setTimeout(resolve, 2));
       actions.push(locked ? "locked" : "unlocked");
       return { ok: true, json: async () => ({ url: "https://oauth.yandex.ru/authorize" }) };
     },
@@ -359,6 +360,10 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   account = "B";
   await first.handlers.focus();
   expect(first.state.textContent).toContain("удалён");
+  const switched = openTab();
+  await switched.handlers.pageshow();
+  expect(switched.warning.hidden).toBe(false);
+  expect(switched.warning).toMatchObject({ textContent: expect.stringContaining("исходный аккаунт") });
   expect(first.warning.hidden).toBe(false);
   await first.handlers.online?.();
   expect(requests).toEqual(["A"]);
@@ -401,7 +406,7 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   cookies.clear();
   const afterExpiry = openTab();
   await afterExpiry.handlers.pageshow();
-  expect(afterExpiry.warning.hidden).toBe(true);
+  expect(afterExpiry.warning.hidden).toBe(!data.get("alice-withdrawal"));
   expect(afterExpiry.state.textContent).toContain("удалён");
   signedOut = true;
   await other.handlers.change();
@@ -448,5 +453,5 @@ it.each(["active", "revoked"])("reads current account state after fallback cooki
   await refresh();
   expect(calls).toEqual(["/guide-status", "/guide-status"]);
   expect(account.textContent).toContain("last check");
-  expect(warning.hidden).toBe(true);
+  expect(warning.hidden).toBe(status !== "revoked");
 });

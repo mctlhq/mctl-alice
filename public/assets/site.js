@@ -139,19 +139,18 @@
     var withdrawn = false;
     var blockedMarker;
     var warning = document.getElementById("guide-withdraw-warning");
+    var retryText = warning && warning.textContent;
     var retry = document.getElementById("guide-withdraw-retry");
     var withdrawalStatus = document.getElementById("guide-withdraw-status");
     var locks = window.navigator && window.navigator.locks;
     var cookieName = "__Host-alice_guide_v2=";
     var accountState = document.getElementById("guide-account-state");
     var accountRevision = 0;
-    var checkedVersion = null;
     var statusExpiry;
     var refreshButton = document.getElementById("guide-status-refresh");
     if (refreshButton) refreshButton.addEventListener("click", refreshAccount);
     function invalidateAccount() {
       accountRevision++;
-      checkedVersion = null;
       clearTimeout(statusExpiry);
       if (accountState) accountState.textContent = fallbackMessage;
     }
@@ -162,7 +161,6 @@
       if (!accountState) return;
       invalidateAccount();
       var read = accountRevision;
-      var checking = withdrawalVersion();
       syncConsent();
       var controller = new AbortController();
       var timeout = setTimeout(function () { controller.abort(); }, 3000);
@@ -173,7 +171,6 @@
         });
         if (read !== accountRevision || response.status !== 204) return;
         var status = response.headers.get("X-Guide-Status");
-        if (["active", "revoked", "signed-out", "none"].includes(status)) checkedVersion = checking;
         var ru = document.documentElement.lang === "ru";
         // The session is HttpOnly and can change in another tab. This
         // snapshot expires without polling or identifying the account.
@@ -211,10 +208,17 @@
         }
         consent.checked = !withdrawalPending && !withdrawn && !!current && cookiePresent && !stopped();
         consent.indeterminate = cookiePresent && !consent.checked;
-        // A failed withdrawal survives a reload via the withdrawal version.
-        // A status outage must not silently remove the retry guidance.
-        var unverified = version && !consent.checked && version !== confirmedWithdrawal && version !== checkedVersion;
-        if (warning) warning.hidden = !withdrawalPending && !unverified && (!cookiePresent || consent.checked);
+        if (warning) {
+          // A different session can never verify a previous withdrawal.
+          // Retain neutral guidance across reloads without persisting an
+          // account identifier or claiming that an earlier attempt failed.
+          var history = version && version !== confirmedWithdrawal;
+          var failure = withdrawalPending || (cookiePresent && !consent.checked);
+          warning.hidden = !failure && !history;
+          warning.textContent = failure || !history ? retryText : document.documentElement.lang === "ru"
+            ? "В этом браузере ранее отзывали согласие. Если отзыв не был подтверждён, войдите в исходный аккаунт и повторите его. Проверка другого аккаунта не подтверждает удаление."
+            : "Withdrawal was requested here before. If unconfirmed, sign in to the original account and retry. Checking another account cannot confirm removal.";
+        }
         guide.hidden = false;
         consent.disabled = withdrawalPending || (!consent.checked && (!locks || cookiePresent));
         countGuideStep("view");
@@ -226,7 +230,7 @@
         guide.hidden = false;
         consent.disabled = true;
         consent.indeterminate = true;
-        if (warning) warning.hidden = false;
+        if (warning) { warning.textContent = retryText; warning.hidden = false; }
       }
     }
     syncConsent();

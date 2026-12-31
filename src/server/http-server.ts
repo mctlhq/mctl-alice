@@ -2478,12 +2478,12 @@ export function createHttpServer(
                 timer = setTimeout(() => reject(new Error("Guide lookup timed out")), 250);
               }),
             ]);
-            if (allowed) {
+            if (allowed && !res.destroyed && !req.aborted) {
               guideSteps.inc({ source, step: "oauth_start" });
             }
           } catch {
             // Distinguish missing observations from rejected requests.
-            guideSteps.inc({ source, step: "oauth_lookup_error" });
+            if (!res.destroyed && !req.aborted) guideSteps.inc({ source, step: "oauth_lookup_error" });
           } finally {
             clearTimeout(timer);
           }

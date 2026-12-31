@@ -37,13 +37,15 @@
           if (!granted()) return;
           // Native form history can resend an offline submission without
           // checking consent again. Only this script can start a measured
-          // login. Release the lock immediately after initiating the request.
+          // login. A withdrawal must wait for this response before it
+          // confirms the end of in-flight OAuth measurements.
           var loginController = new AbortController();
           loginTimer = setTimeout(function () { loginController.abort(); }, 30000);
           loginRequest = window.fetch(form.action, {
             method: "POST", credentials: "same-origin", redirect: "error",
             headers: { "X-Guide-Login": "start" }, signal: loginController.signal
           });
+          await loginRequest;
           return;
         }
         var flow = document.getElementById("continue-login").dataset.flow;

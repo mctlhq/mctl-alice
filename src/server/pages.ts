@@ -189,24 +189,68 @@ export function renderNotFoundPage(): string {
 export function renderSetupPage(siteUrl: string, russian = false): string {
   const mcpUrl = escapeHtml(`${siteUrl}/mcp`);
   return `
+    ${russian ? `
+    <a href="/setup" hreflang="en" lang="en">English guide</a>
+    <h1>Как подключить Алису и Яндекс Станцию к ChatGPT или Claude</h1>
+    <p>Без перепрошивки. Вы управляете Станцией из чата через MCP. На самой колонке по-прежнему отвечает Алиса.</p>
+` : `
     <h1 data-i18n="setup_page_h1">Как подключить Алису и Яндекс Станцию к ChatGPT или Claude</h1>
-    ${russian
-      ? '<p><a href="/setup" hreflang="en" lang="en">English guide</a></p>'
-      : '<p><a href="/ru/setup" hreflang="ru">Setup guide in Russian</a></p>'}
-    <p class="mx-hero-lead" data-i18n="setup_page_lead">mctl-alice — независимый MCP-сервер: он подключает Яндекс Станцию и устройства из «Дома с Алисой» к ChatGPT или Claude. Добавьте адрес сервера, войдите через Яндекс ID и выберите разрешения. После подключения ассистент сможет показывать устройства и выполнять разрешённые действия.</p>
-
-    <div class="mx-endpoint setup-endpoint">
-      <code id="mcp-url">${mcpUrl}</code>
-      <button class="mx-button" id="copy-url" type="button" aria-label="${russian ? "Скопировать адрес MCP" : "Copy MCP URL"}">${russian ? "Скопировать" : "Copy"}</button>
-    </div>
-
+    <p><a href="/ru/setup" hreflang="ru">Setup guide in Russian</a></p>
+    <p class="mx-hero-lead" data-i18n="setup_page_lead">mctl-alice — независимый MCP-сервер: он подключает Яндекс Станцию и устройства из «Дома с Алисой» к ChatGPT или Claude. Добавьте адрес сервера, войдите через Яндекс ID и выберите разрешения. После подключения ассистент сможет показывать устройства и выполнять разрешённые действия.</p>`}
     <div id="guide-attribution" hidden>
       <label><input type="checkbox" autocomplete="off"> ${russian
         ? "Разрешаю сохранить в новом аккаунте язык инструкции и источник перехода (Google, другой или неизвестный), чтобы оценить регистрации и первое использование MCP. Для этого на 30 минут устанавливается cookie. Участие добровольное."
         : "Allow my new account to store the guide language and referral category (Google, other or unknown) to measure registrations and first MCP use. This optional setting uses a 30-minute cookie."}</label>
       <a href="/privacy">${russian ? "Конфиденциальность" : "Privacy"}</a>
     </div>
+    <div class="mx-endpoint setup-endpoint">
+      <code id="mcp-url">${mcpUrl}</code>
+      <button class="mx-button" id="copy-url" type="button" aria-label="${russian ? "Скопировать адрес MCP" : "Copy MCP URL"}">${russian ? "Скопировать" : "Copy"}</button>
+    </div>
+    <div id="copy-help" role="status" hidden>${russian ? "Выделите адрес выше и скопируйте его вручную." : "Select the address above and copy it manually."}</div>
 
+    ${russian ? `
+    <nav class="guide-jumps" aria-label="Выберите ассистента">
+      <a class="mx-button" href="#setup-chatgpt">ChatGPT</a>
+      <a class="mx-button mx-button--quiet" href="#setup-claude">Claude</a>
+      <a href="#setup-codex">Codex</a>
+    </nav>
+    <p>Скопируйте адрес выше и откройте сервис в том же браузере. Если добавить сервер с телефона не получается, попробуйте веб-версию на компьютере.</p>
+    <section aria-labelledby="setup-chatgpt">
+      <h2 id="setup-chatgpt">Подключение в ChatGPT</h2>
+      <ol>
+        <li>Откройте <a href="https://chatgpt.com/plugins" rel="noreferrer">Plugins в ChatGPT</a>. Нажмите «+» и выберите <strong>Add custom MCP server</strong>. Эта функция доступна не во всех тарифах и рабочих пространствах.</li>
+        <li>Введите имя Alice, вставьте адрес в Connection и выберите OAuth. Прочитайте предупреждение и, если согласны, нажмите <strong>Create as a plugin</strong>.</li>
+        <li>Проверьте список инструментов. При запросе входа <a href="#setup-check">подключите Яндекс ID</a>.</li>
+      </ol>
+    </section>
+    <section aria-labelledby="setup-claude">
+      <h2 id="setup-claude">Подключение в Claude</h2>
+      <ol>
+        <li>Откройте <a href="https://claude.ai/" rel="noreferrer">Claude</a> и выберите <strong>Customize → Connectors → «+» → Add custom connector</strong>.</li>
+        <li>Введите имя Alice и адрес MCP. Нажмите <strong>Add</strong>, затем <strong>Connect</strong>. Если добавление ограничено, обратитесь к администратору пространства.</li>
+        <li>Войдите через Яндекс ID и включите Alice в чате через «+». <a href="#setup-check">Проверьте подключение</a>.</li>
+      </ol>
+    </section>
+    <section aria-labelledby="setup-check">
+      <h2 id="setup-check">Яндекс ID и первая проверка</h2>
+      <p>Войдите с аккаунтом из «Дома с Алисой». Для начала оставьте только просмотр устройств (<code>iot:view</code>). Вернитесь в чат и выберите Alice.</p>
+      <blockquote>Покажи мои колонки и комнаты. Ничего не меняй.</blockquote>
+      <p>Проверьте, что ассистент вызвал <code>alice_list_devices</code> и назвал ваши устройства. Если список пуст, сверьте аккаунт и разрешения. Если вход не открылся, проверьте, что разрешены окна авторизации.</p>
+    </section>
+    <section aria-labelledby="setup-demo">
+      <h2 id="setup-demo">Пример в ChatGPT · громкость Станции</h2>
+      <p>Для этой команды понадобятся <code>iot:control</code> и подключение Quasar в <a href="/account">личном кабинете</a>. Quasar использует неофициальный доступ через веб-сессию Яндекса. Для просмотра устройств он не нужен.</p>
+      <blockquote>Поставь громкость 2 на кухонной Станции. Остальные колонки не трогай.</blockquote>
+      <p>Замените кухню на свою комнату. Если колонок несколько, уточните название. Перед подтверждением проверьте, что ChatGPT выбрал <code>alice_set_volume</code> для нужной колонки с уровнем <code>2</code>. После выполнения сверьте громкость в «Доме с Алисой».</p>
+    </section>
+    <section aria-labelledby="setup-codex">
+      <h2 id="setup-codex">Подключение в Codex</h2>
+      <p>Выполните первую команду. Если вход не открылся, выполните вторую.</p>
+      <p><strong>Codex CLI:</strong></p>
+      <pre><code>codex mcp add alice --url <span class="mcp-url-slot">${mcpUrl}</span></code></pre>
+      <pre><code>codex mcp login alice</code></pre>
+    </section>` : `
     <section aria-labelledby="setup-prerequisites">
       <h2 id="setup-prerequisites" data-i18n="setup_prerequisites_title">Что понадобится</h2>
       <p data-i18n="setup_prerequisites_desc">Нужны Яндекс Станция или устройства, уже добавленные в «Дом с Алисой», и доступ к тому же аккаунту Яндекса. Используйте ChatGPT, Claude или Codex с возможностью добавления удалённого MCP-сервера. Для просмотра устройств достаточно разрешения iot:view. Quasar не нужен для этой первой проверки.</p>
@@ -230,6 +274,23 @@ export function renderSetupPage(siteUrl: string, russian = false): string {
       <p data-i18n-html="setup_chatgpt_faq_desc">Чтобы ChatGPT мог управлять устройствами и воспроизводить речь на колонках Яндекс Станция, добавьте сервер <code class="mcp-url-slot">${mcpUrl}</code> в ChatGPT. Для просмотра и управления умным домом достаточно войти через Яндекс ID. Если требуется озвучивать ответы через колонку (TTS) или отдавать ей голосовые команды, подключите Quasar в <a href="/account">личном кабинете</a>.</p>
     </section>
 
+    <section aria-labelledby="setup-walkthrough">
+      <h2 id="setup-walkthrough" data-i18n="setup_walk_title">Как это проходит</h2>
+      <ol class="mx-steps" data-i18n-html="setup_walk_list">
+        <li>Вы добавляете MCP URL, и ассистент открывает окно входа.</li>
+        <li>Вы входите через Яндекс ID и разрешаете mctl-alice доступ к Умному дому.</li>
+        <li>На странице согласия вы видите, какой ассистент просит доступ, и можете снять лишние разрешения: <code>iot:view</code> (смотреть устройства), <code>iot:control</code> (управлять ими), <code>quasar</code> (речь и текстовые команды на колонках).</li>
+        <li>Вы возвращаетесь в ассистента и пишете, например: «Какие у меня колонки?» или «Выключи весь свет на кухне».</li>
+        <li>По желанию подключаете Quasar в <a href="/account">личном кабинете</a>, чтобы колонки могли произносить фразы и выполнять текстовые команды. Без него остальные функции работают.</li>
+      </ol>
+    </section>
+
+    <section aria-labelledby="setup-check">
+      <h2 id="setup-check" data-i18n="setup_check_title">Первая проверка без управления устройствами</h2>
+      <p data-i18n="setup_check_desc">После авторизации попросите ассистента: «Покажи мои устройства умного дома». Он должен вызвать alice_list_devices и показать устройства из вашего аккаунта Яндекса. Если список пуст, проверьте, что вошли в тот же аккаунт, где настроен «Дом с Алисой», и выдали iot:view. Для управления устройствами отдельно разрешите iot:control; речь и текстовые команды на колонках требуют необязательного подключения Quasar.</p>
+    </section>
+
+    `}
     <section aria-labelledby="setup-other">
       <h2 id="setup-other" data-i18n="setup_other_title">Конфигурации для других MCP-клиентов</h2>
       <p data-i18n="setup_other_desc">Другие клиенты, которые подключают удалённые MCP-серверы с авторизацией OAuth 2.1 (Claude Code, Cursor, Windsurf, Zed), должны подойти, но мы их не проверяли. Скопируйте нужный формат:</p>
@@ -247,22 +308,6 @@ export function renderSetupPage(siteUrl: string, russian = false): string {
     "alice": { "url": "<span class="mcp-url-slot">${mcpUrl}</span>" }
   }
 }</code></pre>
-    </section>
-
-    <section aria-labelledby="setup-walkthrough">
-      <h2 id="setup-walkthrough" data-i18n="setup_walk_title">Как это проходит</h2>
-      <ol class="mx-steps" data-i18n-html="setup_walk_list">
-        <li>Вы добавляете MCP URL, и ассистент открывает окно входа.</li>
-        <li>Вы входите через Яндекс ID и разрешаете mctl-alice доступ к Умному дому.</li>
-        <li>На странице согласия вы видите, какой ассистент просит доступ, и можете снять лишние разрешения: <code>iot:view</code> (смотреть устройства), <code>iot:control</code> (управлять ими), <code>quasar</code> (речь и текстовые команды на колонках).</li>
-        <li>Вы возвращаетесь в ассистента и пишете, например: «Какие у меня колонки?» или «Выключи весь свет на кухне».</li>
-        <li>По желанию подключаете Quasar в <a href="/account">личном кабинете</a>, чтобы колонки могли произносить фразы и выполнять текстовые команды. Без него остальные функции работают.</li>
-      </ol>
-    </section>
-
-    <section aria-labelledby="setup-check">
-      <h2 id="setup-check" data-i18n="setup_check_title">Первая проверка без управления устройствами</h2>
-      <p data-i18n="setup_check_desc">После авторизации попросите ассистента: «Покажи мои устройства умного дома». Он должен вызвать alice_list_devices и показать устройства из вашего аккаунта Яндекса. Если список пуст, проверьте, что вошли в тот же аккаунт, где настроен «Дом с Алисой», и выдали iot:view. Для управления устройствами отдельно разрешите iot:control; речь и текстовые команды на колонках требуют необязательного подключения Quasar.</p>
     </section>
 
     <section aria-labelledby="setup-data">

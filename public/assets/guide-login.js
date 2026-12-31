@@ -6,9 +6,9 @@
     var marker = window.localStorage.getItem("alice-guide-consent-revision");
     if (marker) {
       var form = document.getElementById("guide-login");
-      var destination;
-      // Share the consent lock until the request finishes, so another tab
-      // cannot replace the grant between the final check and cookie dispatch.
+      var submitted = false;
+      // Check consent immediately before form submission and keep the
+      // registration confirmation under the same shared lock.
       // Skip if the lock is busy and bound the wait before continuing login.
       var revision = "alice-guide-consent-revision";
       function granted() {
@@ -23,21 +23,11 @@
         if (!lock || !granted()) return;
         if (form) {
           window.sessionStorage.setItem(key, form.dataset.flow + ":" + marker);
-          var login = new AbortController();
-          var deadline = setTimeout(function () { login.abort(); }, 1500);
-          try {
-            if (!granted()) return;
-            var result = await window.fetch(form.action, {
-              method: "POST", headers: { "X-Guide-Login": "start" }, redirect: "error",
-              credentials: "same-origin", referrerPolicy: "origin", signal: login.signal
-            });
-            if (result.ok) {
-              var target = new URL((await result.json()).url);
-              if (target.origin === "https://oauth.yandex.ru" && target.pathname === "/authorize") {
-                destination = target.href;
-              }
-            }
-          } finally { clearTimeout(deadline); }
+          if (!granted()) return;
+          // A single navigation owns login. No fetch timeout or concurrent
+          // refresh can consume a second login slot while storage is slow.
+          form.submit();
+          submitted = true;
           return;
         }
         var flow = document.getElementById("continue-login").dataset.flow;
@@ -70,5 +60,5 @@
       });
     }
   } catch (_) { /* Storage blocked: continue without attribution. */ }
-  window.location.replace(destination || document.getElementById("continue-login").href);
+  if (!submitted) window.location.replace(document.getElementById("continue-login").href);
 })();

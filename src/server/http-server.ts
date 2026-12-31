@@ -545,8 +545,8 @@ function sendGuideCheck(res: http.ServerResponse, target: string): void {
   res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
     "Referrer-Policy": "origin", "X-Robots-Tag": "noindex" });
   res.end(`<!doctype html><html><head><meta charset="utf-8"><title>Yandex ID</title>
-    <meta http-equiv="refresh" content="2;url=${fallback}"></head><body>
-    <form id="guide-login" data-flow="${flow}" method="post" action="${escapeHtml(target)}&amp;guide_flow=${flow}"></form>
+    <noscript><meta http-equiv="refresh" content="0;url=${fallback}"></noscript></head><body>
+    <form id="guide-login" data-flow="${flow}" method="post" action="${escapeHtml(target)}&amp;guide_submit=1&amp;guide_flow=${flow}"></form>
     <a id="continue-login" href="${fallback}">Yandex ID →</a>
     <script src="/assets/guide-login.js?v=${VERSION}"></script></body></html>`);
 }
@@ -2421,7 +2421,7 @@ export function createHttpServer(
       const candidate = authRequired ? guideSource(req.headers.cookie) : undefined;
       const flow = url.searchParams.get("guide_flow") ?? "";
       const guidedPost = req.method === "POST" && req.headers.origin === new URL(baseUrl).origin &&
-        req.headers["x-guide-login"] === "start";
+        url.searchParams.get("guide_submit") === "1";
       const source = guidedPost && /^[a-f0-9-]{36}$/.test(flow) ? candidate : undefined;
       await loginTransactions.set(state, { browser, expires: Date.now() + 600000, returnTo, guide: source, flow: source ? flow : undefined });
       if (source && returnTo.startsWith("/oauth/authorize?")) {
@@ -2469,8 +2469,9 @@ export function createHttpServer(
       res.setHeader("Set-Cookie", `mctl_login=${browser}; Path=/; ${baseUrl.startsWith("https:") ? "Secure; " : ""}HttpOnly; SameSite=Lax; Max-Age=600`);
       const oauthUrl = buildOAuthUrl(clientId, redirectUri, responseType, state);
       if (guidedPost) {
-        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-        res.end(JSON.stringify({ url: oauthUrl }));
+        // A fresh navigation avoids applying the form's same-origin CSP to
+        // Yandex's redirects. Never retry a slow sign-in as another login.
+        sendClientRedirect(res, oauthUrl);
         return;
       }
       res.writeHead(302, { Location: oauthUrl });

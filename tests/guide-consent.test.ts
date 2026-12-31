@@ -231,10 +231,10 @@ it.each(["active", "pending", "fallback", "withdrawn", "blocked", "busy", "renew
       return { ok: true, json: async () => ({ url: "https://oauth.yandex.ru/authorize" }) };
     },
   };
-  const document = { cookie: mode === "fallback" ? "__Host-alice_retry=!test" : "", getElementById: () => ({ dataset: { flow: "flow" }, href: "skip" }) };
+  const document = { cookie: mode === "fallback" ? "__Host-alice_retry=!test" : "", getElementById: () => ({ dataset: { flow: "flow" }, href: "skip", submit: () => actions.push(locked ? "submit" : "unlocked") }) };
   await vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"),
     { window, document, setTimeout, clearTimeout, AbortController, URL });
-  expect(actions).toEqual(mode === "active" ? ["locked", "https://oauth.yandex.ru/authorize"] : ["skip"]);
+  expect(actions).toEqual(mode === "active" ? ["submit"] : ["skip"]);
 });
 
 it.each([":marker", ":renewed", null])("post-registration attribution checks the original grant (%s)", async marker => {

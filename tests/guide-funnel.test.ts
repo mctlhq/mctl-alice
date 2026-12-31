@@ -52,9 +52,9 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
       client_id: "test", redirect_uri: "https://example.org/cb", response_type: "code",
       code_challenge_method: "S256", code_challenge: Buffer.alloc(32, 1).toString("base64url"),
     });
-    const opts = { headers: { cookie, origin, "X-Guide-Login": "start" }, method: "POST", redirect: "manual" } as const;
+    const opts = { headers: { cookie, origin }, method: "POST", redirect: "manual" } as const;
     const login = (address: string, options: RequestInit) => fetch(
-      base + "/auth/login?guide_flow=" + flow + "&return_to=" + encodeURIComponent(address.slice(base.length)), options);
+      base + "/auth/login?guide_submit=1&guide_flow=" + flow + "&return_to=" + encodeURIComponent(address.slice(base.length)), options);
     const browser = { headers: { cookie, accept: "text/html" }, redirect: "manual" } as const;
     const redirect = await fetch(url, browser);
     const entry = base + redirect.headers.get("location");
@@ -82,7 +82,7 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     await login(url, { headers: { cookie: legacy }, redirect: "manual" });
     await login(url, { redirect: "manual" });
     expect(count("oauth_start")).toBe(oauth);
-    expect((await login(url, { ...opts, headers: { cookie, origin } })).status).toBe(302);
+    expect((await login(url, { ...opts, headers: { cookie, origin: "https://example.org" } })).status).toBe(302);
     expect(count("oauth_start")).toBe(oauth);
     const failures = count("oauth_lookup_error");
     const lookup = vi.spyOn(oauthStorage, "getClient").mockImplementationOnce(() => { throw Error("offline"); });
@@ -97,7 +97,7 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     expect(timedOut.status).toBe(200);
     expect(count("oauth_lookup_error")).toBe(failures + 2);
     expect(count("oauth_start")).toBe(oauth);
-    await login(url, { ...opts, headers: { cookie: stopped, origin, "X-Guide-Login": "start" } });
+    await login(url, { ...opts, headers: { cookie: stopped, origin } });
     expect(count("oauth_start")).toBe(oauth);
     const result = await login(url, opts);
     expect(result.status).toBe(200);
@@ -239,13 +239,15 @@ it.each(["script", "fallback", "throttled"])("uses one login slot for a guided s
     const headers = { origin, cookie: "__Host-alice_guide_v2=ru-google", accept: "text/html" };
     const get = (suffix: string) => fetch(base + "/auth/login" + suffix, { headers, redirect: "manual" });
     const check = await get("");
-    expect(await check.text()).toContain("/assets/guide-login.js");
+    const html = await check.text();
+    expect(html).toContain("/assets/guide-login.js");
+    expect(html.replace(/<noscript>.*?<\/noscript>/g, "")).not.toContain('http-equiv="refresh"');
     if (mode === "script") {
-      const response = await fetch(base + "/auth/login?guide_flow=" + crypto.randomUUID(), {
-        method: "POST", headers: { ...headers, "X-Guide-Login": "start" }, redirect: "manual",
+      const response = await fetch(base + "/auth/login?guide_submit=1&guide_flow=" + crypto.randomUUID(), {
+        method: "POST", headers: { ...headers }, redirect: "manual",
       });
       expect(response.status).toBe(200);
-      expect((await response.json()).url).toContain("https://oauth.yandex.ru/");
+      expect(response.headers.get("refresh")).toContain("https://oauth.yandex.ru/");
     } else {
       expect((await get(mode === "fallback" ? "?skip_guide=1" : "")).status).toBe(302);
     }

@@ -97,10 +97,10 @@ describe("/auth/callback code exchange persistence", () => {
     const cookie = "__Host-alice_guide_v2=ru-google";
     for (const first of [true, false]) {
       const flow = crypto.randomUUID();
-      const login = await realFetch(origin + "/auth/login?guide_flow=" + flow, {
-        method: "POST", headers: { origin, cookie, "X-Guide-Login": "start" }, redirect: "manual",
+      const login = await realFetch(origin + "/auth/login?guide_submit=1&guide_flow=" + flow, {
+        method: "POST", headers: { origin, cookie }, redirect: "manual",
       });
-      const state = new URL((await login.json()).url).searchParams.get("state");
+      const state = new URL(login.headers.get("refresh")!.slice(6)).searchParams.get("state");
       const loginCookie = login.headers.get("set-cookie")!.split(";")[0];
       const result = await realFetch(origin + "/auth/callback?code=abc&state=" + state, {
         headers: { cookie: cookie + "; " + loginCookie }, redirect: "manual",

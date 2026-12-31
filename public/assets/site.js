@@ -105,6 +105,7 @@
     // never be inferred from a browser receipt, cookie expiry or another login.
     var latestWithdrawal = 0;
     var withdrawalPending = false;
+    var confirmedWithdrawal = null;
     function markWithdrawal() {
       try {
         // Reserve less storage than the removed grant. Replacing an existing
@@ -167,15 +168,17 @@
     }
     function syncConsent() {
       try {
-        if (withdrawalVersion() === null) throw Error("Consent storage unavailable");
-        var current = sharedRevision(false);
-        if (withdrawalPending) {
-          if (withdrawalStatus) withdrawalStatus.hidden = true;
-        }
+        var version = withdrawalVersion();
+        if (version === null) throw Error("Consent storage unavailable");
+        var storedGrant = window.localStorage.getItem(revisionKey);
+        var current = storedGrant && storedGrant.startsWith(version + ":") ? storedGrant : null;
         if (current && current !== blockedMarker) withdrawn = false;
         var cookiePresent = document.cookie.split(/;\s*/).some(function (entry) {
           return /^__Host-alice_guide_v2=(en|ru)-(google|other|unknown)$/.test(entry);
         });
+        if (withdrawalStatus && (withdrawalPending || storedGrant || cookiePresent || version !== confirmedWithdrawal)) {
+          withdrawalStatus.hidden = true;
+        }
         consent.checked = !withdrawalPending && !withdrawn && !!current && cookiePresent && !stopped();
         consent.indeterminate = cookiePresent && !consent.checked;
         if (warning) warning.hidden = !withdrawalPending && (!cookiePresent || consent.checked);
@@ -184,6 +187,7 @@
         countGuideStep("view");
       } catch (_) {
         consent.checked = false;
+        if (withdrawalStatus) withdrawalStatus.hidden = true;
         // A read failure cannot prove withdrawal. Keep the removal action
         // available even on the first render of an already opted-in guide.
         guide.hidden = false;
@@ -258,12 +262,15 @@
           signal: controller.signal
         });
         if (!stillCurrent()) return;
-        withdrawalPending = result.status !== 204 || !!sharedRevision(false);
+        // Read the raw key here. The analytics helper intentionally treats
+        // unreadable grants as absent, which cannot establish removal.
+        if (result.status !== 204 || window.localStorage.getItem(revisionKey)) return;
         // A failed cookie read cannot confirm removal.
-        withdrawalPending = withdrawalPending || document.cookie.split(/;\s*/).some(function (c) {
+        withdrawalPending = document.cookie.split(/;\s*/).some(function (c) {
           return c.startsWith(cookieName) && c !== cookieName;
         });
-        if (!withdrawalPending && withdrawalStatus) {
+        if (!withdrawalPending && withdrawalStatus && stillCurrent()) {
+          confirmedWithdrawal = attempt;
           var account = result.headers?.get("X-Guide-Withdrawal") === "account";
           withdrawalStatus.textContent = document.documentElement.lang === "ru"
             ? (account ? "Отзыв подтверждён для аккаунта, использованного при отправке запроса." : "Сбор в браузере остановлен. Для удаления источника из аккаунта войдите и повторите отзыв.")

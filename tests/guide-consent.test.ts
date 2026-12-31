@@ -261,6 +261,7 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   let slow = false;
   let complete!: () => void;
   let blocked = false;
+  let blockedGrant = false;
   function openTab() {
     const handlers: Record<string, () => Promise<void>> = {};
     const input = { checked: false, addEventListener: (key: string, fn: () => Promise<void>) => { handlers[key] = fn; } };
@@ -280,7 +281,7 @@ it.each([false, true])("keeps the failed attempt separate from another account a
       }, documentElement: { lang: "ru" }, getElementById: (id: string) => nodes[id],
       querySelectorAll: () => [], addEventListener() {} };
     const window = {
-      localStorage: { getItem: (k: string) => { if (blocked) throw Error("unreadable"); return data.get(k); }, removeItem: (k: string) => data.delete(k),
+      localStorage: { getItem: (k: string) => { if (blocked || (blockedGrant && k === "alice-guide-consent-revision")) throw Error("unreadable"); return data.get(k); }, removeItem: (k: string) => data.delete(k),
         setItem: (k: string, value: string) => { if (quota) throw Error("full"); data.set(k, value); } },
       location: { origin: "https://alice.mctl.ai" },
       addEventListener: (key: string, fn: () => Promise<void>) => { handlers[key] = fn; },
@@ -296,7 +297,7 @@ it.each([false, true])("keeps the failed attempt separate from another account a
       },
     };
     vm.runInNewContext(script, { window, document, crypto, URL, setTimeout, clearTimeout, AbortController });
-    return { handlers, warning, state, result };
+    return { handlers, warning, state, result, input };
   }
   if (quota) {
     data.set("alice-withdrawal", "!1234567890123456");
@@ -323,6 +324,12 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   expect(unreadable.result.hidden).toBe(true);
   expect(unreadable.warning.hidden).toBe(false);
   blocked = false;
+  blockedGrant = true;
+  const partial = openTab();
+  await partial.handlers.change();
+  expect(partial.result.hidden).toBe(true);
+  expect(partial.warning.hidden).toBe(false);
+  blockedGrant = false;
   success = false;
   slow = true;
   const stale = first.handlers.change();
@@ -347,6 +354,14 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   await other.handlers.focus();
   expect(other.result.hidden).toBe(false);
   expect(other.result.textContent).toContain("войдите и повторите отзыв");
+  // A second tab opts back in while this one is in the background.
+  const fallback = cookies.get("__Host-alice_retry")?.split("=")[1];
+  const baseline = (data.get("alice-withdrawal") || "") + (fallback ? "~" + fallback : "");
+  data.set("alice-guide-consent-revision", baseline + ":" + crypto.randomUUID());
+  cookies.set("__Host-alice_guide_v2", "__Host-alice_guide_v2=ru-google");
+  await other.handlers.focus();
+  expect(other.input.checked).toBe(true);
+  expect(other.result.hidden).toBe(true);
 });
 
 it.each(["active", "revoked"])("reads current account state after fallback cookies expire (%s)", async status => {

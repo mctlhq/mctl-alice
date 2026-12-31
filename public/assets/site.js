@@ -261,11 +261,13 @@
           if (activeGuideCookie()) document.cookie = stopName + "1; Max-Age=1800; Path=/; Secure; SameSite=Lax";
         } catch (_) { /* Still withdraw from the account. */ }
       }
-      // Invalidate the credential attached by fetch before changing local state.
+      // Cancel publishers first. A writer that already passed its final
+      // reservation check has written the cookie, so clearGrant removes it.
+      // A later writer sees the cancellation and rolls its own write back.
+      try { window.localStorage.removeItem(reservationKey); } catch (_) {}
       clearGrant();
       blockedMarker = sharedRevision(false);
       consent.checked = false;
-      try { window.localStorage.removeItem(reservationKey); } catch (_) {}
       var sequence = ++latestWithdrawal;
       // The cookie is cleared synchronously for navigation safety. Change
       // the shared revision only inside the exclusive section: if cookies
@@ -335,7 +337,7 @@
           syncConsent();
         });
       }
-      // Only the exclusive holder can reserve or publish a grant. While
+      // Reserve before queuing. Only the exclusive holder publishes. While
       // waiting, any withdrawal changes the captured baseline.
       if (!locks || baseline === null || withdrawalPending) return syncConsent();
       var requestRevision = consentRevision;

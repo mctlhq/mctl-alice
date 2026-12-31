@@ -27,6 +27,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
       return cookie;
     },
     set cookie(value: string) {
+      if (value.includes("Max-Age=0") && intent) deleteBeforeCancellation = true;
       if (refuseDelete) return;
       if (mode === "throws") throw new Error("blocked");
       if (mode === "allowed" || mode === "quota") cookie = value.includes("Max-Age=0") ? "" : value.split(";")[0];
@@ -36,6 +37,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
   let revision = "0";
   let intent = "";
   let withdrawal = "";
+  let deleteBeforeCancellation = false;
   let refuseDelete = false;
   let withdrawals = 0;
   let exclusive = 0;
@@ -103,6 +105,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     input.checked = false;
     await change();
     expect(intent).toBe("");
+    expect(deleteBeforeCancellation).toBe(false);
     expect(withdrawals).toBe(3);
     expect(exclusive).toBe(3);
     expect(unlockedRemoval).toBe(false);

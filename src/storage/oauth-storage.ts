@@ -463,10 +463,10 @@ export class OAuthStorage implements IStorage {
     ).changes === 1;
   }
 
-  attributeRegistration(id: string, createdAt: number, source: NonNullable<UserRecord["guideSource"]>, until: number): void {
-    if (Date.now() >= until) return;
-    this.db.prepare("UPDATE users SET guide_source = ? WHERE id = ? AND created_at = ? AND guide_source IS NULL")
-      .run(source, id, createdAt);
+  attributeRegistration(id: string, createdAt: number, source: NonNullable<UserRecord["guideSource"]>, until: number): boolean {
+    if (Date.now() >= until) return false;
+    return this.db.prepare("UPDATE users SET guide_source = ? WHERE id = ? AND created_at = ? AND guide_source IS NULL")
+      .run(source, id, createdAt).changes === 1;
   }
 
   saveUser(user: UserRecord): void {

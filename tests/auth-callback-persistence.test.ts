@@ -106,7 +106,17 @@ describe("/auth/callback code exchange persistence", () => {
         headers: { cookie: cookie + "; " + loginCookie }, redirect: "manual",
       });
       expect(result.status).toBe(first && !failed ? 200 : 302);
-      if (first && !failed) expect(await result.text()).toContain('data-flow="' + flow + '"');
+      if (first && !failed) {
+        expect(await result.text()).toContain('data-flow="' + flow + '"');
+        const session = result.headers.get("set-cookie")!.split(";")[0];
+        // Both transport and database latency consume the grant budget.
+        await new Promise(resolve => setTimeout(resolve, 760));
+        const late = await realFetch(origin + "/guide-event", {
+          method: "POST", headers: { origin, cookie: cookie + "; " + session,
+            "X-Guide-Step": "registration", "X-Guide-Flow": flow },
+        });
+        expect(late.status).toBe(403);
+      }
       expect(storage["db"].prepare("SELECT guide_source FROM users").get()).toEqual({ guide_source: null });
     }
     storage.close();

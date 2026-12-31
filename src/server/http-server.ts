@@ -1393,7 +1393,7 @@ export function createHttpServer(
       } else if (source && step === "registration") {
         // Keep the entire claim inside the browser's 750 ms consent lock.
         // A stalled read must never resume a write after the request ends.
-        const until = Date.now() + 400;
+        let until = Date.now() + 400;
         const remaining = () => {
           if (res.destroyed || req.aborted || Date.now() >= until) throw new Error("Expired guide event");
           return Math.max(1, until - Date.now());
@@ -1406,11 +1406,16 @@ export function createHttpServer(
               (await guideDeadline(oauthStorage.getWebSession(session), remaining()))?.userId !== pending.userId) {
             res.writeHead(403);
           } else {
-            await guideDeadline(pendingRegistration.delete(session), remaining());
+            until = Math.min(until, pending.expires);
             const ms = remaining();
-            await guideDeadline(oauthStorage.attributeRegistration?.(pending.userId, pending.createdAt,
-              source, Math.min(until, pending.expires)), ms);
-            res.writeHead(204);
+            const attached = await guideDeadline(oauthStorage.attributeRegistration?.(
+              pending.userId, pending.createdAt, source, until), ms);
+            if (attached) {
+              // The conditional UPDATE is the one-time claim. A cleanup
+              // failure cannot overwrite that source on a subsequent request.
+              void pendingRegistration.delete(session).catch(() => {});
+            }
+            res.writeHead(attached ? 204 : 409);
           }
         } catch {
           if (res.destroyed) return;
@@ -2554,7 +2559,10 @@ export function createHttpServer(
           if (loginFlow && loginGuide && registeredAt && loginReturnTo) {
             try {
               await guideDeadline(pendingRegistration.set(webSessionId, {
-                expires: Date.now() + 30000, userId, createdAt: registeredAt, guide: loginGuide, flow: loginFlow,
+                // Start before sending the page, strictly before the browser
+                // can acquire its 750 ms lock. Both network legs consume this
+                // budget, without trusting a browser clock or request header.
+                expires: Date.now() + 700, userId, createdAt: registeredAt, guide: loginGuide, flow: loginFlow,
               }));
               const next = escapeHtml(loginReturnTo);
               res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",

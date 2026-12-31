@@ -302,17 +302,22 @@ export class PostgresStorage implements IStorage {
     return inserted.rowCount === 1;
   }
 
-  async attributeRegistration(id: string, createdAt: number, source: NonNullable<UserRecord["guideSource"]>, until: number): Promise<void> {
+  async attributeRegistration(id: string, createdAt: number, source: NonNullable<UserRecord["guideSource"]>, until: number): Promise<boolean> {
     await this.ready();
-    if (Date.now() >= until) return;
-    // Skip contended rows and recheck the deadline in the database after
-    // pool checkout. A late query must not attach a stale source.
-    await this.pool.query(`WITH available AS (
-      SELECT id FROM users WHERE id = $2 AND created_at = $3 AND guide_source IS NULL
-      FOR UPDATE SKIP LOCKED
-    ) UPDATE users SET guide_source = $1 WHERE id IN (SELECT id FROM available)
-      AND clock_timestamp() < to_timestamp($4::double precision / 1000)`,
-      [source, id, createdAt, until]);
+    if (Date.now() >= until) return false;
+    // Brief contention can clear inside the budget. Never acknowledge a
+    // skipped row, and check the deadline after acquiring the row lock.
+    for (let attempt = 0; attempt < 3 && Date.now() < until; attempt++) {
+      const result = await this.pool.query(`WITH available AS MATERIALIZED (
+        SELECT id FROM users WHERE id = $2 AND created_at = $3 AND guide_source IS NULL
+        FOR UPDATE SKIP LOCKED
+      ) UPDATE users SET guide_source = $1 FROM available
+        WHERE users.id = available.id AND clock_timestamp() < to_timestamp($4::double precision / 1000)`,
+        [source, id, createdAt, until]);
+      if (result.rowCount === 1) return true;
+      if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 15));
+    }
+    return false;
   }
 
   async saveUser(user: UserRecord): Promise<void> {

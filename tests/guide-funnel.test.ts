@@ -121,6 +121,9 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     delayed.mockRestore();
     await new Promise(resolve => setImmediate(resolve));
     expect(oauthStorage["db"].prepare("SELECT guide_source FROM users").get()).toEqual({ guide_source: null });
+    const contention = vi.spyOn(oauthStorage, "attributeRegistration").mockReturnValueOnce(false);
+    expect((await log("registration", cookie + session)).status).toBe(409);
+    contention.mockRestore();
     const attached = await log("registration", cookie + session);
     expect(attached.status).toBe(204);
     expect(attached.headers.has("set-cookie")).toBe(false);

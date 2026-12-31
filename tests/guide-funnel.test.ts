@@ -15,7 +15,7 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     const cookie = "__Host-alice_guide_v2=ru-google";
     const count = (step: string) => guideSteps.get({ source: "ru-google", step });
     const flow = crypto.randomUUID();
-    const log = (step: string, consent = cookie, from = origin) => fetch(base + "/guide-event", {
+    const log = (step: string, consent = cookie, from = origin) => fetch(base + (step === "status" ? "/guide-status" : "/guide-event"), {
       method: "POST", headers: { cookie: consent, origin: from, "X-Guide-Step": step, "X-Guide-Flow": flow },
     });
     const html = await (await fetch(base + "/ru/setup", { headers: { accept: "text/html" } })).text();
@@ -140,7 +140,12 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     expect(attached.headers.has("set-cookie")).toBe(false);
     expect((await log("registration", cookie + session)).status).toBe(403);
     expect(oauthStorage["db"].prepare("SELECT guide_source FROM users").get()).toEqual({ guide_source: "ru-google" });
+    expect((await log("status", session.slice(2), "https://example.org")).status).toBe(403);
+    const active = await log("status", session.slice(2));
+    expect(active.headers.get("cache-control")).toContain("no-store");
+    expect(active.headers.get("x-guide-status")).toBe("active");
     const removal = await log("withdraw", session.slice(2));
+    expect((await log("status", session.slice(2))).headers.get("x-guide-status")).toBe("revoked");
     expect(removal.status).toBe(204);
     expect(removal.headers.get("x-guide-withdrawal")).toBe("account");
     expect(removal.headers.has("set-cookie")).toBe(false);

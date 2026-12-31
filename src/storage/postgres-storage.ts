@@ -296,6 +296,12 @@ export class PostgresStorage implements IStorage {
 
   // --- Users & Credentials ---
 
+  async guideStatus(id: string): Promise<string> {
+    await this.ready();
+    const { rows: [row] } = await this.pool.query("SELECT guide_source, guide_revoked FROM users WHERE id = $1", [id]);
+    return row?.guide_source ? "active" : row?.guide_revoked ? "revoked" : "none";
+  }
+
   async revokeGuideAttribution(id: string): Promise<void> {
     await this.ready();
     // Do not filter on guide_source. Wait for a racing registration commit

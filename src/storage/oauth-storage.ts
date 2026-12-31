@@ -467,6 +467,12 @@ export class OAuthStorage implements IStorage {
     ).changes === 1;
   }
 
+  guideStatus(id: string): string {
+    const row = this.db.prepare("SELECT guide_source, guide_revoked FROM users WHERE id = ?").get(id) as
+      { guide_source: string | null; guide_revoked: number } | undefined;
+    return row?.guide_source ? "active" : row?.guide_revoked ? "revoked" : "none";
+  }
+
   revokeGuideAttribution(id: string): void {
     this.db.prepare("UPDATE users SET guide_revoked = 1, guide_source = NULL WHERE id = ?").run(id);
   }

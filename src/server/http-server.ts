@@ -1380,14 +1380,28 @@ export function createHttpServer(
       if (declared !== undefined && Number(declared) > limit) { sendPayloadTooLarge(res); return; }
     }
 
-    if (url.pathname === "/guide-event" && req.method === "POST") {
+    if ((url.pathname === "/guide-event" || url.pathname === "/guide-status") && req.method === "POST") {
       const step = req.headers["x-guide-step"];
       const source = guideSource(req.headers.cookie);
-      if (!authRequired || req.headers.origin !== new URL(baseUrl).origin || (!source && step !== "withdraw")) {
+      if (!authRequired || req.headers.origin !== new URL(baseUrl).origin ||
+          (url.pathname === "/guide-status") !== (step === "status") ||
+          (!source && step !== "withdraw" && step !== "status")) {
         res.writeHead(403);
       } else if (req.headers["transfer-encoding"] !== undefined || (req.headers["content-length"] ?? "0") !== "0") {
         // Events are headers only. Reject even a declared but never sent body.
         res.writeHead(400, { Connection: "close" });
+      } else if (step === "status") {
+        // Only expose whether the current account retains attribution.
+        res.setHeader("Cache-Control", "private, no-store");
+        try {
+          const session = browserId(req);
+          const current = session && await guideDeadline(oauthStorage.getWebSession(session));
+          const status = current && oauthStorage.guideStatus
+            ? await guideDeadline(oauthStorage.guideStatus(current.userId)) : "signed-out";
+          res.writeHead(204, { "X-Guide-Status": status });
+        } catch {
+          res.writeHead(503);
+        }
       } else if (step === "withdraw") {
         try {
           const session = browserId(req);

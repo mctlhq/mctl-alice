@@ -141,6 +141,38 @@
     var withdrawalStatus = document.getElementById("guide-withdraw-status");
     var locks = window.navigator && window.navigator.locks;
     var cookieName = "__Host-alice_guide_v2=";
+    var accountState = document.getElementById("guide-account-state");
+    var accountRevision = 0;
+    var accountRevoked = false;
+    var fallbackMessage = accountState && accountState.textContent;
+    async function refreshAccount() {
+      if (!accountState) return;
+      var read = ++accountRevision;
+      accountRevoked = false;
+      accountState.textContent = fallbackMessage;
+      if (withdrawalStatus) withdrawalStatus.hidden = true;
+      var controller = new AbortController();
+      var timeout = setTimeout(function () { controller.abort(); }, 3000);
+      try {
+        var response = await window.fetch("/guide-status", {
+          method: "POST", headers: { "X-Guide-Step": "status" }, cache: "no-store",
+          credentials: "same-origin", referrerPolicy: "origin", signal: controller.signal
+        });
+        if (read !== accountRevision || response.status !== 204) return;
+        var status = response.headers.get("X-Guide-Status");
+        var ru = document.documentElement.lang === "ru";
+        accountRevoked = status === "revoked";
+        if (status === "active") accountState.textContent = ru
+          ? "Источник регистрации сохранён в текущем аккаунте. Чтобы удалить его, отзовите согласие."
+          : "This account still has a registration source. Withdraw consent to remove it.";
+        if (accountRevoked) accountState.textContent = ru
+          ? "Источник регистрации удалён для текущего аккаунта."
+          : "Registration attribution is cleared for this account.";
+        if (status === "none") accountState.textContent = "";
+        syncConsent();
+      } catch (_) { /* Keep explicit retry guidance if state cannot be read. */ }
+      finally { clearTimeout(timeout); }
+    }
     function syncConsent() {
       try {
         var current = sharedRevision(false);
@@ -154,7 +186,7 @@
         });
         consent.checked = !withdrawalPending && !withdrawn && !!current && cookiePresent && !stopped();
         consent.indeterminate = cookiePresent && !consent.checked;
-        if (warning) warning.hidden = !withdrawalPending && (!cookiePresent || consent.checked);
+        if (warning) warning.hidden = (!withdrawalPending || accountRevoked && !cookiePresent) && (!cookiePresent || consent.checked);
         guide.hidden = false;
         consent.disabled = withdrawalPending || (!consent.checked && (!locks || cookiePresent));
         countGuideStep("view");
@@ -169,8 +201,12 @@
       }
     }
     syncConsent();
-    window.addEventListener("pageshow", syncConsent);
-    window.addEventListener("focus", syncConsent);
+    function refreshGuide() {
+      void refreshAccount();
+      syncConsent();
+    }
+    window.addEventListener("pageshow", refreshGuide);
+    window.addEventListener("focus", refreshGuide);
     // Synchronously compare a fresh local revision across tabs. Storage
     // notifications alone can arrive after the clipboard promise resolves.
     // Never send the revision or store any source, URL or timestamps.
@@ -188,7 +224,7 @@
     try {
       if (window.BroadcastChannel) {
         updates = new window.BroadcastChannel(revisionKey);
-        updates.onmessage = syncConsent;
+        updates.onmessage = refreshGuide;
       }
     } catch (_) { /* Storage events still refresh the checkbox. */ }
     // Even without storage notifications (e.g. quota errors) reflect a
@@ -200,6 +236,9 @@
     window.addEventListener("pagehide", function () { consentRevision++; });
     async function withdrawGuide() {
       withdrawn = true;
+      accountRevision++;
+      accountRevoked = false;
+      if (accountState) accountState.textContent = fallbackMessage;
       function clearGrant() {
         try {
           document.cookie = cookieName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
@@ -283,6 +322,7 @@
         // a tab must not strand withdrawal behind a queued Web Lock.
         var sent = withdrawGuide();
         return sent.finally(function () {
+          void refreshAccount();
           if (updates) updates.postMessage("changed");
           syncConsent();
         });

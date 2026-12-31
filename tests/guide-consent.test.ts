@@ -325,3 +325,28 @@ it.each([false, true])("persists a failed withdrawal warning without replaying u
   cookies.clear();
   expect(openTab().warning.hidden).toBe(true);
 });
+
+it.each(["active", "revoked"])("reads current account state after fallback cookies expire (%s)", async status => {
+  const handlers: Record<string, () => void> = {};
+  const account = { textContent: "retry" };
+  const warning = { hidden: true };
+  const nodes: Record<string, unknown> = {
+    "guide-attribution": { dataset: { consentVersion: "2" }, querySelector: () => ({ addEventListener() {} }) },
+    "guide-account-state": account, "guide-withdraw-warning": warning,
+  };
+  const document = { cookie: "", documentElement: { lang: "en" }, getElementById: (id: string) => nodes[id],
+    querySelectorAll: () => [], addEventListener() {} };
+  const calls: string[] = [];
+  const window = {
+    location: { origin: "https://alice.mctl.ai" },
+    localStorage: { getItem: (key: string) => status === "revoked" && key === "alice-withdrawal" ? "!previous" : null },
+    addEventListener: (key: string, fn: () => void) => { handlers[key] = fn; },
+    fetch: async (url: string) => { calls.push(url); return { status: 204, headers: { get: () => status } }; },
+  };
+  vm.runInNewContext(script, { window, document, crypto, URL, setTimeout, clearTimeout, AbortController });
+  handlers.pageshow();
+  await new Promise(resolve => setImmediate(resolve));
+  expect(calls).toEqual(["/guide-status"]);
+  expect(account.textContent).toContain(status === "active" ? "Withdraw consent" : "cleared");
+  expect(warning.hidden).toBe(true);
+});

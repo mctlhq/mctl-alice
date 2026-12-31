@@ -1314,6 +1314,20 @@ export function createHttpServer(
       return;
     }
 
+    function loginReturnPath() {
+      const requested = url.searchParams.get("return_to") || "/account";
+      return requested.startsWith("/oauth/authorize?") ? requested : "/account";
+    }
+    // This HTML interstitial creates no login transaction. Charge only the
+    // eventual POST or fallback GET to the login bucket. When analytics
+    // is throttled, proceed through normal rate-limited sign-in directly.
+    if (url.pathname === "/auth/login" && req.method === "GET" && authRequired && clientSecret &&
+        req.headers.accept?.includes("text/html") && !url.searchParams.has("skip_guide") &&
+        guideSource(req.headers.cookie) && limiters.guide.hit(`ip:${clientAddress(req, proxyHops, ipHeader)}`).allowed) {
+      sendGuideCheck(res, "/auth/login?return_to=" + encodeURIComponent(loginReturnPath()));
+      return;
+    }
+
     const bucket = rateLimitBucket(url.pathname, req.method, String(req.headers.accept || ""), String(req.headers["x-guide-step"] || ""));
     if (bucket) {
       const authHeader = req.headers.authorization;
@@ -2403,17 +2417,8 @@ export function createHttpServer(
       // own code or #access_token must not be able to complete one.
       const state = randomUUID();
       const browser = randomUUID();
-      const requestedReturn = url.searchParams.get("return_to") || "/account";
-      const returnTo = requestedReturn.startsWith("/oauth/authorize?") ? requestedReturn : "/account";
+      const returnTo = loginReturnPath();
       const candidate = authRequired ? guideSource(req.headers.cookie) : undefined;
-      // A stale cookie alone cannot prove consent. Only opted-in HTML
-      // navigations check the local grant. The fallback always skips attribution.
-      if (candidate && req.method === "GET" && req.headers.accept?.includes("text/html") &&
-          !url.searchParams.has("skip_guide")) {
-        const target = "/auth/login?return_to=" + encodeURIComponent(returnTo);
-        sendGuideCheck(res, target);
-        return;
-      }
       const flow = url.searchParams.get("guide_flow") ?? "";
       const guidedPost = req.method === "POST" && req.headers.origin === new URL(baseUrl).origin &&
         req.headers["x-guide-login"] === "start";

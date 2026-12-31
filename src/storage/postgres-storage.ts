@@ -529,6 +529,12 @@ export class PostgresStorage implements IStorage {
     const run = async () => {
       await this.ready();
       remaining();
+      // pg cannot cancel a queued checkout. Skip optional work rather than
+      // join the queue when the pool has no capacity for another request.
+      if (this.pool.waitingCount > 0 ||
+          (this.pool.idleCount === 0 && this.pool.totalCount >= this.pool.options.max)) {
+        throw new Error("Guide database busy");
+      }
       const client = await this.pool.connect();
       active = client;
       let discard = true;

@@ -226,3 +226,42 @@ it("bounds optional PostgreSQL status, session, withdrawal and transaction queri
     expect(deadline).toBeLessThanOrEqual(Date.now() + 200);
   }
 });
+
+it.each(["script", "fallback", "throttled"])("uses one login slot for a guided sign-in (%s)", async mode => {
+  const origin = "https://alice.mctl.ai";
+  const oauthStorage = new OAuthStorage(":memory:");
+  const storage = new TelemetryStorage(":memory:");
+  const server = createHttpServer(0, { publicBaseUrl: origin, authRequired: true, clientSecret: "fixture",
+    rateLimits: { login: 1, guide: 1 }, oauthStorage, storage, enableSampler: false });
+  try {
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const base = "http://127.0.0.1:" + (server.address() as import("node:net").AddressInfo).port;
+    const headers = { origin, cookie: "__Host-alice_guide_v2=ru-google", accept: "text/html" };
+    const get = (suffix: string) => fetch(base + "/auth/login" + suffix, { headers, redirect: "manual" });
+    const check = await get("");
+    expect(await check.text()).toContain("/assets/guide-login.js");
+    if (mode === "script") {
+      const response = await fetch(base + "/auth/login?guide_flow=" + crypto.randomUUID(), {
+        method: "POST", headers: { ...headers, "X-Guide-Login": "start" }, redirect: "manual",
+      });
+      expect(response.status).toBe(200);
+      expect((await response.json()).url).toContain("https://oauth.yandex.ru/");
+    } else {
+      expect((await get(mode === "fallback" ? "?skip_guide=1" : "")).status).toBe(302);
+    }
+    expect((await get("?skip_guide=1")).status).toBe(429);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    oauthStorage.close();
+    storage.close();
+  }
+});
+
+it("does not queue optional lookups behind a saturated pool", async () => {
+  const { PostgresStorage } = await import("../src/storage/postgres-storage.js");
+  const pool = { totalCount: 1, idleCount: 0, waitingCount: 0, options: { max: 1 }, connect: vi.fn() };
+  const store = Object.assign(Object.create(PostgresStorage.prototype), { ready: async () => {}, pool });
+  await expect(store.guideStatus("fixture")).rejects.toThrow("busy");
+  expect(pool.connect).not.toHaveBeenCalled();
+});

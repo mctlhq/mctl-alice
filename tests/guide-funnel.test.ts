@@ -209,3 +209,20 @@ it.each(["BEGIN READ ONLY", "SELECT set_config", "ROLLBACK", "COMMIT"])("discard
   expect(client.query.mock.calls.at(-1)?.[0].text.startsWith(stage)).toBe(true);
   expect(client.release).toHaveBeenCalledExactlyOnceWith(true);
 });
+
+it("bounds optional PostgreSQL status, session, withdrawal and transaction queries", async () => {
+  const { PostgresStorage } = await import("../src/storage/postgres-storage.js");
+  const guideQuery = vi.fn(async (_sql: string, _values: unknown[], _deadline: number, _readOnly: boolean) => ({ rows: [] }));
+  const store = Object.assign(Object.create(PostgresStorage.prototype), { guideQuery });
+  const start = Date.now();
+  await store.guideStatus("fixture");
+  await store.getWebSession("fixture", start + 200);
+  await store.getBrowserTransaction("guide-registration:fixture");
+  await store.deleteBrowserTransaction("guide-registration:fixture");
+  await store.revokeGuideAttribution("fixture");
+  expect(guideQuery.mock.calls.map(call => call[3])).toEqual([true, true, true, false, false]);
+  for (const [, , deadline] of guideQuery.mock.calls.slice(0, 4)) {
+    expect(deadline).toBeGreaterThan(start);
+    expect(deadline).toBeLessThanOrEqual(Date.now() + 200);
+  }
+});

@@ -1395,7 +1395,7 @@ export function createHttpServer(
         res.setHeader("Cache-Control", "private, no-store");
         try {
           const session = browserId(req);
-          const current = session && await guideDeadline(oauthStorage.getWebSession(session));
+          const current = session && await guideDeadline(oauthStorage.getWebSession(session, Date.now() + 200));
           if (current && !oauthStorage.guideStatus) throw new Error("Guide status unavailable");
           const status = current
             ? await guideDeadline(oauthStorage.guideStatus!(current.userId)) : "signed-out";
@@ -1406,7 +1406,7 @@ export function createHttpServer(
       } else if (step === "withdraw") {
         try {
           const session = browserId(req);
-          const current = session && await oauthStorage.getWebSession(session);
+          const current = session && await guideDeadline(oauthStorage.getWebSession(session, Date.now() + 500), 600);
           if (current) {
             await oauthStorage.revokeGuideAttribution(current.userId);
             await pendingRegistration.delete(session);
@@ -1435,14 +1435,14 @@ export function createHttpServer(
           const pending = session && await guideDeadline(pendingRegistration.get(session), remaining());
           if (!pending || pending.expires <= Date.now() || pending.guide !== source ||
               pending.flow !== req.headers["x-guide-flow"] ||
-              (await guideDeadline(oauthStorage.getWebSession(session), remaining()))?.userId !== pending.userId) {
+              (await guideDeadline(oauthStorage.getWebSession(session, until), remaining()))?.userId !== pending.userId) {
             res.writeHead(403);
           } else {
             until = Math.min(until, pending.expires);
             const ms = remaining();
             if (step === "registration" && oauthStorage.prepareRegistration) {
               const prepared = await guideDeadline(
-                oauthStorage.prepareRegistration(pending.userId, pending.createdAt, pending.expires), ms);
+                oauthStorage.prepareRegistration(pending.userId, pending.createdAt, until), ms);
               res.writeHead(prepared ? 202 : 409);
               res.end();
               return;
@@ -2440,8 +2440,11 @@ export function createHttpServer(
             const allowed = await Promise.race([
               (async () => {
                 const session = browserId(req);
-                if (session && await oauthStorage.getWebSession(session)) return false;
-                return oauthController.isAllowedRedirectUri(redirectUri, clientId, 200);
+                const deadline = Date.now() + 200;
+                if (session && await oauthStorage.getWebSession(session, deadline)) return false;
+                const remaining = deadline - Date.now();
+                if (remaining <= 0) throw new Error("Guide lookup expired");
+                return oauthController.isAllowedRedirectUri(redirectUri, clientId, remaining);
               })(),
               new Promise<never>((_, reject) => {
                 timer = setTimeout(() => reject(new Error("Guide lookup timed out")), 250);

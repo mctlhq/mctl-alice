@@ -166,7 +166,7 @@ export interface IStorage {
 
   // Web sessions
   saveWebSession(sessionId: string, userId: string, expiresAt: number): Promise<void> | void;
-  getWebSession(sessionId: string): Promise<{ userId: string } | null> | ({ userId: string } | null);
+  getWebSession(sessionId: string, guideDeadlineMs?: number): Promise<{ userId: string } | null> | ({ userId: string } | null);
   deleteWebSession(sessionId: string): Promise<void> | void;
 
   // Quasar scenarios

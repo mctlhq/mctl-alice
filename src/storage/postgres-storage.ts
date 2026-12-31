@@ -297,16 +297,16 @@ export class PostgresStorage implements IStorage {
   // --- Users & Credentials ---
 
   async guideStatus(id: string): Promise<string> {
-    await this.ready();
-    const { rows: [row] } = await this.pool.query("SELECT guide_source, guide_revoked FROM users WHERE id = $1", [id]);
+    const { rows: [row] } = await this.guideQuery(
+      "SELECT guide_source, guide_revoked FROM users WHERE id = $1", [id], Date.now() + 200, true);
     return row?.guide_source ? "active" : row?.guide_revoked ? "revoked" : "none";
   }
 
   async revokeGuideAttribution(id: string): Promise<void> {
-    await this.ready();
     // Do not filter on guide_source. Wait for a racing registration commit
     // even when the previously visible version of the row had no source.
-    await this.pool.query("UPDATE users SET guide_revoked = TRUE, guide_source = NULL, guide_pending_until = NULL WHERE id = $1", [id]);
+    await this.guideQuery("UPDATE users SET guide_revoked = TRUE, guide_source = NULL, guide_pending_until = NULL WHERE id = $1",
+      [id], Date.now() + 3000, false);
   }
 
   // Reserve only a deadline. No source is stored or counted if the browser
@@ -578,13 +578,23 @@ export class PostgresStorage implements IStorage {
     await this.pool.query(sql, values);
   }
   async getBrowserTransaction(key: string): Promise<string | null> {
-    await this.ready();
-    const result = await this.pool.query("SELECT payload FROM browser_transactions WHERE key IN ($1,$2) AND expires_at>$3", [...secretLookupKeys(key), Date.now()]);
+    const sql = "SELECT payload FROM browser_transactions WHERE key IN ($1,$2) AND expires_at>$3";
+    const guide = key.startsWith("guide-registration:");
+    if (!guide) await this.ready();
+    const values = [...secretLookupKeys(key), Date.now()];
+    const result = guide
+      ? await this.guideQuery(sql, values, Date.now() + 200, true)
+      : await this.pool.query(sql, values);
     return result.rows[0] ? decryptToken(result.rows[0].payload, key) : null;
   }
   async deleteBrowserTransaction(key: string): Promise<void> {
+    const sql = "DELETE FROM browser_transactions WHERE key IN ($1,$2)";
+    if (key.startsWith("guide-registration:")) {
+      await this.guideQuery(sql, secretLookupKeys(key), Date.now() + 200, false);
+      return;
+    }
     await this.ready();
-    await this.pool.query("DELETE FROM browser_transactions WHERE key IN ($1,$2)", secretLookupKeys(key));
+    await this.pool.query(sql, secretLookupKeys(key));
   }
 
   async saveWebSession(sessionId: string, userId: string, expiresAt: number): Promise<void> {
@@ -597,7 +607,14 @@ export class PostgresStorage implements IStorage {
     );
   }
 
-  async getWebSession(sessionId: string): Promise<{ userId: string } | null> {
+  async getWebSession(sessionId: string, guideDeadlineMs?: number): Promise<{ userId: string } | null> {
+    if (guideDeadlineMs !== undefined) {
+      // Optional guide reads must not run ordinary session cleanup.
+      const { rows: [session] } = await this.guideQuery(
+        "SELECT user_id, expires_at FROM web_sessions WHERE session_hash IN ($1, $2)",
+        secretLookupKeys(sessionId), guideDeadlineMs, true);
+      return session && Number(session.expires_at) >= Date.now() ? { userId: session.user_id } : null;
+    }
     await this.ready();
     const res = await this.pool.query(
       "SELECT user_id, expires_at FROM web_sessions WHERE session_hash IN ($1, $2)",

@@ -62,6 +62,7 @@
         var controller = new AbortController();
         var timeout = setTimeout(function () { controller.abort(); }, 750);
         try {
+          if (sharedRevision(false) !== expected || unconfirmedWithdrawal() || stopped() || !activeGuideCookie()) return;
           if (step === "view") viewAttempted = true;
           await window.fetch("/guide-event", {
             method: "POST", headers: { "X-Guide-Step": step },
@@ -103,6 +104,7 @@
     }
     var withdrawalPending = unconfirmedWithdrawal();
     var latestWithdrawal = 0;
+    var unrecordedWithdrawal = false;
     function markWithdrawal() {
       try {
         // Reserve less storage than the removed grant. Replacing an existing
@@ -132,8 +134,8 @@
     function syncConsent() {
       try {
         var current = sharedRevision(false);
-        if (unconfirmedWithdrawal()) {
-          withdrawalPending = true;
+        withdrawalPending = unrecordedWithdrawal || unconfirmedWithdrawal();
+        if (withdrawalPending) {
           if (withdrawalStatus) withdrawalStatus.hidden = true;
         }
         if (current && current !== blockedMarker) withdrawn = false;
@@ -188,19 +190,26 @@
     window.addEventListener("pagehide", function () { consentRevision++; });
     async function withdrawGuide() {
       withdrawn = true;
+      function clearGrant() {
+        try {
+          document.cookie = cookieName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
+          if (activeGuideCookie()) document.cookie = stopName + "1; Max-Age=1800; Path=/; Secure; SameSite=Lax";
+        } catch (_) { /* Still withdraw from the account. */ }
+      }
+      // Invalidate the credential attached by fetch before changing local state.
+      clearGrant();
       blockedMarker = sharedRevision(false);
       consent.checked = false;
       try { window.localStorage.removeItem(revisionKey); } catch (_) { /* Still clear the cookie. */ }
       var sequence = ++latestWithdrawal;
       var attempt = markWithdrawal();
+      unrecordedWithdrawal = attempt === null;
+      // Catch a grant racing the first removal and marker invalidation.
+      if (activeGuideCookie()) clearGrant();
       function stillCurrent() {
         return sequence === latestWithdrawal && attempt !== null && attempt === withdrawalVersion();
       }
       withdrawalPending = true;
-      try {
-        document.cookie = cookieName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
-        if (activeGuideCookie()) document.cookie = stopName + "1; Max-Age=1800; Path=/; Secure; SameSite=Lax";
-      } catch (_) { /* Always send the withdrawal to the signed-in account too. */ }
       if (warning) warning.hidden = false;
       var controller = new AbortController();
       var timeout = setTimeout(function () { controller.abort(); }, 5000);
@@ -241,7 +250,15 @@
       if (withdrawalStatus) withdrawalStatus.hidden = true;
       if (!requested) {
         withdrawn = true;
-        blockedMarker = sharedRevision(false);
+        function clearGrant() {
+        try {
+          document.cookie = cookieName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
+          if (activeGuideCookie()) document.cookie = stopName + "1; Max-Age=1800; Path=/; Secure; SameSite=Lax";
+        } catch (_) { /* Still withdraw from the account. */ }
+      }
+      // Invalidate the credential attached by fetch before changing local state.
+      clearGrant();
+      blockedMarker = sharedRevision(false);
         // Clear the local grant and dispatch keepalive before yielding. Closing
         // a tab must not strand withdrawal behind a queued Web Lock.
         var sent = withdrawGuide();

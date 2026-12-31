@@ -111,6 +111,8 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
       userId: user.id, createdAt: 1, flow, expires, guide: "ru-google",
     }), expires);
     const session = "; mctl_session=fixture-session";
+    await login(url, { ...opts, headers: { ...opts.headers, cookie: cookie + session } });
+    expect(count("oauth_start")).toBe(oauth + 1);
     expect((await log("registration", stopped + session)).status).toBe(403);
     expect((await fetch(base + "/guide-event", {
       method: "POST", headers: { origin, cookie: cookie + session, "X-Guide-Step": "registration", "X-Guide-Flow": crypto.randomUUID() },
@@ -126,7 +128,10 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     const contention = vi.spyOn(oauthStorage, "attributeRegistration").mockReturnValueOnce(false);
     expect((await log("registration", cookie + session)).status).toBe(409);
     contention.mockRestore();
-    const attached = await log("registration", cookie + session);
+    Object.assign(oauthStorage, { prepareRegistration: async () => true });
+    expect((await log("registration", cookie + session)).status).toBe(202);
+    expect(oauthStorage["db"].prepare("SELECT guide_source FROM users").get()).toEqual({ guide_source: null });
+    const attached = await log("registration_confirm", cookie + session);
     expect(attached.status).toBe(204);
     expect(attached.headers.has("set-cookie")).toBe(false);
     expect((await log("registration", cookie + session)).status).toBe(403);

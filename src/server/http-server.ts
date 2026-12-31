@@ -2412,7 +2412,11 @@ export function createHttpServer(
           let timer: ReturnType<typeof setTimeout> | undefined;
           try {
             const allowed = await Promise.race([
-              oauthController.isAllowedRedirectUri(redirectUri, clientId, 200),
+              (async () => {
+                const session = browserId(req);
+                if (session && await oauthStorage.getWebSession(session)) return false;
+                return oauthController.isAllowedRedirectUri(redirectUri, clientId, 200);
+              })(),
               new Promise<never>((_, reject) => {
                 timer = setTimeout(() => reject(new Error("Guide lookup timed out")), 250);
               }),

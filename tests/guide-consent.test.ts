@@ -253,6 +253,7 @@ it.each([false, true])("persists a failed withdrawal warning without replaying u
   const data = new Map<string, string>();
   const requests: string[] = [];
   let account = "A";
+  let success = false;
   let slow = false;
   let complete!: () => void;
   let blocked = false;
@@ -279,6 +280,7 @@ it.each([false, true])("persists a failed withdrawal warning without replaying u
       addEventListener: (key: string, fn: () => Promise<void>) => { handlers[key] = fn; },
       fetch: async () => {
         requests.push(account);
+        if (success) return { status: 204 };
         if (slow) {
           await new Promise<void>(resolve => { complete = resolve; });
           return { status: 204 };
@@ -306,4 +308,8 @@ it.each([false, true])("persists a failed withdrawal warning without replaying u
   await stale;
   expect(first.warning.hidden).toBe(false);
   expect(openTab().warning.hidden).toBe(false);
+  success = true;
+  await openTab().handlers.change();
+  await first.handlers.focus();
+  expect(first.warning.hidden).toBe(true);
 });

@@ -1396,7 +1396,7 @@ export function createHttpServer(
             await oauthStorage.revokeGuideAttribution(current.userId);
             await pendingRegistration.delete(session);
           }
-          res.writeHead(204, { "X-Guide-Withdrawal": current ? "account" : "browser", "Set-Cookie": "__Host-alice_guide_v2=; Max-Age=0; Path=/; Secure; SameSite=Lax" });
+          res.writeHead(204, { "X-Guide-Withdrawal": current ? "account" : "browser" });
         } catch {
           res.writeHead(503);
         }

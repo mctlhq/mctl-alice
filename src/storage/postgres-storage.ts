@@ -338,6 +338,7 @@ export class PostgresStorage implements IStorage {
     let transaction = false;
     let discard = false;
     let ambiguous = false;
+    let released = false;
     try {
       if (!live()) return false;
       await client.query("BEGIN");
@@ -373,16 +374,29 @@ export class PostgresStorage implements IStorage {
         } catch { discard = ambiguous = true; }
         return false;
       }
-      const confirmed = await client.query(`UPDATE users SET guide_pending_until = NULL
-        WHERE id = $1 AND created_at = $2 AND guide_source = $3 AND NOT guide_revoked
-        AND guide_pending_until > clock_timestamp() AND clock_timestamp() < to_timestamp($4::double precision / 1000)`,
-        [id, createdAt, source, until]);
-      return confirmed.rowCount === 1;
+      // The database confirmation is the decision point. A later opt-out
+      // always clears the source in the same row, even if this response is lost.
+      try {
+        const confirmed = await client.query(`UPDATE users SET guide_pending_until = NULL
+          WHERE id = $1 AND created_at = $2 AND guide_source = $3 AND NOT guide_revoked
+          AND guide_pending_until > clock_timestamp() AND clock_timestamp() < to_timestamp($4::double precision / 1000)`,
+          [id, createdAt, source, until]);
+        return confirmed.rowCount === 1;
+      } catch {
+        client.release(true);
+        released = true;
+        // Lock the row on a fresh connection, so the read cannot overtake
+        // an uncertain write. Pending claims retain their recovery deadline.
+        const outcome = await this.pool.query(`SELECT guide_source, guide_pending_until, guide_revoked
+          FROM users WHERE id = $1 AND created_at = $2 FOR UPDATE`, [id, createdAt]);
+        const row = outcome.rows[0];
+        return row?.guide_source === source && row.guide_pending_until === null && !row.guide_revoked;
+      }
     } finally {
       if (transaction) {
         try { await client.query("ROLLBACK"); } catch { discard = true; }
       }
-      client.release(discard);
+      if (!released) client.release(discard);
       if (ambiguous) {
         // Match the account generation even if its visible source is still
         // NULL. Waiting on the row serializes this with the uncertain COMMIT.

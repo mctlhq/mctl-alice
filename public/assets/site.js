@@ -218,7 +218,7 @@
           syncConsent();
         }
       }
-      // Serialize the entire mutation across tabs, including the server fallback.
+      // Serialize grants only. Withdrawal never sets cookies in a delayed HTTP response.
       // Without Web Locks existing grants can be withdrawn but not created.
       if (!locks) return syncConsent();
       return locks.request(revisionKey, apply).catch(function () {

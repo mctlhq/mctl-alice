@@ -40,7 +40,9 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     expect(count("untrusted")).toBe(0);
     expect((await log("copy")).status).toBe(204);
     expect(count("copy")).toBe(copy + 1);
-    expect((await log("withdraw")).headers.get("set-cookie")).toContain("__Host-alice_guide_v2=; Max-Age=0");
+    const withdrawal = await log("withdraw");
+    expect(withdrawal.headers.get("x-guide-withdrawal")).toBe("browser");
+    expect(withdrawal.headers.has("set-cookie")).toBe(false);
     const manual = count("manual_copy");
     await log("manual_copy");
     expect(count("manual_copy")).toBe(manual + 1);
@@ -129,7 +131,10 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     expect(attached.headers.has("set-cookie")).toBe(false);
     expect((await log("registration", cookie + session)).status).toBe(403);
     expect(oauthStorage["db"].prepare("SELECT guide_source FROM users").get()).toEqual({ guide_source: "ru-google" });
-    expect((await log("withdraw", session.slice(2))).status).toBe(204);
+    const removal = await log("withdraw", session.slice(2));
+    expect(removal.status).toBe(204);
+    expect(removal.headers.get("x-guide-withdrawal")).toBe("account");
+    expect(removal.headers.has("set-cookie")).toBe(false);
     expect(oauthStorage.attributeRegistration(user.id, 1, "ru-google", Date.now() + 500)).toBe(false);
     expect(oauthStorage["db"].prepare("SELECT guide_source FROM users").get()).toEqual({ guide_source: null });
   } finally {
@@ -215,4 +220,23 @@ it("retains a durable cleanup path across a lost commit and a failed first recon
   expect(query.mock.calls.some(([sql]) => sql.includes("guide_pending_until = clock_timestamp()"))).toBe(true);
   await store.expireUnconfirmedGuides();
   expect(reconcile).toHaveBeenLastCalledWith(expect.stringContaining("guide_pending_until < clock_timestamp()"));
+});
+
+it.each([true, false])("reads the final confirmation outcome after connection loss (%s)", async confirmed => {
+  const { PostgresStorage } = await import("../src/storage/postgres-storage.js");
+  const release = vi.fn();
+  const query = vi.fn(async (sql: string) => {
+    if (sql.startsWith("UPDATE users SET guide_pending_until")) throw Error("lost reply");
+    return { rowCount: 1 };
+  });
+  const read = vi.fn(async () => {
+    expect(release).toHaveBeenCalledWith(true);
+    return { rows: [{ guide_source: "ru-google", guide_pending_until: confirmed ? null : new Date(), guide_revoked: false }] };
+  });
+  const store = Object.assign(Object.create(PostgresStorage.prototype), {
+    ready: async () => {}, pool: { connect: async () => ({ query, release }), query: read },
+  });
+  expect(await store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => true)).toBe(confirmed);
+  expect(read).toHaveBeenCalledWith(expect.stringContaining("FOR UPDATE"), ["fixture", 1]);
+  expect(release).toHaveBeenCalledTimes(1);
 });

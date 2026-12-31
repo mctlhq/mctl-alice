@@ -1314,7 +1314,7 @@ export function createHttpServer(
       return;
     }
 
-    const bucket = rateLimitBucket(url.pathname, req.method, String(req.headers.accept || ""));
+    const bucket = rateLimitBucket(url.pathname, req.method, String(req.headers.accept || ""), String(req.headers["x-guide-step"] || ""));
     if (bucket) {
       const authHeader = req.headers.authorization;
       const match = authHeader ? /^Bearer\s+([a-zA-Z0-9._~+/-]+=*)$/i.exec(authHeader.trim()) : null;

@@ -176,10 +176,10 @@ it("registration requires both fresh browser confirmation and matching current c
 
 it("reserves no source until a fresh browser receipt and rejects stale claims", async () => {
   const { PostgresStorage } = await import("../src/storage/postgres-storage.js");
-  const client = { query: vi.fn(async () => ({ rowCount: 1 })), release: vi.fn() };
+
   const query = vi.fn(async (_sql: string, _args: unknown[]) => ({ rowCount: 1 }));
   const store = Object.assign(Object.create(PostgresStorage.prototype), {
-    ready: async () => {}, pool: { query, connect: async () => client },
+    guideQuery: query,
   });
   const until = Date.now() + 500;
   expect(await store.prepareRegistration("fixture", 1, until)).toBe(true);
@@ -189,11 +189,10 @@ it("reserves no source until a fresh browser receipt and rejects stale claims", 
     store.attributeRegistration("fixture", 1, "ru-google", deadline, () => connected);
   expect(await claim(false)).toBe(false);
   expect(await claim(true, 0)).toBe(false);
-  expect(client.query).not.toHaveBeenCalled();
+  expect(query).toHaveBeenCalledTimes(1);
   expect(await claim(true)).toBe(true);
-  expect(client.query).toHaveBeenCalledWith(expect.stringContaining("guide_pending_until > clock_timestamp()"),
-    ["ru-google", "fixture", 1, until]);
-  expect(client.release).toHaveBeenCalledTimes(3);
+  expect(query).toHaveBeenCalledWith(expect.stringContaining("guide_pending_until > clock_timestamp()"),
+    ["ru-google", "fixture", 1, until], until, false, expect.any(Function));
 });
 
 it.each(["BEGIN READ ONLY", "SELECT set_config", "ROLLBACK", "COMMIT"])("discards a connection stalled at %s", async stage => {

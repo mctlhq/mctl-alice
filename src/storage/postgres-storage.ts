@@ -312,14 +312,13 @@ export class PostgresStorage implements IStorage {
   // Reserve only a deadline. No source is stored or counted if the browser
   // never receives the response, even across a database or process restart.
   async prepareRegistration(id: string, createdAt: number, until: number): Promise<boolean> {
-    await this.ready();
     if (Date.now() >= until) return false;
-    const result = await this.pool.query(`WITH available AS MATERIALIZED (
+    const result = await this.guideQuery(`WITH available AS MATERIALIZED (
       SELECT id FROM users WHERE id = $1 AND created_at = $2 AND guide_source IS NULL AND NOT guide_revoked
       FOR UPDATE SKIP LOCKED
     ) UPDATE users SET guide_pending_until = to_timestamp($3::double precision / 1000)
       FROM available WHERE users.id = available.id AND clock_timestamp() < to_timestamp($3::double precision / 1000)`,
-      [id, createdAt, until]);
+      [id, createdAt, until], until, false);
     return result.rowCount === 1;
   }
 
@@ -328,20 +327,14 @@ export class PostgresStorage implements IStorage {
   // Withdrawal serializes on the same row and permanently wins in either order.
   async attributeRegistration(id: string, createdAt: number, source: NonNullable<UserRecord["guideSource"]>, until: number,
     connected: () => boolean): Promise<boolean> {
-    await this.ready();
-    const client = await this.pool.connect();
-    try {
-      if (!connected() || Date.now() >= until) return false;
-      const result = await client.query(`WITH available AS MATERIALIZED (
-        SELECT id FROM users WHERE id = $2 AND created_at = $3 AND guide_source IS NULL AND NOT guide_revoked
-        FOR UPDATE SKIP LOCKED
-      ) UPDATE users SET guide_source = $1, guide_pending_until = NULL FROM available
-        WHERE users.id = available.id AND guide_pending_until > clock_timestamp()
-        AND clock_timestamp() < to_timestamp($4::double precision / 1000)`, [source, id, createdAt, until]);
-      return result.rowCount === 1;
-    } finally {
-      client.release();
-    }
+    if (!connected() || Date.now() >= until) return false;
+    const result = await this.guideQuery(`WITH available AS MATERIALIZED (
+      SELECT id FROM users WHERE id = $2 AND created_at = $3 AND guide_source IS NULL AND NOT guide_revoked
+      FOR UPDATE SKIP LOCKED
+    ) UPDATE users SET guide_source = $1, guide_pending_until = NULL FROM available
+      WHERE users.id = available.id AND guide_pending_until > clock_timestamp()
+      AND clock_timestamp() < to_timestamp($4::double precision / 1000)`, [source, id, createdAt, until], until, false, connected);
+    return result.rowCount === 1;
   }
 
   async saveUser(user: UserRecord): Promise<boolean> {
@@ -523,14 +516,14 @@ export class PostgresStorage implements IStorage {
   // Bound the entire optional operation, including pool checkout, BEGIN,
   // timeout setup and transaction cleanup. Destroy an in-flight connection
   // on timeout. A late checkout must never run a statement.
-  private async guideQuery(text: string, values: unknown[], deadline: number, readOnly: boolean) {
+  private async guideQuery(text: string, values: unknown[], deadline: number, readOnly: boolean, connected?: () => boolean) {
     let active: pg.PoolClient | undefined;
     let expired = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Error("Guide database deadline exceeded");
     const remaining = () => {
       const ms = deadline - Date.now();
-      if (expired || ms <= 0) throw timeout;
+      if (expired || ms <= 0 || (connected && !connected())) throw timeout;
       return ms;
     };
     const run = async () => {

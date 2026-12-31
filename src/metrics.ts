@@ -112,7 +112,7 @@ const ROUTES = new Set([
   "/oauth/register", "/oauth/authorize", "/oauth/token", "/oauth/revoke", "/oauth/yandex/callback",
   "/mcp", "/sse", "/mcp/sse", "/messages", "/mcp/messages",
   "/api/info", "/api/devices", "/api/say", "/api/command", "/api/volume", "/api/media", "/api/scenarios/trigger",
-  "/guide-event", "/setup", "/ru/setup", "/about", "/privacy", "/terms", "/security",
+  "/guide-event", "/guide-status", "/setup", "/ru/setup", "/about", "/privacy", "/terms", "/security",
   "/account", "/account/delete", "/account/delete-all", "/account/logout", "/account/disconnect-quasar", "/account/revoke-grant",
   "/auth/login", "/auth/callback", "/auth/save-token", "/auth/cookie", "/auth/qr-code", "/auth/qr-status", "/auth/save-cookie",
 ]);

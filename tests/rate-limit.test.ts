@@ -57,6 +57,9 @@ describe("RateLimiter", () => {
 
 describe("route buckets and client address", () => {
   it("maps routes, and never limits health checks", () => {
+    expect(rateLimitBucket("/guide-event", "POST")).toBe("guide");
+    expect(rateLimitBucket("/guide-status", "POST")).toBe("guide");
+    expect(rateLimitBucket("/guide-event", "POST", "", "withdraw")).toBe("withdraw");
     expect(rateLimitBucket("/healthz", "GET")).toBeNull();
     expect(rateLimitBucket("/readyz", "GET")).toBeNull();
     expect(rateLimitBucket("/oauth/register", "POST")).toBe("register");
@@ -114,6 +117,16 @@ describe("rate limits over HTTP", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       storage.close();
     }
+  });
+
+  it("limits guide events independently of withdrawals", async () => {
+    const base = await start({ rateLimits: { guide: 1, withdraw: 1 } });
+    const request = (step: string) => fetch(base + (step === "status" ? "/guide-status" : "/guide-event"),
+      { method: "POST", headers: { "X-Guide-Step": step } });
+    expect((await request("status")).status).toBe(403);
+    expect((await request("view")).status).toBe(429);
+    expect((await request("withdraw")).status).toBe(403);
+    expect((await request("withdraw")).status).toBe(429);
   });
 
   it("answers 429 with Retry-After once a bucket is over budget", async () => {

@@ -1,6 +1,6 @@
 import type http from "node:http";
 
-export type RateLimitBucket = "register" | "token" | "authorize" | "login" | "qr" | "qrstatus" | "account" | "mcp" | "dialogs";
+export type RateLimitBucket = "register" | "token" | "authorize" | "login" | "qr" | "qrstatus" | "account" | "mcp" | "dialogs" | "guide" | "withdraw";
 
 export type RateLimitResult = { allowed: true } | { allowed: false; retryAfterSec: number };
 
@@ -126,7 +126,10 @@ export function trustProxyHopsFromEnv(): number {
 }
 
 /** Maps a route to its rate-limit bucket, or null for routes that are never limited. */
-export function rateLimitBucket(pathname: string, method: string | undefined, accept = ""): RateLimitBucket | null {
+export function rateLimitBucket(pathname: string, method: string | undefined, accept = "", guideStep?: string): RateLimitBucket | null {
+  // A burst of optional analytics must never consume the withdrawal budget.
+  if (pathname === "/guide-event" && guideStep === "withdraw") return "withdraw";
+  if (pathname === "/guide-event" || pathname === "/guide-status") return "guide";
   if (pathname === "/oauth/register") return "register";
   if (pathname === "/oauth/token" || pathname === "/oauth/revoke") return "token";
   if (pathname === "/oauth/authorize") return "authorize";
@@ -154,6 +157,8 @@ export const DEFAULT_RATE_LIMITS: Record<RateLimitBucket, number> = {
   account: 30,
   mcp: 300,
   dialogs: 120,
+  guide: 90,
+  withdraw: 30,
 };
 
 export function resolveRateLimits(overrides: Partial<Record<RateLimitBucket, number>> = {}): Record<RateLimitBucket, number> {

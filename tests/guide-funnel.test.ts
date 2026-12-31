@@ -49,7 +49,7 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
       client_id: "test", redirect_uri: "https://example.org/cb", response_type: "code",
       code_challenge_method: "S256", code_challenge: Buffer.alloc(32, 1).toString("base64url"),
     });
-    const opts = { headers: { cookie, origin }, method: "POST", redirect: "manual" } as const;
+    const opts = { headers: { cookie, origin, "X-Guide-Login": "start" }, method: "POST", redirect: "manual" } as const;
     const login = (address: string, options: RequestInit) => fetch(
       base + "/auth/login?guide_flow=" + flow + "&return_to=" + encodeURIComponent(address.slice(base.length)), options);
     const browser = { headers: { cookie, accept: "text/html" }, redirect: "manual" } as const;
@@ -92,7 +92,7 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     expect(timedOut.status).toBe(200);
     expect(count("oauth_lookup_error")).toBe(failures + 2);
     expect(count("oauth_start")).toBe(oauth);
-    await login(url, { ...opts, headers: { cookie: stopped, origin } });
+    await login(url, { ...opts, headers: { cookie: stopped, origin, "X-Guide-Login": "start" } });
     expect(count("oauth_start")).toBe(oauth);
     const result = await login(url, opts);
     expect(result.status).toBe(200);

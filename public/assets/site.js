@@ -47,7 +47,7 @@
     } catch (_) { return undefined; }
   }
   var viewAttempted = false;
-  async function countGuideStep(step) {
+  async function countGuideStep(step, original) {
     if (!guide || !consent || !consent.checked || !window.fetch || withdrawn ||
         !sharedRevision(false) || !activeGuideCookie()) return;
     if (step === "view") {
@@ -55,9 +55,18 @@
       viewAttempted = true;
     }
     try {
-      await window.fetch("/guide-event", {
-        method: "POST", headers: { "X-Guide-Step": step }, keepalive: true,
-        referrerPolicy: "origin", credentials: "same-origin"
+      var expected = original || sharedRevision(false);
+      await locks.request(revisionKey, { mode: "shared", ifAvailable: true }, async function (lock) {
+        if (!lock || !expected || withdrawn || !consent.checked || !activeGuideCookie() ||
+            sharedRevision(false) !== expected) return;
+        var controller = new AbortController();
+        var timeout = setTimeout(function () { controller.abort(); }, 750);
+        try {
+          await window.fetch("/guide-event", {
+            method: "POST", headers: { "X-Guide-Step": step },
+            referrerPolicy: "origin", credentials: "same-origin", signal: controller.signal
+          });
+        } finally { clearTimeout(timeout); }
       });
     } catch (_) { /* Delivery is optional. Never block setup. */ }
   }
@@ -242,7 +251,7 @@
         copyTimer = null;
       }, 1600);
       if (granted && revision === consentRevision && shared !== null &&
-          granted === activeGuideCookie() && shared === sharedRevision(false)) countGuideStep("copy");
+          granted === activeGuideCookie() && shared === sharedRevision(false)) countGuideStep("copy", shared);
     });
   } else if (copy) {
     copy.hidden = true;

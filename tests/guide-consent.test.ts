@@ -35,7 +35,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
   let refuseDelete = false;
   let withdrawals = 0;
   const window = {
-    navigator: { locks: { request: (_: string, fn: () => Promise<void>) => fn() } },
+    navigator: { locks: { request: (_: string, fn: any, run?: (lock: object) => Promise<void>) => run ? run({}) : fn() } },
     location: { origin: "https://alice.mctl.ai" }, addEventListener() {},
     BroadcastChannel: class { postMessage() {} },
     fetch: async (_: string, opts: { headers: Record<string, string> }) => { if (opts.headers["X-Guide-Step"] === "withdraw") withdrawals++; },
@@ -107,7 +107,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
     set(value: string) { savedCookie = value.includes("Max-Age=0") ? "" : value; },
   });
   const window = {
-    navigator: { locks: { request: (_: string, fn: () => Promise<void>) => fn() } },
+    navigator: { locks: { request: (_: string, fn: any, run?: (lock: object) => Promise<void>) => run ? run({}) : fn() } },
     localStorage: { removeItem: () => { shared = ""; }, getItem: () => shared, setItem: (_: string, value: string) => { shared = value; } },
     location: { origin: "https://alice.mctl.ai" },
     addEventListener(type: string, fn: () => void) { if (type === "pageshow") show = fn; },
@@ -120,7 +120,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
     },
   };
   const navigator = { clipboard: { writeText: async () => { if (denied) throw Error("denied"); } } };
-  vm.runInNewContext(script, { AbortSignal, crypto, document, window, navigator, URL, setTimeout: () => 0 });
+  vm.runInNewContext(script, { AbortController, clearTimeout, crypto, document, window, navigator, URL, setTimeout: () => 0 });
   expect(events).toEqual([]);
   expect(input.checked).toBe(false);
   denied = false;
@@ -161,21 +161,36 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
   manual({ isTrusted: true });
   const attempts = ["view", "manual_copy", "copy", "copy"];
   expect(events).toEqual(attempts.map(step => ["/guide-event", {
-    method: "POST", headers: { "X-Guide-Step": step }, keepalive: true,
+    method: "POST", headers: { "X-Guide-Step": step }, signal: expect.any(AbortSignal),
     referrerPolicy: "origin", credentials: "same-origin",
   }]));
 });
 
-it.each(["active", "withdrawn", "blocked"])("login checks %s local consent independently of cookies", mode => {
+it.each(["active", "withdrawn", "blocked", "busy", "renewed"])("login checks %s consent under lock", async mode => {
   const actions: string[] = [];
+  let locked = false;
   const window = {
+    navigator: { locks: { request: async (_: string, _opts: object, run: (lock: object | null) => Promise<void>) => {
+      locked = true;
+      await run(mode === "busy" ? null : {});
+      locked = false;
+    } } },
     sessionStorage: { setItem() {} },
-    localStorage: { getItem() { if (mode === "blocked") throw Error("blocked"); return mode === "active" ? "local" : null; } },
+    localStorage: { getItem() {
+      if (mode === "blocked") throw Error("blocked");
+      if (mode === "withdrawn") return null;
+      return mode === "renewed" && locked ? "new" : "local";
+    } },
     location: { replace: (href: string) => actions.push(href) },
+    fetch: async () => {
+      actions.push(locked ? "locked" : "unlocked");
+      return { ok: true, json: async () => ({ url: "https://oauth.yandex.ru/authorize" }) };
+    },
   };
-  const document = { getElementById: () => ({ dataset: { flow: "flow" }, submit: () => actions.push("confirm"), href: "skip" }) };
-  vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"), { window, document });
-  expect(actions).toEqual([mode === "active" ? "confirm" : "skip"]);
+  const document = { getElementById: () => ({ dataset: { flow: "flow" }, href: "skip" }) };
+  await vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"),
+    { window, document, setTimeout, clearTimeout, AbortController, URL });
+  expect(actions).toEqual(mode === "active" ? ["locked", "https://oauth.yandex.ru/authorize"] : ["skip"]);
 });
 
 it.each(["marker", "renewed", null])("post-registration attribution checks the original grant (%s)", async marker => {

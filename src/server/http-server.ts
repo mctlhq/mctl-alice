@@ -2347,7 +2347,9 @@ export function createHttpServer(
         return;
       }
       const flow = url.searchParams.get("guide_flow") ?? "";
-      const source = /^[a-f0-9-]{36}$/.test(flow) && req.method === "POST" && req.headers.origin === new URL(baseUrl).origin ? candidate : undefined;
+      const guidedPost = req.method === "POST" && req.headers.origin === new URL(baseUrl).origin &&
+        req.headers["x-guide-login"] === "start";
+      const source = guidedPost && /^[a-f0-9-]{36}$/.test(flow) ? candidate : undefined;
       if (source && returnTo.startsWith("/oauth/authorize?")) {
         // Only count well-formed starts for a known client. Never resolve
         // remote metadata before login just to collect a metric.
@@ -2386,7 +2388,11 @@ export function createHttpServer(
       await loginTransactions.set(state, { browser, expires: Date.now() + 600000, returnTo, guide: source, flow: source ? flow : undefined });
       res.setHeader("Set-Cookie", `mctl_login=${browser}; Path=/; ${baseUrl.startsWith("https:") ? "Secure; " : ""}HttpOnly; SameSite=Lax; Max-Age=600`);
       const oauthUrl = buildOAuthUrl(clientId, redirectUri, responseType, state);
-      if (source) return sendClientRedirect(res, oauthUrl);
+      if (guidedPost) {
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ url: oauthUrl }));
+        return;
+      }
       res.writeHead(302, { Location: oauthUrl });
       res.end();
       return;

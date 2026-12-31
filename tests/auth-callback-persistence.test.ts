@@ -91,9 +91,9 @@ describe("/auth/callback code exchange persistence", () => {
     for (const first of [true, false]) {
       const flow = crypto.randomUUID();
       const login = await realFetch(origin + "/auth/login?guide_flow=" + flow, {
-        method: "POST", headers: { origin, cookie }, redirect: "manual",
+        method: "POST", headers: { origin, cookie, "X-Guide-Login": "start" }, redirect: "manual",
       });
-      const state = new URL(login.headers.get("refresh")!.split("url=")[1]).searchParams.get("state");
+      const state = new URL((await login.json()).url).searchParams.get("state");
       const loginCookie = login.headers.get("set-cookie")!.split(";")[0];
       const result = await realFetch(origin + "/auth/callback?code=abc&state=" + state, {
         headers: { cookie: cookie + "; " + loginCookie }, redirect: "manual",

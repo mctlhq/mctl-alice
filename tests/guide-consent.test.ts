@@ -35,6 +35,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
   let tick!: () => void;
   let revision = "0";
   let withdrawal = "";
+  let receipt = "";
   let refuseDelete = false;
   let withdrawals = 0;
   let queued: (() => Promise<void>) | undefined;
@@ -47,10 +48,11 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     setInterval(fn: () => void) { tick = fn; },
     localStorage: {
       removeItem: () => { revision = ""; },
-      getItem: (key: string) => key.endsWith("-withdrawal") ? withdrawal : revision,
+      getItem: (key: string) => key.endsWith("-receipt") ? receipt : key.endsWith("-withdrawal") ? withdrawal : revision,
       setItem(_: string, value: string) {
         if (mode === "quota") throw Error("quota");
-        if (_.endsWith("-withdrawal")) withdrawal = value;
+        if (_.endsWith("-receipt")) receipt = value;
+        else if (_.endsWith("-withdrawal")) withdrawal = value;
         else revision = value;
       },
     },
@@ -99,7 +101,8 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
   if (mode === "quota") cookie = "__Host-alice_guide_v2=ru-google";
   input.checked = false;
   await change();
-  expect(cookie).toBe("");
+  expect(cookie).not.toContain("__Host-alice_guide_v2=");
+  if (mode === "quota") expect(cookie).toMatch(/^__Host-alice_receipt=/);
 });
 
 it.each(["success", "offline", "server error", "pending"])("dispatches each copy independently and never replays views (%s)", async mode => {
@@ -122,6 +125,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
   };
   let shared = "0";
   let withdrawal = "";
+  let receipt = "";
   let savedCookie = document.cookie;
   let invalidateOnRead = false;
   Object.defineProperty(document, "cookie", {
@@ -140,7 +144,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
       if (swapOnDispatch) shared = crypto.randomUUID();
       return run({});
     } } },
-    localStorage: { removeItem: () => { shared = ""; }, getItem: (key: string) => key.endsWith("-withdrawal") ? withdrawal : shared, setItem: (key: string, value: string) => { if (key.endsWith("-withdrawal")) withdrawal = value; else shared = value; } },
+    localStorage: { removeItem: () => { shared = ""; }, getItem: (key: string) => key.endsWith("-receipt") ? receipt : key.endsWith("-withdrawal") ? withdrawal : shared, setItem: (key: string, value: string) => { if (key.endsWith("-receipt")) receipt = value; else if (key.endsWith("-withdrawal")) withdrawal = value; else shared = value; } },
     location: { origin: "https://alice.mctl.ai" },
     addEventListener(type: string, fn: () => void) { if (type === "pageshow") show = fn; },
     getSelection: () => ({ anchorNode: field, focusNode: field, toString: () => selected, selectAllChildren() {} }),

@@ -60,6 +60,20 @@ export interface PostgresStorageOptions {
 
 export class PostgresStorage implements IStorage {
   private pool: pg.Pool;
+  private guideSweep?: ReturnType<typeof setTimeout>;
+
+  // Commit and its recovery deadline are atomic. If the connection drops
+  // even during cleanup, retry independently of the browser and on restart.
+  private async expireUnconfirmedGuides(): Promise<void> {
+    try {
+      await this.pool.query(`UPDATE users SET guide_source = NULL, guide_pending_until = NULL
+        WHERE guide_pending_until IS NOT NULL AND guide_pending_until < clock_timestamp()`);
+    } catch {
+      console.warn("Guide cleanup unavailable; retrying in one minute");
+    } finally {
+      if (this.guideSweep) this.guideSweep = setTimeout(() => void this.expireUnconfirmedGuides(), 60000).unref();
+    }
+  }
   private rehashStoredSecrets: boolean;
   private reencryptStoredCredentials: boolean;
   private initPromise: Promise<void> | null = null;
@@ -83,6 +97,9 @@ export class PostgresStorage implements IStorage {
       console.error("❌ [PostgresStorage] Failed to initialize tables:", err);
       throw err;
     });
+    this.guideSweep = setTimeout(() => {
+      this.ready().then(() => this.expireUnconfirmedGuides(), () => {});
+    }, 1000).unref();
     // Off the ready() path: serving does not wait for the scan, and a failed
     // pass is logged and retried on the next start instead of failing storage.
     this.initPromise.then(
@@ -123,6 +140,8 @@ export class PostgresStorage implements IStorage {
 
         ALTER TABLE users ADD COLUMN IF NOT EXISTS guide_source TEXT;
         ALTER TABLE users ADD COLUMN IF NOT EXISTS guide_revoked BOOLEAN NOT NULL DEFAULT FALSE;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS guide_pending_until TIMESTAMPTZ;
+        CREATE INDEX IF NOT EXISTS users_guide_pending ON users(guide_pending_until) WHERE guide_pending_until IS NOT NULL;
 
         CREATE TABLE IF NOT EXISTS tool_call_daily (
           day INTEGER NOT NULL,
@@ -307,7 +326,7 @@ export class PostgresStorage implements IStorage {
     await this.ready();
     // Do not filter on guide_source. Wait for a racing registration commit
     // even when the previously visible version of the row had no source.
-    await this.pool.query("UPDATE users SET guide_revoked = TRUE, guide_source = NULL WHERE id = $1", [id]);
+    await this.pool.query("UPDATE users SET guide_revoked = TRUE, guide_source = NULL, guide_pending_until = NULL WHERE id = $1", [id]);
   }
 
   async attributeRegistration(id: string, createdAt: number, source: NonNullable<UserRecord["guideSource"]>, until: number,
@@ -328,7 +347,8 @@ export class PostgresStorage implements IStorage {
       const result = await client.query(`WITH available AS MATERIALIZED (
         SELECT id FROM users WHERE id = $2 AND created_at = $3 AND guide_source IS NULL AND NOT guide_revoked
         FOR UPDATE SKIP LOCKED
-      ) UPDATE users SET guide_source = $1 FROM available
+      ) UPDATE users SET guide_source = $1,
+        guide_pending_until = clock_timestamp() + interval '10 seconds' FROM available
         WHERE users.id = available.id AND NOT users.guide_revoked AND clock_timestamp() < to_timestamp($4::double precision / 1000)`,
         [source, id, createdAt, until]);
       // If the tab closed or the request expired during the write, the
@@ -348,12 +368,16 @@ export class PostgresStorage implements IStorage {
         // A COMMIT already sent cannot be cancelled. Compensate only our
         // successful first write, matching the account generation and label.
         try {
-          await client.query("UPDATE users SET guide_source = NULL WHERE id = $1 AND created_at = $2 AND guide_source = $3",
+          await client.query("UPDATE users SET guide_source = NULL, guide_pending_until = NULL WHERE id = $1 AND created_at = $2 AND guide_source = $3",
             [id, createdAt, source]);
         } catch { discard = ambiguous = true; }
         return false;
       }
-      return true;
+      const confirmed = await client.query(`UPDATE users SET guide_pending_until = NULL
+        WHERE id = $1 AND created_at = $2 AND guide_source = $3 AND NOT guide_revoked
+        AND guide_pending_until > clock_timestamp() AND clock_timestamp() < to_timestamp($4::double precision / 1000)`,
+        [id, createdAt, source, until]);
+      return confirmed.rowCount === 1;
     } finally {
       if (transaction) {
         try { await client.query("ROLLBACK"); } catch { discard = true; }
@@ -362,9 +386,11 @@ export class PostgresStorage implements IStorage {
       if (ambiguous) {
         // Match the account generation even if its visible source is still
         // NULL. Waiting on the row serializes this with the uncertain COMMIT.
-        await this.pool.query(`UPDATE users SET
-          guide_source = CASE WHEN guide_source = $3 THEN NULL ELSE guide_source END,
-          guide_revoked = TRUE WHERE id = $1 AND created_at = $2`, [id, createdAt, source]);
+        try {
+          await this.pool.query(`UPDATE users SET guide_source = NULL, guide_pending_until = NULL
+            WHERE id = $1 AND created_at = $2 AND guide_source = $3 AND guide_pending_until IS NOT NULL`,
+            [id, createdAt, source]);
+        } catch { /* The durable deadline remains for expireUnconfirmedGuides. */ }
       }
     }
   }
@@ -1022,6 +1048,8 @@ export class PostgresStorage implements IStorage {
   }
 
   async close(): Promise<void> {
+    clearTimeout(this.guideSweep);
+    this.guideSweep = undefined;
     await this.pool.end();
   }
 }

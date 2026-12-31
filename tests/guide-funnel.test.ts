@@ -198,5 +198,21 @@ it("discards an ambiguous commit connection before reconciling the account", asy
     ready: async () => {}, pool: { connect: async () => ({ query, release }), query: reconcile },
   });
   expect(await store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => true)).toBe(false);
-  expect(reconcile).toHaveBeenCalledWith(expect.stringContaining("guide_revoked = TRUE"), ["fixture", 1, "ru-google"]);
+  expect(reconcile).toHaveBeenCalledWith(expect.stringContaining("guide_pending_until IS NOT NULL"), ["fixture", 1, "ru-google"]);
+});
+
+it("retains a durable cleanup path across a lost commit and a failed first reconciliation", async () => {
+  const { PostgresStorage } = await import("../src/storage/postgres-storage.js");
+  const query = vi.fn(async (sql: string) => {
+    if (sql === "COMMIT") throw Error("lost connection");
+    return { rowCount: 1 };
+  });
+  const reconcile = vi.fn().mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce({ rowCount: 1 });
+  const store = Object.assign(Object.create(PostgresStorage.prototype), {
+    ready: async () => {}, pool: { connect: async () => ({ query, release: vi.fn() }), query: reconcile },
+  });
+  expect(await store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => true)).toBe(false);
+  expect(query.mock.calls.some(([sql]) => sql.includes("guide_pending_until = clock_timestamp()"))).toBe(true);
+  await store.expireUnconfirmedGuides();
+  expect(reconcile).toHaveBeenLastCalledWith(expect.stringContaining("guide_pending_until < clock_timestamp()"));
 });

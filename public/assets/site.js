@@ -164,14 +164,18 @@
           signal: controller.signal
         });
         withdrawalPending = result.status !== 204;
-        if (!withdrawalPending && withdrawalStatus && !activeGuideCookie()) {
+        // A failed cookie read cannot confirm removal.
+        withdrawalPending = withdrawalPending || document.cookie.split(/;\s*/).some(function (c) {
+          return c.startsWith(cookieName) && c !== cookieName;
+        });
+        if (!withdrawalPending && withdrawalStatus) {
           var account = result.headers.get("X-Guide-Withdrawal") === "account";
           withdrawalStatus.textContent = document.documentElement.lang === "ru"
             ? (account ? "Согласие отозвано для текущего аккаунта." : "Сбор в браузере остановлен. Для удаления источника из аккаунта войдите и повторите отзыв.")
             : (account ? "Consent withdrawn for this account." : "Browser collection stopped. Sign in and withdraw again to remove account attribution.");
           withdrawalStatus.hidden = false;
         }
-      } catch (_) { /* Keep the retry visible until the server confirms withdrawal. */ }
+      } catch (_) { withdrawalPending = true; }
       finally { clearTimeout(timeout); }
     }
     function changeConsent(requested) {
@@ -181,10 +185,16 @@
       if (!requested) {
         withdrawn = true;
         blockedMarker = sharedRevision(false);
+        // Clear the local grant and dispatch keepalive before yielding. Closing
+        // a tab must not strand withdrawal behind a queued Web Lock.
+        var sent = withdrawGuide();
+        return sent.finally(function () {
+          if (updates) updates.postMessage("changed");
+          syncConsent();
+        });
       }
       async function apply() {
         try {
-          if (!requested) return await withdrawGuide();
           if (stopped()) {
             document.cookie = stopName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
             if (stopped()) return;
@@ -210,9 +220,8 @@
       }
       // Serialize the entire mutation across tabs, including the server fallback.
       // Without Web Locks existing grants can be withdrawn but not created.
-      if (!locks) return requested ? syncConsent() : apply();
+      if (!locks) return syncConsent();
       return locks.request(revisionKey, apply).catch(function () {
-        if (!requested) return withdrawGuide().finally(syncConsent);
         syncConsent();
       });
     }

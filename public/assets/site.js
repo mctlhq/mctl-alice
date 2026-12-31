@@ -392,6 +392,12 @@
   }
   var copyTimer = null;
   var help = document.getElementById("copy-help");
+  var copyAttempt = 0;
+  function resetCopyLabel() {
+    if (copyTimer) clearTimeout(copyTimer);
+    copyTimer = null;
+    copy.textContent = document.documentElement.lang === "ru" ? "Скопировать" : "Copy";
+  }
   function manualCopy() {
     if (help) help.hidden = false;
     var field = document.getElementById("mcp-url");
@@ -402,24 +408,23 @@
   }
   if (copy && (navigator.clipboard || help)) {
     copy.addEventListener("click", async function () {
+      var attempt = ++copyAttempt;
+      resetCopyLabel();
       try {
         var revision = consentRevision;
         var shared = consent && consent.checked ? sharedRevision(false) : null;
         var granted = shared !== null && activeGuideCookie();
         await navigator.clipboard.writeText(mcpUrl);
       } catch (_) {
-        manualCopy();
+        if (attempt === copyAttempt) manualCopy();
         return;
       }
-      if (help) help.hidden = true;
-      if (copyTimer) clearTimeout(copyTimer);
-      copy.textContent = document.documentElement.lang === "ru" ? "Готово!" : "Copied!";
-      copyTimer = setTimeout(function () {
-        copy.textContent = document.documentElement.lang === "ru" ? "Скопировать" : "Copy";
-        copyTimer = null;
-      }, 1600);
       if (granted && revision === consentRevision && shared !== null &&
           granted === activeGuideCookie() && shared === sharedRevision(false)) countGuideStep("copy", shared);
+      if (attempt !== copyAttempt) return;
+      if (help) help.hidden = true;
+      copy.textContent = document.documentElement.lang === "ru" ? "Готово!" : "Copied!";
+      copyTimer = setTimeout(resetCopyLabel, 1600);
     });
   } else if (copy) {
     copy.hidden = true;

@@ -269,9 +269,11 @@
       blockedMarker = sharedRevision(false);
       consent.checked = false;
       var sequence = ++latestWithdrawal;
-      // The cookie is cleared synchronously for navigation safety. Change
-      // the shared revision only inside the exclusive section: if cookies
-      // are read-only, a reader already dispatching must finish first.
+      // Stop admitting new readers even if both cookie writes were
+      // refused and this tab closes before the exclusive callback runs.
+      // Readers that already passed their final check own an in-flight
+      // operation. Drain those before committing the withdrawal version.
+      try { window.localStorage.removeItem(revisionKey); } catch (_) {}
       var attempt = null;
       function removeGrant() {
         if (sequence !== latestWithdrawal) return;

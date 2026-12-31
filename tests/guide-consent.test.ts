@@ -41,6 +41,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
   let refuseDelete = false;
   let withdrawals = 0;
   let exclusive = 0;
+  let admittedAtQueue = "";
   let removing = false;
   let unlockedRemoval = false;
   let queued: (() => Promise<void>) | undefined;
@@ -48,6 +49,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
   const window = {
     navigator: { locks: { request: (_: string, fn: any, run?: (lock: object) => Promise<void>) => {
       if (fn.mode === "exclusive") {
+        admittedAtQueue = revision;
         exclusive++;
         removing = true;
         try { return run!({}); } finally { removing = false; }
@@ -92,6 +94,8 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     await change();
     tick();
     expect(input.checked).toBe(false);
+    // A closing tab may never execute the queued exclusive callback.
+    expect(admittedAtQueue).toBe("");
     expect(withdrawals).toBe(1);
     expect(warning.hidden).toBe(false);
     refuseDelete = false;

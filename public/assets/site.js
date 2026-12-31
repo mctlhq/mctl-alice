@@ -263,15 +263,14 @@
       blockedMarker = sharedRevision(false);
       consent.checked = false;
       var sequence = ++latestWithdrawal;
-      // Cancel queued grants immediately, even if the tab closes before
-      // the exclusive lock is granted. Existing readers finish dispatch
-      // before the grant is removed. New readers see a changed baseline.
-      var attempt = markWithdrawal();
+      // The cookie is cleared synchronously for navigation safety. Change
+      // the shared revision only inside the exclusive section: if cookies
+      // are read-only, a reader already dispatching must finish first.
+      var attempt = null;
       function removeGrant() {
-        if (sequence !== latestWithdrawal || attempt !== withdrawalVersion()) return;
-        // A newer explicit grant must survive delayed cleanup.
-        if (attempt && sharedRevision(false)) return;
+        if (sequence !== latestWithdrawal) return;
         try { window.localStorage.removeItem(revisionKey); } catch (_) {}
+        attempt = markWithdrawal();
         if (activeGuideCookie()) clearGrant();
       }
       var removal;

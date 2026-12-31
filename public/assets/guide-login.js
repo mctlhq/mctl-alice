@@ -9,6 +9,14 @@
     if (marker) {
       var form = document.getElementById("guide-login");
       var submitted = false;
+      if (form) {
+        // Take ownership before the first await. While the lock is being
+        // acquired the manual link must not start a competing navigation.
+        next.removeAttribute("href");
+        window.addEventListener("pageshow", function (event) {
+          if (event.persisted) next.href = fallback;
+        });
+      }
       // Check consent immediately before form submission and keep the
       // registration confirmation under the same shared lock.
       // Skip if the lock is busy and bound the wait before continuing login.
@@ -28,12 +36,6 @@
           if (!granted()) return;
           // A single navigation owns login. No fetch timeout or concurrent
           // refresh can consume a second login slot while storage is slow.
-          // Disable the manual fallback too: a second navigation could
-          // cancel this POST after its login slot was already consumed.
-          next.removeAttribute("href");
-          window.addEventListener("pageshow", function (event) {
-            if (event.persisted) next.href = fallback;
-          });
           form.submit();
           submitted = true;
           return;

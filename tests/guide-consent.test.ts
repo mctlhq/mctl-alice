@@ -38,11 +38,17 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
   let refuseDelete = false;
   let withdrawals = 0;
   let exclusive = 0;
+  let removing = false;
+  let unlockedRemoval = false;
   let queued: (() => Promise<void>) | undefined;
   let defer = false;
   const window = {
     navigator: { locks: { request: (_: string, fn: any, run?: (lock: object) => Promise<void>) => {
-      if (fn.mode === "exclusive") exclusive++;
+      if (fn.mode === "exclusive") {
+        exclusive++;
+        removing = true;
+        try { return run!({}); } finally { removing = false; }
+      }
       return run ? run({}) : defer ? (queued = fn, Promise.resolve()) : fn();
     } } },
     location: { origin: "https://alice.mctl.ai" }, addEventListener() {},
@@ -54,7 +60,10 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
       getItem: (key: string) => key.endsWith("-withdrawal") ? withdrawal : revision,
       setItem(_: string, value: string) {
         if (mode === "quota") throw Error("quota");
-        if (_.endsWith("-withdrawal")) withdrawal = value;
+        if (_.endsWith("-withdrawal")) {
+          if (!removing) unlockedRemoval = true;
+          withdrawal = value;
+        }
         else revision = value;
       },
     },
@@ -92,6 +101,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     await change();
     expect(withdrawals).toBe(3);
     expect(exclusive).toBe(3);
+    expect(unlockedRemoval).toBe(false);
     await queued!();
     defer = false;
     revokeOnRead = true;
@@ -217,8 +227,10 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
 it.each(["active", "pending", "fallback", "withdrawn", "blocked", "busy", "renewed"])("login checks %s consent under lock", async mode => {
   const actions: string[] = [];
   let locked = false;
+  let linkAtLock: string | undefined;
   const window = {
     navigator: { locks: { request: async (_: string, _opts: object, run: (lock: object | null) => Promise<void>) => {
+      linkAtLock = next.href;
       locked = true;
       await run(mode === "busy" ? null : {});
       locked = false;
@@ -241,6 +253,7 @@ it.each(["active", "pending", "fallback", "withdrawn", "blocked", "busy", "renew
   const document = { cookie: mode === "fallback" ? "__Host-alice_retry=!test" : "", getElementById: (id: string) => id === "continue-login" ? next : ({ dataset: { flow: "flow" }, submit: () => actions.push(locked && !next.href ? "submit" : "unlocked") }) };
   await vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"),
     { window, document, setTimeout, clearTimeout, AbortController, URL });
+  if (linkAtLock !== undefined) expect(linkAtLock).toBe("");
   expect(actions).toEqual(mode === "active" ? ["submit"] : ["skip"]);
 });
 

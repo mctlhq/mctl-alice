@@ -249,16 +249,6 @@
       consent.disabled = true;
       if (withdrawalStatus) withdrawalStatus.hidden = true;
       if (!requested) {
-        withdrawn = true;
-        function clearGrant() {
-        try {
-          document.cookie = cookieName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
-          if (activeGuideCookie()) document.cookie = stopName + "1; Max-Age=1800; Path=/; Secure; SameSite=Lax";
-        } catch (_) { /* Still withdraw from the account. */ }
-      }
-      // Invalidate the credential attached by fetch before changing local state.
-      clearGrant();
-      blockedMarker = sharedRevision(false);
         // Clear the local grant and dispatch keepalive before yielding. Closing
         // a tab must not strand withdrawal behind a queued Web Lock.
         var sent = withdrawGuide();

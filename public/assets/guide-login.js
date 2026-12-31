@@ -33,14 +33,22 @@
         }
         var flow = document.getElementById("continue-login").dataset.flow;
         if (window.sessionStorage.getItem(key) !== flow + ":" + marker) return;
-        window.sessionStorage.removeItem(key);
         var controller = new AbortController();
         var timeout = setTimeout(function () { controller.abort(); }, 750);
         try {
-          await window.fetch("/guide-event", {
-            method: "POST", headers: { "X-Guide-Step": "registration", "X-Guide-Flow": flow },
-            credentials: "same-origin", referrerPolicy: "origin", signal: controller.signal
-          });
+          for (var attempt = 0; attempt < 4; attempt++) {
+            if (controller.signal.aborted || window.localStorage.getItem(revision) !== marker) break;
+            var response = await window.fetch("/guide-event", {
+              method: "POST", headers: { "X-Guide-Step": "registration", "X-Guide-Flow": flow },
+              credentials: "same-origin", referrerPolicy: "origin", signal: controller.signal
+            });
+            if (response.status === 204) {
+              window.sessionStorage.removeItem(key);
+              break;
+            }
+            if (response.status !== 409 || attempt === 3) break;
+            await new Promise(function (resolve) { setTimeout(resolve, 40 * (attempt + 1)); });
+          }
         } finally { clearTimeout(timeout); }
       });
     }

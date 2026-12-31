@@ -302,22 +302,38 @@ export class PostgresStorage implements IStorage {
     return inserted.rowCount === 1;
   }
 
-  async attributeRegistration(id: string, createdAt: number, source: NonNullable<UserRecord["guideSource"]>, until: number): Promise<boolean> {
+  async attributeRegistration(id: string, createdAt: number, source: NonNullable<UserRecord["guideSource"]>, until: number,
+    connected: () => boolean): Promise<boolean> {
+    const live = () => connected() && Date.now() < until;
     await this.ready();
-    if (Date.now() >= until) return false;
-    // Brief contention can clear inside the budget. Never acknowledge a
-    // skipped row, and check the deadline after acquiring the row lock.
-    for (let attempt = 0; attempt < 3 && Date.now() < until; attempt++) {
-      const result = await this.pool.query(`WITH available AS MATERIALIZED (
+    if (!live()) return false;
+    const client = await this.pool.connect();
+    let transaction = false;
+    let discard = false;
+    try {
+      if (!live()) return false;
+      await client.query("BEGIN");
+      transaction = true;
+      await client.query("SET LOCAL statement_timeout = '250ms'");
+      if (!live()) return false;
+      const result = await client.query(`WITH available AS MATERIALIZED (
         SELECT id FROM users WHERE id = $2 AND created_at = $3 AND guide_source IS NULL
         FOR UPDATE SKIP LOCKED
       ) UPDATE users SET guide_source = $1 FROM available
         WHERE users.id = available.id AND clock_timestamp() < to_timestamp($4::double precision / 1000)`,
         [source, id, createdAt, until]);
-      if (result.rowCount === 1) return true;
-      if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 15));
+      // If the tab closed or the request expired during the write, the
+      // uncommitted source must not survive the lost browser lock.
+      if (!live() || result.rowCount !== 1) return false;
+      await client.query("COMMIT");
+      transaction = false;
+      return true;
+    } finally {
+      if (transaction) {
+        try { await client.query("ROLLBACK"); } catch { discard = true; }
+      }
+      client.release(discard);
     }
-    return false;
   }
 
   async saveUser(user: UserRecord): Promise<void> {
@@ -600,7 +616,17 @@ export class PostgresStorage implements IStorage {
   }
 
   async getClient(clientId: string, lookupTimeoutMs?: number): Promise<OAuthClient | null> {
-    await this.ready();
+    if (lookupTimeoutMs) {
+      const started = Date.now();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([this.ready(), new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Client lookup expired")), lookupTimeoutMs);
+        })]);
+      } finally { clearTimeout(timer); }
+      lookupTimeoutMs -= Date.now() - started;
+      if (lookupTimeoutMs <= 0) throw new Error("Client lookup expired");
+    } else await this.ready();
     const text = "SELECT * FROM oauth_clients WHERE client_id = $1";
     // Limit only the optional pre-login lookup. Normal authorization keeps
     // its existing query policy. pg accepts query_timeout per query.

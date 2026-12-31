@@ -1409,7 +1409,7 @@ export function createHttpServer(
             until = Math.min(until, pending.expires);
             const ms = remaining();
             const attached = await guideDeadline(oauthStorage.attributeRegistration?.(
-              pending.userId, pending.createdAt, source, until), ms);
+              pending.userId, pending.createdAt, source, until, () => !res.destroyed && !req.aborted), ms);
             if (attached) {
               // The conditional UPDATE is the one-time claim. A cleanup
               // failure cannot overwrite that source on a subsequent request.

@@ -51,7 +51,8 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
   };
   vm.runInNewContext(script, { AbortController, setTimeout, clearTimeout, crypto, window, document, URL });
   expect(cookie).toBe("");
-  expect(guide.hidden).toBe(mode === "unreadable");
+  expect(guide.hidden).toBe(false);
+  if (mode === "unreadable") expect(warning.hidden).toBe(false);
   input.checked = true;
   await change();
   expect(input.checked).toBe(mode === "allowed");
@@ -215,9 +216,9 @@ it.each(["marker", "renewed", null])("post-registration attribution checks the o
     sessionStorage: { getItem: () => "flow:marker", removeItem() {} },
     localStorage: { getItem: () => marker },
     location: { replace: (href: string) => steps.push(href) },
-    fetch: async (_: string, opts: { headers: Record<string, string> }) => { steps.push(opts.headers["X-Guide-Step"]); },
+    fetch: async (_: string, opts: { headers: Record<string, string> }) => { steps.push(opts.headers["X-Guide-Step"]); return { status: steps.length === 1 ? 409 : 204 }; },
   };
   const document = { getElementById: (id: string) => id === "guide-login" ? null : { href: "continue", dataset: { flow: "flow" } } };
   await vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"), { window, document, setTimeout, clearTimeout, AbortController });
-  expect(steps).toEqual(marker === "marker" ? ["registration", "continue"] : ["continue"]);
+  expect(steps).toEqual(marker === "marker" ? ["registration", "registration", "continue"] : ["continue"]);
 });

@@ -145,3 +145,24 @@ it("registration requires both fresh browser confirmation and matching current c
   expect(confirmedGuideSource("ru-google", cookie + "; __Host-alice_guide_stop=1")).toBeUndefined();
   expect(confirmedGuideSource("ru-google", cookie)).toBe("ru-google");
 });
+
+it("rolls back if the browser disconnects during the registration update", async () => {
+  const { PostgresStorage } = await import("../src/storage/postgres-storage.js");
+  let connected = true;
+  const queries: string[] = [];
+  const client = {
+    query: async (sql: string) => {
+      queries.push(sql);
+      if (sql.includes("UPDATE users")) connected = false;
+      return { rowCount: 1 };
+    },
+    release: vi.fn(),
+  };
+  const store = Object.assign(Object.create(PostgresStorage.prototype), {
+    ready: async () => {}, pool: { connect: async () => client },
+  });
+  expect(await store.attributeRegistration("fixture", 1, "ru-google", Date.now() + 500, () => connected)).toBe(false);
+  expect(queries.at(-1)).toBe("ROLLBACK");
+  expect(queries).not.toContain("COMMIT");
+  expect(client.release).toHaveBeenCalledWith(false);
+});

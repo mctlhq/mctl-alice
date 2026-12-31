@@ -108,8 +108,12 @@
         countGuideStep("view");
       } catch (_) {
         consent.checked = false;
-        guide.hidden = !withdrawn;
-        if (warning) warning.hidden = !withdrawn;
+        // A read failure cannot prove withdrawal. Keep the removal action
+        // available even on the first render of an already opted-in guide.
+        guide.hidden = false;
+        consent.disabled = true;
+        consent.indeterminate = true;
+        if (warning) warning.hidden = false;
       }
     }
     syncConsent();

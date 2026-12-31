@@ -3,6 +3,19 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.36.0](https://github.com/mctlhq/mctl-alice/compare/2.35.0...2.36.0) (2026-12-31)
+
+
+### Features
+
+* **web:** simplify Russian setup and mobile MCP URL copying ([5d070ed](https://github.com/mctlhq/mctl-alice/commit/5d070ed26e7bcc5ac711ea30e6c27cfaf5ede0d6))
+* **web:** simplify the Russian setup guide and mobile MCP URL copying ([3fa8c2f](https://github.com/mctlhq/mctl-alice/commit/3fa8c2fddbca93c0b55d6b8f9f0a92014dabec22))
+
+
+### Bug Fixes
+
+* **web:** clear stale copy feedback and test Russian guide links ([21ac585](https://github.com/mctlhq/mctl-alice/commit/21ac5852606e4e07c9830bcef212bf1c78e78f7b))
+
 ## [2.35.0](https://github.com/mctlhq/mctl-alice/compare/2.34.0...2.35.0) (2026-12-24)
 
 

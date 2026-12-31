@@ -1400,7 +1400,14 @@ export function createHttpServer(
         } catch {
           res.writeHead(503);
         }
-      } else if (source && (step === "registration" || step === "registration_confirm" && oauthStorage.prepareRegistration)) {
+      } else if (source && (step === "registration" || step === "registration_confirm")) {
+        // SQLite claims synchronously in one registration request. Only
+        // storage with a prepare phase accepts a separate confirmation.
+        if (step === "registration_confirm" && !oauthStorage.prepareRegistration) {
+          res.writeHead(400);
+          res.end();
+          return;
+        }
         // Keep the entire claim inside the browser's 750 ms consent lock.
         // A stalled read must never resume a write after the request ends.
         let until = Date.now() + 400;
@@ -1418,17 +1425,21 @@ export function createHttpServer(
           } else {
             until = Math.min(until, pending.expires);
             const ms = remaining();
-            const prepare = step === "registration" && oauthStorage.prepareRegistration;
-            const attached = prepare
-              ? await guideDeadline(prepare.call(oauthStorage, pending.userId, pending.createdAt, pending.expires), ms)
-              : await guideDeadline(oauthStorage.attributeRegistration?.(
+            if (step === "registration" && oauthStorage.prepareRegistration) {
+              const prepared = await guideDeadline(
+                oauthStorage.prepareRegistration(pending.userId, pending.createdAt, pending.expires), ms);
+              res.writeHead(prepared ? 202 : 409);
+              res.end();
+              return;
+            }
+            const attached = await guideDeadline(oauthStorage.attributeRegistration?.(
               pending.userId, pending.createdAt, source, until, () => !res.destroyed && !req.aborted), ms);
-            if (attached && !prepare) {
+            if (attached) {
               // The conditional UPDATE is the one-time claim. A cleanup
               // failure cannot overwrite that source on a subsequent request.
               void pendingRegistration.delete(session).catch(() => {});
             }
-            res.writeHead(attached ? (prepare ? 202 : 204) : 409);
+            res.writeHead(attached ? 204 : 409);
           }
         } catch {
           if (res.destroyed) return;

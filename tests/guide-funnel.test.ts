@@ -4,7 +4,7 @@ import { OAuthStorage } from "../src/storage/oauth-storage.js";
 import { TelemetryStorage } from "../src/storage/telemetry-storage.js";
 import { guideSteps } from "../src/metrics.js";
 
-it("counts only opted-in same-origin steps and signed-out OAuth starts", async () => {
+it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-phase %s)", async twoPhase => {
   const origin = "https://alice.mctl.ai";
   const oauthStorage = new OAuthStorage(":memory:");
   const storage = new TelemetryStorage(":memory:");
@@ -128,10 +128,14 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     const contention = vi.spyOn(oauthStorage, "attributeRegistration").mockReturnValueOnce(false);
     expect((await log("registration", cookie + session)).status).toBe(409);
     contention.mockRestore();
-    Object.assign(oauthStorage, { prepareRegistration: async () => true });
-    expect((await log("registration", cookie + session)).status).toBe(202);
-    expect(oauthStorage["db"].prepare("SELECT guide_source FROM users").get()).toEqual({ guide_source: null });
-    const attached = await log("registration_confirm", cookie + session);
+    if (twoPhase) {
+      Object.assign(oauthStorage, { prepareRegistration: async () => true });
+      expect((await log("registration", cookie + session)).status).toBe(202);
+      expect(oauthStorage["db"].prepare("SELECT guide_source FROM users").get()).toEqual({ guide_source: null });
+    } else {
+      expect((await log("registration_confirm", cookie + session)).status).toBe(400);
+    }
+    const attached = await log(twoPhase ? "registration_confirm" : "registration", cookie + session);
     expect(attached.status).toBe(204);
     expect(attached.headers.has("set-cookie")).toBe(false);
     expect((await log("registration", cookie + session)).status).toBe(403);

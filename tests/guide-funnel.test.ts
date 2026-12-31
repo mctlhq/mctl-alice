@@ -79,6 +79,8 @@ it("counts only opted-in same-origin steps and signed-out OAuth starts", async (
     await login(url, { headers: { cookie: legacy }, redirect: "manual" });
     await login(url, { redirect: "manual" });
     expect(count("oauth_start")).toBe(oauth);
+    expect((await login(url, { ...opts, headers: { cookie, origin } })).status).toBe(302);
+    expect(count("oauth_start")).toBe(oauth);
     const failures = count("oauth_lookup_error");
     const lookup = vi.spyOn(oauthStorage, "getClient").mockImplementationOnce(() => { throw Error("offline"); });
     const unavailable = await login(url, opts);

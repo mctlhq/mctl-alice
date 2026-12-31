@@ -2369,7 +2369,7 @@ export function createHttpServer(
           let timer: ReturnType<typeof setTimeout> | undefined;
           try {
             const allowed = await Promise.race([
-              oauthController.isAllowedRedirectUri(redirectUri, clientId),
+              oauthController.isAllowedRedirectUri(redirectUri, clientId, 200),
               new Promise<never>((_, reject) => {
                 timer = setTimeout(() => reject(new Error("Guide lookup timed out")), 250);
               }),
@@ -2528,10 +2528,13 @@ export function createHttpServer(
           await oauthStorage.saveWebSession(webSessionId, userId, Date.now() + 30 * 86400 * 1000);
           res.appendHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
           if (loginFlow && loginGuide && registeredAt && loginReturnTo) {
+            let expiryTimer: ReturnType<typeof setTimeout> | undefined;
             try {
-              await pendingRegistration.set(webSessionId, {
+              await Promise.race([pendingRegistration.set(webSessionId, {
                 expires: Date.now() + 30000, userId, createdAt: registeredAt, guide: loginGuide, flow: loginFlow,
-              });
+              }), new Promise<never>((_, reject) => {
+                expiryTimer = setTimeout(() => reject(new Error("Guide storage timed out")), 250);
+              })]);
               const next = escapeHtml(loginReturnTo);
               res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
                 "Referrer-Policy": "origin", "X-Robots-Tag": "noindex" });
@@ -2541,6 +2544,7 @@ export function createHttpServer(
                 <script src="/assets/guide-login.js?v=${VERSION}"></script></body></html>`);
               return;
             } catch { /* An unavailable analytics store must not fail login. */ }
+            finally { clearTimeout(expiryTimer); }
           }
 
           if (loginReturnTo) { res.writeHead(302, { Location: loginReturnTo }); res.end(); return; }

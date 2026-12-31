@@ -174,7 +174,7 @@ export interface IStorage {
 
   // OAuth Clients
   saveClient(client: OAuthClient): Promise<void> | void;
-  getClient(clientId: string): Promise<OAuthClient | null> | (OAuthClient | null);
+  getClient(clientId: string, lookupTimeoutMs?: number): Promise<OAuthClient | null> | (OAuthClient | null);
 
   // Pending Auth
   savePendingAuth(pending: PendingAuth): Promise<void> | void;

@@ -50,18 +50,19 @@
   async function countGuideStep(step, original) {
     if (!guide || !consent || !consent.checked || !window.fetch || withdrawn ||
         !sharedRevision(false) || !activeGuideCookie()) return;
-    if (step === "view") {
-      if (viewAttempted) return;
-      viewAttempted = true;
-    }
+    if (step === "view" && viewAttempted) return;
     try {
       var expected = original || sharedRevision(false);
       await locks.request(revisionKey, { mode: "shared" }, async function (lock) {
         if (!lock || !expected || withdrawn || !consent.checked || !activeGuideCookie() ||
             sharedRevision(false) !== expected) return;
+        // Multiple sync events can enqueue views while a grant is changing.
+        // Only consume the one attempt after revalidation, at dispatch.
+        if (step === "view" && viewAttempted) return;
         var controller = new AbortController();
         var timeout = setTimeout(function () { controller.abort(); }, 750);
         try {
+          if (step === "view") viewAttempted = true;
           await window.fetch("/guide-event", {
             method: "POST", headers: { "X-Guide-Step": step },
             referrerPolicy: "origin", credentials: "same-origin", signal: controller.signal

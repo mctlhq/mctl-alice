@@ -587,9 +587,13 @@ export class PostgresStorage implements IStorage {
     );
   }
 
-  async getClient(clientId: string): Promise<OAuthClient | null> {
+  async getClient(clientId: string, lookupTimeoutMs?: number): Promise<OAuthClient | null> {
     await this.ready();
-    const res = await this.pool.query("SELECT * FROM oauth_clients WHERE client_id = $1", [clientId]);
+    const text = "SELECT * FROM oauth_clients WHERE client_id = $1";
+    // Limit only the optional pre-login lookup. Normal authorization keeps
+    // its existing query policy. pg accepts query_timeout per query.
+    const lookup = { text, values: [clientId], query_timeout: lookupTimeoutMs };
+    const res = lookupTimeoutMs ? await this.pool.query(lookup) : await this.pool.query(text, [clientId]);
     const row = res.rows[0];
     if (!row) return null;
     return {

@@ -106,7 +106,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
     },
     set(value: string) { savedCookie = value.includes("Max-Age=0") ? "" : value; },
   });
-  let swapOnDispatch = false;
+  let swapOnDispatch = true;
   let skippedView = false;
   const window = {
     navigator: { locks: { request: (_: string, fn: any, run?: (lock: object) => Promise<void>) => {
@@ -135,6 +135,10 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
   input.checked = true;
   await change();
   await beforeConsent;
+  expect(events).toHaveLength(0);
+  swapOnDispatch = false;
+  show();
+  expect(events).toHaveLength(1);
   const interrupted = click();
   input.checked = false;
   await change();

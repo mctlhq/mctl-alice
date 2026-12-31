@@ -16,7 +16,8 @@
     var marker = window.localStorage.getItem("alice-guide-consent-revision");
     if (marker) {
       var form = document.getElementById("guide-login");
-      var submitted = false;
+      var loginRequest;
+      var loginTimer;
       // Check consent immediately before form submission and keep the
       // registration confirmation under the same shared lock.
       // Skip if the lock is busy and bound the wait before continuing login.
@@ -34,10 +35,15 @@
         if (form) {
           window.sessionStorage.setItem(key, form.dataset.flow + ":" + marker);
           if (!granted()) return;
-          // A single navigation owns login. No fetch timeout or concurrent
-          // refresh can consume a second login slot while storage is slow.
-          form.submit();
-          submitted = true;
+          // Native form history can resend an offline submission without
+          // checking consent again. Only this script can start a measured
+          // login. Release the lock immediately after initiating the request.
+          var loginController = new AbortController();
+          loginTimer = setTimeout(function () { loginController.abort(); }, 30000);
+          loginRequest = window.fetch(form.action, {
+            method: "POST", credentials: "same-origin", redirect: "error",
+            headers: { "X-Guide-Login": "start" }, signal: loginController.signal
+          });
           return;
         }
         var flow = document.getElementById("continue-login").dataset.flow;
@@ -70,5 +76,15 @@
       });
     }
   } catch (_) { /* Storage blocked: continue without attribution. */ }
-  if (!submitted) window.location.replace(fallback);
+  if (!loginRequest) return window.location.replace(fallback);
+  try {
+    var response = await loginRequest;
+    if (!response.ok) throw Error("Sign-in unavailable");
+    var target = new URL((await response.json()).url);
+    if (target.origin !== "https://oauth.yandex.ru") throw Error("Unexpected login destination");
+    window.location.replace(target.href);
+  } catch (_) {
+    // Never spend another login slot automatically after a slow response.
+    next.hidden = false;
+  } finally { clearTimeout(loginTimer); }
 })();

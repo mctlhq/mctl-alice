@@ -267,7 +267,7 @@ it.each(["active", "pending", "fallback", "withdrawn", "blocked", "busy", "renew
   await vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"),
     { window, document, setTimeout, clearTimeout, AbortController, URL });
   if (hiddenAtLock !== undefined) expect(hiddenAtLock).toBe(true);
-  expect(actions).toEqual(mode === "active" ? ["submit"] : ["skip"]);
+  expect(actions).toEqual(mode === "active" ? ["locked", "https://oauth.yandex.ru/authorize"] : ["skip"]);
 });
 
 it.each([":marker", ":renewed", null])("post-registration attribution checks the original grant (%s)", async marker => {
@@ -290,6 +290,7 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   const requests: string[] = [];
   let account = "A";
   let signedOut = false;
+  let unavailable = false;
   let success = false;
   let slow = false;
   let complete!: () => void;
@@ -325,6 +326,7 @@ it.each([false, true])("keeps the failed attempt separate from another account a
       location: { origin: "https://alice.mctl.ai" },
       addEventListener: (key: string, fn: () => Promise<void>) => { handlers[key] = fn; },
       fetch: async (url: string) => {
+        if (url === "/guide-status" && unavailable) return { status: 503 };
         if (url === "/guide-status") return { status: 204, headers: { get: () => signedOut ? "signed-out" : account === "A" ? "active" : "revoked" } };
         requests.push(account);
         if (triggerRace) race = true;
@@ -346,6 +348,11 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   await first.handlers.change();
   expect(first.warning.hidden).toBe(false);
   cookies.clear();
+  unavailable = true;
+  const offline = openTab();
+  await offline.handlers.pageshow();
+  expect(offline.warning.hidden).toBe(false);
+  unavailable = false;
   const reloaded = openTab();
   await reloaded.handlers.pageshow();
   expect(reloaded.state.textContent).toContain("отзовите согласие");

@@ -2436,7 +2436,8 @@ export function createHttpServer(
       const guidedPost = req.method === "POST" && req.headers.origin === new URL(baseUrl).origin &&
         url.searchParams.get("guide_submit") === "1";
       let source: GuideSource | undefined;
-      if (guidedPost && /^[a-f0-9-]{36}$/.test(flow)) {
+      const scriptedLogin = guidedPost && req.headers["x-guide-login"] === "start";
+      if (scriptedLogin && /^[a-f0-9-]{36}$/.test(flow)) {
         try {
           const raw = await guideDeadline(oauthStorage.consumeGuideForm?.(flow));
           const form = raw && JSON.parse(raw);
@@ -2490,6 +2491,11 @@ export function createHttpServer(
       }
       res.setHeader("Set-Cookie", `mctl_login=${browser}; Path=/; ${baseUrl.startsWith("https:") ? "Secure; " : ""}HttpOnly; SameSite=Lax; Max-Age=600`);
       const oauthUrl = buildOAuthUrl(clientId, redirectUri, responseType, state);
+      if (scriptedLogin) {
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ url: oauthUrl }));
+        return;
+      }
       if (guidedPost) {
         // A fresh navigation avoids applying the form's same-origin CSP to
         // Yandex's redirects. Never retry a slow sign-in as another login.

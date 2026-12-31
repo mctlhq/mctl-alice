@@ -145,11 +145,13 @@
     var cookieName = "__Host-alice_guide_v2=";
     var accountState = document.getElementById("guide-account-state");
     var accountRevision = 0;
+    var checkedVersion = null;
     var statusExpiry;
     var refreshButton = document.getElementById("guide-status-refresh");
     if (refreshButton) refreshButton.addEventListener("click", refreshAccount);
     function invalidateAccount() {
       accountRevision++;
+      checkedVersion = null;
       clearTimeout(statusExpiry);
       if (accountState) accountState.textContent = fallbackMessage;
     }
@@ -160,6 +162,8 @@
       if (!accountState) return;
       invalidateAccount();
       var read = accountRevision;
+      var checking = withdrawalVersion();
+      syncConsent();
       var controller = new AbortController();
       var timeout = setTimeout(function () { controller.abort(); }, 3000);
       try {
@@ -169,6 +173,7 @@
         });
         if (read !== accountRevision || response.status !== 204) return;
         var status = response.headers.get("X-Guide-Status");
+        if (["active", "revoked", "signed-out", "none"].includes(status)) checkedVersion = checking;
         var ru = document.documentElement.lang === "ru";
         // The session is HttpOnly and can change in another tab. This
         // snapshot expires without polling or identifying the account.
@@ -185,7 +190,7 @@
           ? "На момент проверки источник регистрации не был указан."
           : "No registration source was recorded at the last check.";
         statusExpiry = setTimeout(function () {
-          if (read === accountRevision) invalidateAccount();
+          if (read === accountRevision) { invalidateAccount(); syncConsent(); }
         }, 15000);
         syncConsent();
       } catch (_) { /* Keep explicit retry guidance if state cannot be read. */ }
@@ -206,7 +211,10 @@
         }
         consent.checked = !withdrawalPending && !withdrawn && !!current && cookiePresent && !stopped();
         consent.indeterminate = cookiePresent && !consent.checked;
-        if (warning) warning.hidden = !withdrawalPending && (!cookiePresent || consent.checked);
+        // A failed withdrawal survives a reload via the withdrawal version.
+        // A status outage must not silently remove the retry guidance.
+        var unverified = version && !consent.checked && version !== confirmedWithdrawal && version !== checkedVersion;
+        if (warning) warning.hidden = !withdrawalPending && !unverified && (!cookiePresent || consent.checked);
         guide.hidden = false;
         consent.disabled = withdrawalPending || (!consent.checked && (!locks || cookiePresent));
         countGuideStep("view");

@@ -286,12 +286,23 @@
     async function withdrawGuide() {
       withdrawn = true;
       invalidateAccount();
+      // Cancel both prior states before publishing the new baseline. A
+      // subsequent opt-in under that baseline owns its own reservation.
+      previousWithdrawal = previousWithdrawal || !!withdrawalVersion() || withdrawalPending;
+      try { window.localStorage.removeItem(reservationKey); } catch (_) {}
+      try { window.localStorage.removeItem(revisionKey); } catch (_) {}
+      var attempt = markWithdrawal();
+      if (!attempt) attempt = markWithdrawal();
       var oldGrant;
       // Keep a revocation-only retry cookie if the keepalive fails or
       // this tab closes. The server never accepts it for attribution.
       var backedUp = false;
       try {
-        oldGrant = readGuideCookie()?.split(".")[1] || pendingGrant();
+        // Read after cancellation to include a writer which completed
+        // during the click. A newer revision, checked after reading the
+        // cookie, belongs to a later opt-in and must survive.
+        var captured = readGuideCookie()?.split(".")[1];
+        oldGrant = (attempt && sharedRevision(false) ? undefined : captured) || pendingGrant();
         if (oldGrant && !pendingGrant()) {
           document.cookie = pendingName + oldGrant + "; Max-Age=1800; Path=/; Secure; SameSite=Lax";
         }
@@ -304,23 +315,10 @@
           if (activeGuideCookie()) document.cookie = stopName + "1; Max-Age=1800; Path=/; Secure; SameSite=Lax";
         } catch (_) { /* Still withdraw from the account. */ }
       }
-      // Invalidate even a publisher that read its baseline just before
-      // this click but has not yet reserved a slot. Retry after cleanup
-      // when the first attempt could not allocate storage at quota.
-      previousWithdrawal = previousWithdrawal || !!withdrawalVersion() || withdrawalPending;
-      // Remove the previous revision BEFORE publishing a new baseline.
-      // A publisher that observes the new baseline owns its revision.
-      try { window.localStorage.removeItem(revisionKey); } catch (_) {}
-      var attempt = markWithdrawal();
-      // Cancel old publishers before clearing the original credential. A writer that already passed its final
-      // reservation check has written the cookie, so clearGrant removes it.
-      // A later writer sees the cancellation and rolls its own write back.
-      try { window.localStorage.removeItem(reservationKey); } catch (_) {}
       clearGrant();
-      blockedMarker = sharedRevision(false);
+      blockedMarker = attempt ? null : sharedRevision(false);
       consent.checked = false;
       var sequence = ++latestWithdrawal;
-      if (!attempt) attempt = markWithdrawal();
       function removeGrant() {
         if (sequence !== latestWithdrawal || attempt !== withdrawalVersion()) return;
         if (attempt && sharedRevision(false)) return;

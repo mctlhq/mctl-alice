@@ -1,6 +1,6 @@
 import { BrowserTransactions } from "../storage/browser-transactions.js";
 import { CredentialDecryptionError, type OAuthTokenRecord } from "../storage/storage-interface.js";
-import { getKeyring } from "../storage/crypto.js";
+import { getKeyring, secretLookupKeys } from "../storage/crypto.js";
 import { VERSION } from "../version.js";
 import { isLocalOrigin } from "./origin.js";
 import { FORM_BODY_LIMIT, MCP_BODY_LIMIT, PayloadTooLargeError, parseRequestBody, readRequestBody, sendPayloadTooLarge } from "./request-body.js";
@@ -1000,6 +1000,16 @@ export function createHttpServer(
   // Batch cold withdrawals after a restart. One bounded PostgreSQL read
   // validates many targets without spending anyone's withdrawal quota.
   type WithdrawalCheck = { session: string; ids: string[]; finish: (keys: Set<string> | null) => void };
+  // At overload, share one capacity-only lookup across all cold callers
+  // instead of rejecting a genuine session solely because the queue filled.
+  let overflow: Promise<Set<string>> | undefined;
+  function overflowHints() {
+    if (!overflow) {
+      overflow = guideDeadline(oauthStorage.guideCapacitySnapshot!());
+      setTimeout(() => { overflow = undefined; }, 1000).unref();
+    }
+    return overflow;
+  }
   const withdrawals: WithdrawalCheck[] = [];
   let draining = false;
   async function drainLookups() {
@@ -1471,13 +1481,25 @@ export function createHttpServer(
         if (!validTokenKey) {
           try {
             if (oauthStorage.guideTargets) {
-              if (withdrawals.length >= 1024) throw Error("Withdrawal queue full");
-              const verified = await guideDeadline(new Promise<Set<string> | null>(finish => {
-                withdrawals.push({ session, ids: Array.from(ids).filter((id): id is string => !!id), finish });
-                void drainLookups();
-              }), 750);
-              if (!verified) throw Error("Withdrawal verification unavailable");
-              validTokenKey = keys.find(k => k && verified.has(k)) || null;
+              if (withdrawals.length >= 256 && oauthStorage.guideCapacitySnapshot) {
+                const hints = await overflowHints();
+                const known = (kind: string, value: string) =>
+                  secretLookupKeys(value).some(k => hints.has(kind + ":" + hashToken(k)));
+                if (session && known("session", session)) validTokenKey = "session:" + hashToken(session);
+                else for (const id of ids) {
+                  if (id && known("grant", "guide-grant:" + id)) {
+                    validTokenKey = "grant:" + hashToken(id);
+                    break;
+                  }
+                }
+              } else {
+                const verified = await guideDeadline(new Promise<Set<string> | null>(finish => {
+                  withdrawals.push({ session, ids: Array.from(ids).filter((id): id is string => !!id), finish });
+                  void drainLookups();
+                }), 750);
+                if (!verified) throw Error("Withdrawal verification unavailable");
+                validTokenKey = keys.find(k => k && verified.has(k)) || null;
+              }
             } else {
               // Embedded SQLite reads are synchronous and have no pool.
               const user = session && await guideDeadline(oauthStorage.getWebSession(session, Date.now() + 200));

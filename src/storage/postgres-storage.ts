@@ -296,6 +296,19 @@ export class PostgresStorage implements IStorage {
 
   // --- Users & Credentials ---
 
+  // Shared overflow fallback. Use a further digest so no session or
+  // transaction key (including legacy plaintext) leaves PostgreSQL.
+  // This is never an authentication decision.
+  async guideCapacitySnapshot(): Promise<Set<string>> {
+    const result = await this.guideQuery(`
+      SELECT 'session:' || encode(sha256(convert_to(session_hash, 'UTF8')), 'hex') AS hint
+        FROM web_sessions WHERE expires_at > $1
+      UNION ALL
+      SELECT 'grant:' || encode(sha256(convert_to(key, 'UTF8')), 'hex') AS hint
+        FROM browser_transactions WHERE expires_at > $1`, [Date.now()], Date.now() + 200, true);
+    return new Set(result.rows.map(row => String(row.hint)));
+  }
+
   // Capacity hints only. The actual revocation checks the live session
   // again in the UPDATE. Never return raw credentials to the limiter.
   async guideTargets(sessions: string[], grants: string[]): Promise<Set<string>> {

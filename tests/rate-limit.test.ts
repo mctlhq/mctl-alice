@@ -131,7 +131,12 @@ describe("rate limits over HTTP", () => {
     expect((await withdraw("GET")).status).toBe(403);
     expect((await withdraw("POST", "bad")).status).toBe(400);
     expect((await withdraw("POST")).status).toBe(204);
-    expect((await withdraw("POST")).status).toBe(429);
+    expect((await withdraw("POST")).status).toBe(204);
+    const revoke = () => fetch(base + "/guide-event", {
+      method: "POST", headers: { ...headers, Cookie: "mctl_session=session" },
+    });
+    expect((await revoke()).status).toBe(204);
+    expect((await revoke()).status).toBe(429);
   });
 
   it("answers 429 with Retry-After once a bucket is over budget", async () => {

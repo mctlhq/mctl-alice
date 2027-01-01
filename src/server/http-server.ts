@@ -1368,9 +1368,9 @@ export function createHttpServer(
       try {
         await guideFormOperation(() => oauthStorage.saveBrowserTransaction("guide-form:" + flow,
           JSON.stringify({ binding: guideFormBinding(flow, returnTo), expires }), expires));
-        sendGuideCheck(res, "/auth/login?return_to=" + encodeURIComponent(returnTo), flow);
-        return;
-      } catch { /* Continue through ordinary login without attribution. */ }
+      } catch { /* Only the optional OAuth start counter requires this receipt. */ }
+      sendGuideCheck(res, "/auth/login?return_to=" + encodeURIComponent(returnTo), flow);
+      return;
     }
 
     // Reject malformed withdrawals before charging the shared IP budget.
@@ -1380,6 +1380,12 @@ export function createHttpServer(
       }
       if (req.headers["transfer-encoding"] !== undefined || (req.headers["content-length"] ?? "0") !== "0") {
         res.writeHead(400, { Connection: "close" }); res.end(); return;
+      }
+      const prior = req.headers["x-guide-grant"];
+      if (!browserId(req) && !grantId && !pendingGrant &&
+          !(typeof prior === "string" && /^[a-f0-9-]{36}$/.test(prior))) {
+        // No row to mutate. No database work, delay or withdrawal budget.
+        res.writeHead(204, { "X-Guide-Withdrawal": "browser" }); res.end(); return;
       }
     }
     const bucket = rateLimitBucket(url.pathname, req.method, String(req.headers.accept || ""), String(req.headers["x-guide-step"] || ""));
@@ -2523,7 +2529,11 @@ export function createHttpServer(
         url.searchParams.get("guide_submit") === "1";
       let source: GuideSource | undefined;
       const scriptedLogin = guidedPost && req.headers["x-guide-login"] === "start";
-      if (scriptedLogin && /^[a-f0-9-]{36}$/.test(flow)) {
+      // Signup uses its own single-use proof: a fresh insert, the same
+      // authenticated session, the original browser flow and a live grant.
+      // It must survive failure of the independent OAuth counter nonce.
+      const signup = scriptedLogin && /^[a-f0-9-]{36}$/.test(flow) ? candidate : undefined;
+      if (signup && returnTo.startsWith("/oauth/authorize?")) {
         try {
           const raw = await guideFormOperation(() => oauthStorage.consumeGuideForm?.(flow));
           const form = raw && JSON.parse(raw);
@@ -2532,7 +2542,7 @@ export function createHttpServer(
           }
         } catch { /* A missing or replayed form still signs in normally. */ }
       }
-      await loginTransactions.set(state, { browser, expires: Date.now() + 600000, returnTo, guide: source, grantId: source ? grantId : undefined, flow: source ? flow : undefined });
+      await loginTransactions.set(state, { browser, expires: Date.now() + 600000, returnTo, guide: signup, grantId: signup ? grantId : undefined, flow: signup ? flow : undefined });
       let observation: "oauth_start" | "oauth_lookup_error" | undefined;
       if (source && returnTo.startsWith("/oauth/authorize?")) {
         // Only count well-formed starts for a known client. Never resolve

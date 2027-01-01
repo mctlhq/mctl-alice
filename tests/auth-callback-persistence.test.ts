@@ -99,10 +99,11 @@ describe("/auth/callback code exchange persistence", () => {
     });
     const cookie = "__Host-alice_guide_v2=ru-google." + grant.headers.get("x-guide-grant");
     const read = vi.spyOn(storage, "getBrowserTransaction");
+    if (mode === "ok") vi.spyOn(storage, "consumeGuideForm").mockImplementation(() => { throw Error("busy"); });
     for (const first of [true, false]) {
-      const page = await realFetch(origin + "/auth/login", { headers: { cookie, accept: "text/html" } });
+      const page = await realFetch(origin + "/auth/login?return_to=%2Foauth%2Fauthorize%3Fclient_id%3Dtest", { headers: { cookie, accept: "text/html" } });
       const flow = (await page.text()).match(/data-flow="([^"]+)"/)![1];
-      const login = await realFetch(origin + "/auth/login?guide_submit=1&guide_flow=" + flow, {
+      const login = await realFetch(origin + "/auth/login?return_to=%2Foauth%2Fauthorize%3Fclient_id%3Dtest&guide_submit=1&guide_flow=" + flow, {
         method: "POST", headers: { origin, cookie, "X-Guide-Login": "start" }, redirect: "manual",
       });
       const state = new URL((await login.json()).url).searchParams.get("state");

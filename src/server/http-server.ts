@@ -1413,7 +1413,14 @@ export function createHttpServer(
     const prior = req.headers["x-guide-grant"];
     const withdrawalIds = new Set(prior === undefined ? [grantId, pendingGrant] :
       typeof prior === "string" && /^[a-f0-9-]{36}$/.test(prior) ? [prior] : []);
+    // Bind the status shown in this tab to the exact HttpOnly session,
+    // without exposing its ID or a stable cross-page identifier. This
+    // check supplements the live session lookup and never authorizes it.
+    function accountSnapshot(salt: string, session: string) {
+      return salt + "." + hashToken(JSON.stringify(["guide-status", salt, session]));
+    }
     let withdrawalSession = browserId(req);
+    let switchedAccount = false;
     let limitedWithdrawal = 0;
     let unknownCapacity = false;
     // Reject malformed withdrawals before charging the shared IP budget.
@@ -1427,7 +1434,14 @@ export function createHttpServer(
       if (prior !== undefined && prior !== "none" && (typeof prior !== "string" || !/^[a-f0-9-]{36}$/.test(prior))) {
         res.writeHead(400); res.end(); return;
       }
-      if (!browserId(req) && !Array.from(withdrawalIds).some(Boolean)) {
+      const snapshot = req.headers["x-guide-account"];
+      const salt = typeof snapshot === "string" ? snapshot.split(".")[0] : "";
+      switchedAccount = withdrawalSession
+        ? !/^[a-f0-9-]{36}$/.test(salt) || snapshot !== accountSnapshot(salt, withdrawalSession)
+        : !!snapshot && snapshot !== "browser";
+      if (switchedAccount) withdrawalSession = "";
+      if (!withdrawalSession && !Array.from(withdrawalIds).some(Boolean)) {
+        if (switchedAccount) { res.writeHead(409); res.end(); return; }
         // No row to mutate. No database work, delay or withdrawal budget.
         res.writeHead(204, { "X-Guide-Withdrawal": "browser" }); res.end(); return;
       }
@@ -1545,7 +1559,10 @@ export function createHttpServer(
           if (session && !oauthStorage.guideStatus) throw new Error("Guide status unavailable");
           const status = session ? await guideDeadline(oauthStorage.guideStatus!(session)) : "signed-out";
           if (session && status !== "signed-out") rememberTarget("session:" + hashToken(session));
-          res.writeHead(204, { "X-Guide-Status": status });
+          res.writeHead(204, {
+            "X-Guide-Status": status,
+            "X-Guide-Account": session ? accountSnapshot(randomUUID(), session) : "browser",
+          });
         } catch {
           res.writeHead(503);
         }
@@ -1585,6 +1602,7 @@ export function createHttpServer(
             return;
           }
           if (incomplete) throw Error("Grant removal incomplete");
+          if (switchedAccount) { res.writeHead(409); res.end(); return; }
           // No transaction or database connection is held during the drain.
           await new Promise(resolve => setTimeout(resolve, GUIDE_WINDOW_MS + 300));
           res.writeHead(204, { "X-Guide-Withdrawal": revoked ? "account" : "browser" });

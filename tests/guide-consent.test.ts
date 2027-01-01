@@ -61,7 +61,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     } } },
     location: { origin: "https://alice.mctl.ai" }, addEventListener() {},
     BroadcastChannel: class { postMessage() {} },
-    fetch: async (_: string, opts: { headers: Record<string, string> }) => { if (opts.headers["X-Guide-Step"] === "withdraw") withdrawals++; return { status: 204, headers: { get: () => "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" } }; },
+    fetch: async (_: string, opts: { headers: Record<string, string> }) => { if (opts.headers["X-Guide-Step"] === "withdraw") withdrawals++; return { status: 204, headers: { get: (key: string) => key === "X-Guide-Withdrawal" ? "browser" : "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" } }; },
     setInterval(fn: () => void) { tick = fn; },
     localStorage: {
       removeItem: (k: string) => { if (k.endsWith("-intent")) intent = ""; else revision = ""; },
@@ -183,7 +183,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
       if ((opts as { headers: Record<string, string> }).headers["X-Guide-Step"] === "grant") {
         return { status: 204, headers: { get: () => "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" } };
       }
-      if ((opts as { headers: Record<string, string> }).headers["X-Guide-Step"] === "withdraw") return { status: 204 };
+      if ((opts as { headers: Record<string, string> }).headers["X-Guide-Step"] === "withdraw") return { status: 204, headers: { get: () => "browser" } };
       events.push([path, opts]);
       if (mode === "pending") return new Promise(() => {});
       if (mode === "offline") throw Error("offline");

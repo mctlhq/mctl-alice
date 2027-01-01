@@ -155,11 +155,13 @@
     var cookieName = "__Host-alice_guide_v2=";
     var accountState = document.getElementById("guide-account-state");
     var accountRevision = 0;
+    var accountSnapshot;
     var statusExpiry;
     var refreshButton = document.getElementById("guide-status-refresh");
     if (refreshButton) refreshButton.addEventListener("click", refreshAccount);
     function invalidateAccount() {
       accountRevision++;
+      accountSnapshot = undefined;
       clearTimeout(statusExpiry);
       if (accountState) accountState.textContent = fallbackMessage;
     }
@@ -180,6 +182,7 @@
         });
         if (read !== accountRevision || response.status !== 204) return;
         var status = response.headers.get("X-Guide-Status");
+        accountSnapshot = response.headers.get("X-Guide-Account");
         var ru = document.documentElement.lang === "ru";
         // The session is HttpOnly and can change in another tab. This
         // snapshot expires without polling or identifying the account.
@@ -285,6 +288,7 @@
     window.addEventListener("pagehide", function () { consentRevision++; });
     async function withdrawGuide() {
       withdrawn = true;
+      var snapshot = accountSnapshot || "browser";
       invalidateAccount();
       // Cancel both prior states before publishing the new baseline. A
       // subsequent opt-in under that baseline owns its own reservation.
@@ -370,7 +374,7 @@
         // Dispatch keepalive in the click task. Wait for both the server
         // and the exclusive browser cleanup before confirming success.
         var response = window.fetch("/guide-event", {
-          method: "POST", headers: { "X-Guide-Step": "withdraw", "X-Guide-Grant": oldGrant || "none" }, keepalive: true,
+          method: "POST", headers: { "X-Guide-Step": "withdraw", "X-Guide-Grant": oldGrant || "none", "X-Guide-Account": snapshot }, keepalive: true,
           referrerPolicy: "origin", credentials: "same-origin",
           signal: controller.signal
         });
@@ -381,6 +385,8 @@
         // Read the raw key here. The analytics helper intentionally treats
         // unreadable grants as absent, which cannot establish removal.
         if (result.status !== 204 || window.localStorage.getItem(revisionKey)) return;
+        var scope = result.headers?.get("X-Guide-Withdrawal");
+        if (scope !== "browser" && scope !== "account") return;
         function acknowledge() {
           if (!stillCurrent() || window.localStorage.getItem(revisionKey)) return;
           if (oldGrant && readGuideCookie()?.split(".")[1] === oldGrant) clearGrant(true);
@@ -401,7 +407,7 @@
         confirmedWithdrawal = attempt;
         withdrawalPending = false;
         if (withdrawalStatus) {
-          var account = result.headers?.get("X-Guide-Withdrawal") === "account";
+          var account = scope === "account";
           withdrawalStatus.textContent = document.documentElement.lang === "ru"
             ? (account ? "Отзыв подтверждён для аккаунта, использованного при отправке запроса." : "Сбор в браузере остановлен. Для удаления источника из аккаунта войдите и повторите отзыв.")
             : (account ? "Withdrawal confirmed for the account used when the request was sent." : "Browser collection stopped. Sign in and withdraw again to remove account attribution.");

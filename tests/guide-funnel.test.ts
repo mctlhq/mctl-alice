@@ -22,8 +22,9 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     const cookie = await grant();
     const count = (step: string) => guideSteps.get({ source: "ru-google", step });
     const flow = crypto.randomUUID();
+    let account = "browser";
     const log = (step: string, consent = cookie, from = origin) => fetch(base + (step === "status" ? "/guide-status" : "/guide-event"), {
-      method: "POST", headers: { cookie: consent, origin: from, "X-Guide-Step": step, "X-Guide-Flow": flow },
+      method: "POST", headers: { cookie: consent, origin: from, "X-Guide-Step": step, "X-Guide-Flow": flow, "X-Guide-Account": account },
     });
     const html = await (await fetch(base + "/ru/setup", { headers: { accept: "text/html" } })).text();
     for (const id of ["setup-chatgpt", "setup-claude", "setup-check"]) {
@@ -229,6 +230,7 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     expect((await log("status", session.slice(2), "https://example.org")).status).toBe(403);
     oauthStorage.saveWebSession("missing-account", "deleted", expires);
     expect(oauthStorage.guideStatus("missing-account")).toBe("signed-out");
+    account = (await log("status", "mctl_session=missing-account")).headers.get("x-guide-account")!;
     const missing = await log("withdraw", "mctl_session=missing-account");
     expect(missing.headers.get("x-guide-withdrawal")).toBe("browser");
     const readStatus = oauthStorage.guideStatus;
@@ -239,6 +241,13 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     const active = await log("status", session.slice(2));
     expect(active.headers.get("cache-control")).toContain("no-store");
     expect(active.headers.get("x-guide-status")).toBe("active");
+    account = active.headers.get("x-guide-account")!;
+    expect(account).not.toContain("fixture-session");
+    oauthStorage.saveUser({ ...user, id: "other", yandexUid: "other" });
+    oauthStorage.saveWebSession("other-session", "other", expires);
+    expect((await log("withdraw", "mctl_session=other-session")).status).toBe(409);
+    expect(oauthStorage.guideStatus("other-session")).toBe("none");
+    expect(oauthStorage.guideStatus("fixture-session")).toBe("active");
     const blockedDelete = vi.spyOn(oauthStorage, "deleteBrowserTransaction").mockImplementationOnce(() => { throw Error("locked"); });
     expect((await log("withdraw", cookie + session)).status).toBe(503);
     blockedDelete.mockRestore();

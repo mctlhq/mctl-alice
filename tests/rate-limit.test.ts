@@ -140,19 +140,19 @@ describe("rate limits over HTTP", () => {
     expect((await withdraw("POST")).status).toBe(204);
     expect((await withdraw("POST")).status).toBe(204);
     const revoke = () => fetch(base + "/guide-event", {
-      method: "POST", headers: { ...headers, Cookie: "mctl_session=session" },
+      method: "POST", headers: { ...headers, Cookie: "__Host-alice_guide_pending=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" },
     });
     expect((await revoke()).status).toBe(204);
     expect((await revoke()).status).toBe(429);
     const query = vi.spyOn(db, "getWebSession");
     const mixed = await fetch(base + "/guide-event", {
-      method: "POST", headers: { ...headers, Cookie: "mctl_session=other", "X-Guide-Grant": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" },
+      method: "POST", headers: { ...headers, Cookie: "mctl_session=other", "X-Guide-Account": status.headers.get("x-guide-account")!, "X-Guide-Grant": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" },
     });
     expect(mixed.status).toBe(429);
     expect(db.guideStatus("other")).toBe("revoked");
     const burst = Promise.all([revoke(), revoke(), revoke()]);
     const actual = await fetch(base + "/guide-event", {
-      method: "POST", headers: { ...headers, Cookie: "mctl_session=other" },
+      method: "POST", headers: { ...headers, Cookie: "mctl_session=other", "X-Guide-Account": status.headers.get("x-guide-account")! },
     });
     expect((await burst).map(r => r.status)).toEqual([429, 429, 429]);
     expect(actual.status).toBe(429);

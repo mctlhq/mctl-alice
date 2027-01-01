@@ -118,6 +118,22 @@ describe("rate limits over HTTP", () => {
     }
   });
 
+  it("admits a newly issued grant on another replica after its shared withdrawal budget is spent", async () => {
+    const issuer = await start({ authRequired: true, rateLimits: { guide: 1 } });
+    const replica = await start({ authRequired: true, rateLimits: { withdraw: 1 } });
+    const post = (base: string, step: string, id?: string) => fetch(base + "/guide-event", {
+      method: "POST", headers: { Origin: "http://127.0.0.1", "X-Guide-Step": step,
+        "X-Guide-Source": "ru-google", "X-Guide-Grant": id ?? "none" },
+    });
+    expect((await post(issuer, "copy")).status).toBe(403);
+    const id = (await post(issuer, "grant")).headers.get("x-guide-grant")!;
+    expect(id).toMatch(/^[a-f0-9]{36}$/);
+    expect((await post(replica, "withdraw", crypto.randomUUID())).status).toBe(204);
+    const forged = id.slice(0, -1) + (id.endsWith("0") ? "1" : "0");
+    expect((await post(replica, "withdraw", forged)).status).toBe(429);
+    expect((await post(replica, "withdraw", id)).status).toBe(204);
+  });
+
   it.each(["cookie", "startup"])("preserves a live session via %s despite rotating stale cookies", async mode => {
     const open = async () => {
       const db = new OAuthStorage(":memory:");

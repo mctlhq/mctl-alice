@@ -18,7 +18,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomUUID, createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { randomUUID, randomBytes, hkdfSync, createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import {
@@ -1003,10 +1003,24 @@ export function createHttpServer(
   // It never authenticates a request. The original session is still
   // checked in storage on every status read and revocation.
   const capacityCookie = "__Host-alice_session_capacity";
-  function capacityTag(id: string, expires: string) {
+  function capacityKey(kind: "session" | "grant") {
     const ring = getKeyring();
     const key = ring.activeId ? ring.keys.get(ring.activeId)! : getEncryptionKey();
-    return createHmac("sha256", key).update(JSON.stringify(["alice:guide-capacity:v1", id, expires])).digest("hex");
+    return Buffer.from(hkdfSync("sha256", key, "", "alice:guide-capacity:v1:" + kind, 32));
+  }
+  function capacityTag(id: string, expires: string) {
+    return createHmac("sha256", capacityKey("session")).update(JSON.stringify([id, expires])).digest("hex");
+  }
+  // Carry the admission hint inside the existing 36-character grant so
+  // even pending withdrawals work on another replica without a new cookie.
+  // The tag only selects a limiter. Storage still enforces consent.
+  function grantTag(prefix: string) {
+    return createHmac("sha256", capacityKey("grant")).update(prefix).digest("hex").slice(0, 16);
+  }
+  function hasGrantCapacity(id: string) {
+    if (!/^[a-f0-9]{36}$/.test(id) || parseInt(id.slice(0, 8), 16) * 1000 <= Date.now()) return false;
+    try { return timingSafeEqual(Buffer.from(id.slice(20)), Buffer.from(grantTag(id.slice(0, 20)))); }
+    catch { return false; }
   }
   function issueCapacity(res: http.ServerResponse, id: string) {
     if (!authRequired) return;
@@ -1462,6 +1476,15 @@ export function createHttpServer(
           "registration", "registration_confirm", "view", "copy", "manual_copy"].includes(step)) {
         res.writeHead(400); res.end(); return;
       }
+      if (step === "grant") {
+        const label = req.headers["x-guide-source"];
+        if (pendingGrant || grantId || typeof label !== "string" || !/^(en|ru)-(google|other|unknown)$/.test(label)) {
+          res.writeHead(400); res.end(); return;
+        }
+      } else if (step !== "status" && step !== "withdraw" &&
+                 (!grantId || pendingGrant || !guideSource(req.headers.cookie))) {
+        res.writeHead(403); res.end(); return;
+      }
     }
     // The binding is independent of status storage and contains no
     // account state. An exhausted read budget must not disable withdrawal.
@@ -1546,7 +1569,7 @@ export function createHttpServer(
         function admit(kind: "session" | "grant", id: string) {
           const key = kind + ":" + hashToken(id);
           const secret = kind === "session" ? id : "guide-grant:" + id;
-          const known = (kind === "session" && hasCapacity(req, id)) ||
+          const known = (kind === "session" ? hasCapacity(req, id) : hasGrantCapacity(id)) ||
             ((kind === "session" ? sessionTargets : grantTargets).get(key) || 0) > Date.now() ||
             secretLookupKeys(secret).some(k => hints?.has(kind + ":" + hashToken(k)));
           const charge = known ? key : ipKey;
@@ -1566,6 +1589,10 @@ export function createHttpServer(
       const statusSession = bucket === "guideStatus" && browserId(req);
       if (bucket === "guideStatus") {
         validTokenKey = statusSession ? "session:" + hashToken(statusSession) : "guest:" + ipKey;
+      }
+      if (bucket === "guide") {
+        validTokenKey = req.headers["x-guide-step"] === "grant" ? "issue:" + ipKey :
+          grantId && hasGrantCapacity(grantId) ? "grant:" + hashToken(grantId) : "lookup:" + ipKey;
       }
       let verdict = bucket === "withdraw" ? undefined : limiter.hit(validTokenKey || ipKey);
       if (statusSession && verdict?.allowed) {
@@ -1632,9 +1659,10 @@ export function createHttpServer(
         if (pendingGrant || grantId || typeof label !== "string" || !/^(en|ru)-(google|other|unknown)$/.test(label)) {
           res.writeHead(400);
         } else {
-          const id = randomUUID();
           const expires = Date.now() + 1800000;
           try {
+            const prefix = Math.ceil(expires / 1000).toString(16).padStart(8, "0") + randomBytes(6).toString("hex");
+            const id = prefix + grantTag(prefix);
             await guideDeadline(oauthStorage.saveBrowserTransaction("guide-grant:" + id,
               JSON.stringify({ label, expires }), expires));
             rememberTarget("grant:" + hashToken(id));

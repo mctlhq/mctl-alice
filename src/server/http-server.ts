@@ -1412,6 +1412,9 @@ export function createHttpServer(
     const prior = req.headers["x-guide-grant"];
     const withdrawalIds = new Set(prior === undefined ? [grantId, pendingGrant] :
       typeof prior === "string" && /^[a-f0-9-]{36}$/.test(prior) ? [prior] : []);
+    let withdrawalSession = browserId(req);
+    let limitedWithdrawal = 0;
+    let unknownCapacity = false;
     // Reject malformed withdrawals before charging the shared IP budget.
     if (url.pathname === "/guide-event" && req.headers["x-guide-step"] === "withdraw") {
       if (req.method !== "POST" || !authRequired || req.headers.origin !== new URL(baseUrl).origin) {
@@ -1472,29 +1475,32 @@ export function createHttpServer(
         }
       }
 
-      const charges = new Set<string>();
+      const limiter = limiters[bucket];
       if (bucket === "withdraw") {
-        const session = browserId(req);
         const hints = Date.now() < startupExpiry ? await startupHints : new Set<string>();
-        function charge(kind: "session" | "grant", id: string) {
+        // Each independently revocable target owns its admission decision.
+        // Unknown targets share one IP charge per request.
+        const decisions = new Map<string, boolean>();
+        function admit(kind: "session" | "grant", id: string) {
           const key = kind + ":" + hashToken(id);
           const secret = kind === "session" ? id : "guide-grant:" + id;
           const known = (withdrawalTargets.get(key) || 0) > Date.now() ||
             secretLookupKeys(secret).some(k => hints?.has(kind + ":" + hashToken(k)));
-          charges.add(known ? key : ipKey);
+          const charge = known ? key : ipKey;
+          if (!decisions.has(charge)) {
+            const decision = limiter.hit(charge);
+            decisions.set(charge, decision.allowed);
+            if (!decision.allowed) {
+              limitedWithdrawal = Math.max(limitedWithdrawal, decision.retryAfterSec);
+              if (!known && !hints) unknownCapacity = true;
+            }
+          }
+          return decisions.get(charge);
         }
-        if (session) charge("session", session);
-        for (const id of withdrawalIds) if (id) charge("grant", id);
-        if (!hints && charges.has(ipKey) && !limiters.withdraw.peek(ipKey).allowed) {
-          res.writeHead(503, { "Retry-After": "1" }); res.end(); return;
-        }
-      } else charges.add(validTokenKey || ipKey);
-      // Check all budgets before charging any. An unrelated known grant
-      // cannot confer capacity on unverified sessions or other grants.
-      const limiter = limiters[bucket];
-      const now = Date.now();
-      const verdict = [...charges].map(key => limiter.peek(key, now)).find(v => !v.allowed);
-      if (!verdict) for (const key of charges) limiter.hit(key, now);
+        if (withdrawalSession && !admit("session", withdrawalSession)) withdrawalSession = "";
+        for (const id of withdrawalIds) if (id && !admit("grant", id)) withdrawalIds.delete(id);
+      }
+      const verdict = bucket === "withdraw" ? undefined : limiter.hit(validTokenKey || ipKey);
       if (verdict && !verdict.allowed) {
         rateLimited.inc({ bucket });
         res.writeHead(429, { "Content-Type": "application/json; charset=utf-8", "Retry-After": String(verdict.retryAfterSec), "Cache-Control": "no-store" });
@@ -1566,11 +1572,17 @@ export function createHttpServer(
             try { await guideDeadline(oauthStorage.deleteBrowserTransaction("guide-grant:" + id)); }
             catch { incomplete = true; }
           }
-          const session = browserId(req);
+          const session = withdrawalSession;
           const revoked = session && await guideDeadline(oauthStorage.revokeGuideAttribution(session), 3200);
           // A revoked row cannot be claimed again. Expiry also removes the
           // temporary registration if this best-effort cleanup fails.
           if (revoked) void pendingRegistration.delete(session).catch(() => {});
+          if (limitedWithdrawal) {
+            rateLimited.inc({ bucket: "withdraw" });
+            res.writeHead(incomplete || unknownCapacity ? 503 : 429, { "Retry-After": String(limitedWithdrawal), "Cache-Control": "no-store" });
+            res.end();
+            return;
+          }
           if (incomplete) throw Error("Grant removal incomplete");
           // No transaction or database connection is held during the drain.
           await new Promise(resolve => setTimeout(resolve, GUIDE_WINDOW_MS + 300));

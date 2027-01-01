@@ -291,6 +291,14 @@
       previousWithdrawal = previousWithdrawal || !!withdrawalVersion() || withdrawalPending;
       try { window.localStorage.removeItem(reservationKey); } catch (_) {}
       try { window.localStorage.removeItem(revisionKey); } catch (_) {}
+      // Remember the pre-withdrawal target before another tab can
+      // publish under the new baseline. A failed read is never absence.
+      var originalGrant;
+      var originalRead = false;
+      try {
+        originalGrant = readGuideCookie()?.split(".")[1] || pendingGrant();
+        originalRead = true;
+      } catch (_) {}
       var attempt = markWithdrawal();
       if (!attempt) attempt = markWithdrawal();
       var oldGrant;
@@ -302,9 +310,16 @@
         // Read after cancellation to include a writer which completed
         // during the click. A newer revision, checked after reading the
         // cookie, belongs to a later opt-in and must survive.
-        var captured = readGuideCookie()?.split(".")[1];
-        oldGrant = (attempt && sharedRevision(false) ? undefined : captured) || pendingGrant();
-        capturedTarget = true;
+        oldGrant = originalGrant;
+        capturedTarget = originalRead;
+        if (!oldGrant) {
+          var captured = readGuideCookie()?.split(".")[1];
+          var revision = window.localStorage.getItem(revisionKey);
+          if (attempt && withdrawalVersion() === attempt && !revision) {
+            oldGrant = captured || pendingGrant();
+            capturedTarget = true;
+          }
+        }
       } catch (_) { /* An unreadable grant cannot confirm withdrawal. */ }
       function clearGrant(acknowledged) {
         // Two absent values do not identify a credential. In particular,
@@ -321,8 +336,11 @@
       var sequence = ++latestWithdrawal;
       function removeGrant() {
         if (sequence !== latestWithdrawal || attempt !== withdrawalVersion()) return;
-        if (attempt && sharedRevision(false)) return;
-        try { window.localStorage.removeItem(revisionKey); } catch (_) {}
+        try {
+          var revision = window.localStorage.getItem(revisionKey);
+          if (attempt && revision && revision.startsWith(attempt + ":")) return;
+          window.localStorage.removeItem(revisionKey);
+        } catch (_) { return; }
         try {
           if (!oldGrant || readGuideCookie()?.split(".")[1] !== oldGrant) return;
           if (!pendingGrant()) {

@@ -149,13 +149,13 @@ describe("rate limits over HTTP", () => {
       method: "POST", headers: { ...headers, Cookie: "mctl_session=other", "X-Guide-Grant": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" },
     });
     expect(mixed.status).toBe(429);
-    expect(db.guideStatus("other")).toBe("none");
+    expect(db.guideStatus("other")).toBe("revoked");
     const burst = Promise.all([revoke(), revoke(), revoke()]);
     const actual = await fetch(base + "/guide-event", {
       method: "POST", headers: { ...headers, Cookie: "mctl_session=other" },
     });
     expect((await burst).map(r => r.status)).toEqual([429, 429, 429]);
-    expect(actual.headers.get("x-guide-withdrawal")).toBe("account");
+    expect(actual.status).toBe(429);
     expect(db.guideStatus("other")).toBe("revoked");
     expect(query).not.toHaveBeenCalled();
   });

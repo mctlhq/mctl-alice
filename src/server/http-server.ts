@@ -1325,14 +1325,12 @@ export function createHttpServer(
 
     const grantId = /(?:^|;\s*)__Host-alice_guide_v2=(?:ru|en)-(?:google|other|unknown)\.([a-f0-9-]{36})(?=;|$)/.exec(req.headers.cookie || "")?.[1];
     const pendingGrant = /(?:^|;\s*)__Host-alice_guide_pending=([a-f0-9-]{36})(?=;|$)/.exec(req.headers.cookie || "")?.[1];
-    async function activeSource(strict = false) {
+    async function activeSource() {
       const label = guideSource(req.headers.cookie);
       if (!label || !grantId || pendingGrant) return undefined;
-      try {
-        const raw = await guideDeadline(oauthStorage.getBrowserTransaction("guide-grant:" + grantId));
-        const grant = raw && JSON.parse(raw);
-        if (grant && grant.expires > Date.now() && grant.label === label) return label;
-      } catch (error) { if (strict) throw error; }
+      const raw = await guideDeadline(oauthStorage.getBrowserTransaction("guide-grant:" + grantId));
+      const grant = raw && JSON.parse(raw);
+      if (grant && grant.expires > Date.now() && grant.label === label) return label;
       return undefined;
     }
     function guideFormBinding(flow: string, returnTo: string) {
@@ -1433,7 +1431,7 @@ export function createHttpServer(
       let source: GuideSource | undefined;
       if (authRequired && req.headers.origin === new URL(baseUrl).origin &&
           step !== "withdraw" && step !== "status" && step !== "grant") {
-        try { source = await activeSource(true); }
+        try { source = await activeSource(); }
         catch { res.writeHead(503); res.end(); return; }
       }
       if (!authRequired || req.headers.origin !== new URL(baseUrl).origin ||
@@ -2492,7 +2490,11 @@ export function createHttpServer(
       const state = randomUUID();
       const browser = randomUUID();
       const returnTo = loginReturnPath();
-      const candidate = authRequired && req.method === "POST" ? await activeSource() : undefined;
+      // Carry a provisional claim only. The event endpoints perform the
+      // authoritative grant read and can return a retryable 503. A login
+      // or callback cannot be replayed when optional storage is busy.
+      const candidate = authRequired && grantId && !pendingGrant && req.method === "POST"
+        ? guideSource(req.headers.cookie) : undefined;
       const flow = url.searchParams.get("guide_flow") ?? "";
       const guidedPost = req.method === "POST" && req.headers.origin === new URL(baseUrl).origin &&
         url.searchParams.get("guide_submit") === "1";
@@ -2600,7 +2602,8 @@ export function createHttpServer(
         await loginTransactions.delete(state!);
         loginReturnTo = transaction.returnTo;
         loginFlow = transaction.flow;
-        loginGuide = authRequired && transaction.guide && transaction.grantId === grantId && await activeSource() === transaction.guide ? transaction.guide : undefined;
+        loginGuide = authRequired && grantId && !pendingGrant && transaction.grantId === grantId
+          ? confirmedGuideSource(transaction.guide, req.headers.cookie) : undefined;
       }
       const isPending = Boolean(state && await oauthStorage.getPendingAuth(state));
 

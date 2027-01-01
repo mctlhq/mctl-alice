@@ -98,6 +98,7 @@ describe("/auth/callback code exchange persistence", () => {
       method: "POST", headers: { origin, "X-Guide-Step": "grant", "X-Guide-Source": "ru-google" },
     });
     const cookie = "__Host-alice_guide_v2=ru-google." + grant.headers.get("x-guide-grant");
+    const read = vi.spyOn(storage, "getBrowserTransaction");
     for (const first of [true, false]) {
       const page = await realFetch(origin + "/auth/login", { headers: { cookie, accept: "text/html" } });
       const flow = (await page.text()).match(/data-flow="([^"]+)"/)![1];
@@ -111,6 +112,7 @@ describe("/auth/callback code exchange persistence", () => {
       });
       expect(result.status).toBe(first && !failed ? 200 : 302);
       if (first && !failed) {
+        expect(read.mock.calls.some(([key]) => key.startsWith("guide-grant:"))).toBe(false);
         expect(await result.text()).toContain('data-flow="' + flow + '"');
         const session = result.headers.get("set-cookie")!.split(";")[0];
         // Both transport and database latency consume the grant budget.

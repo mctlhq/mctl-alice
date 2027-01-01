@@ -41,12 +41,13 @@
       return value && value.startsWith(withdrawalVersion() + ":") ? value : null;
     } catch (_) { return null; }
   }
-  function activeGuideCookie() {
-    try {
+  function readGuideCookie() {
       return document.cookie.split(/;\s*/).find(function (entry) {
         return /^__Host-alice_guide_v2=(en|ru)-(google|other|unknown)\.[a-f0-9-]{36}$/.test(entry);
       });
-    } catch (_) { return undefined; }
+  }
+  function activeGuideCookie() {
+    try { return readGuideCookie(); } catch (_) { return undefined; }
   }
   var viewAttempted = false;
   async function countGuideStep(step, original) {
@@ -274,12 +275,12 @@
     async function withdrawGuide() {
       withdrawn = true;
       invalidateAccount();
-      var oldGrant = activeGuideCookie()?.split(".")[1];
+      var oldGrant;
       // Keep a revocation-only retry cookie if the keepalive fails or
       // this tab closes. The server never accepts it for attribution.
       var backedUp = false;
       try {
-        oldGrant = oldGrant || pendingGrant();
+        oldGrant = readGuideCookie()?.split(".")[1] || pendingGrant();
         if (oldGrant && !pendingGrant()) {
           document.cookie = pendingName + oldGrant + "; Max-Age=1800; Path=/; Secure; SameSite=Lax";
         }
@@ -342,7 +343,7 @@
         // Read the raw key here. The analytics helper intentionally treats
         // unreadable grants as absent, which cannot establish removal.
         if (result.status !== 204 || window.localStorage.getItem(revisionKey)) return;
-        if (activeGuideCookie() && activeGuideCookie()?.split(".")[1] === oldGrant) clearGrant(true);
+        if (oldGrant && readGuideCookie()?.split(".")[1] === oldGrant) clearGrant(true);
         if (oldGrant && pendingGrant() === oldGrant) {
           document.cookie = pendingName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
         }

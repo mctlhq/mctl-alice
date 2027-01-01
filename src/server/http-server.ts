@@ -1449,17 +1449,20 @@ export function createHttpServer(
         } catch {
           res.writeHead(503);
         }
-      } else if (source && step === "login_confirm") {
-        const receipt = req.headers["x-guide-flow"];
+      } else if (source && (step === "login_confirm" || step === "view" || step === "copy" || step === "manual_copy")) {
+        const login = step === "login_confirm";
+        const receipt = req.headers[login ? "x-guide-flow" : "x-guide-window"];
         const until = Date.now() + 400;
         try {
           const raw = typeof receipt === "string" && /^[a-f0-9-]{36}$/.test(receipt) &&
             await guideDeadline(oauthStorage.consumeGuideForm?.("event:" + receipt));
           const event = raw && JSON.parse(raw);
-          if (event && event.source === source && Date.now() < Math.min(event.expires, until) &&
-              !res.destroyed && !req.aborted &&
-              (event.observation === "oauth_start" || event.observation === "oauth_lookup_error")) {
-            guideSteps.inc({ source, step: event.observation });
+          const valid = event && (login
+            ? event.observation === "oauth_start" || event.observation === "oauth_lookup_error"
+            : event.observation === "guide");
+          if (valid && event.source === source && Date.now() < Math.min(event.expires, until) &&
+              !res.destroyed && !req.aborted) {
+            guideSteps.inc({ source, step: login ? event.observation : step });
             res.writeHead(204);
           } else res.writeHead(403);
         } catch { res.writeHead(503); }
@@ -1509,20 +1512,17 @@ export function createHttpServer(
           res.writeHead(503);
         }
       } else if (source && step === "window") {
-        // A stateless server time sample, never a browser identifier.
-        // The script rechecks the original grant after the round trip.
-        res.writeHead(204, { "Cache-Control": "no-store", "X-Guide-Window": String(Date.now()) });
-      } else if (!source || step !== "view" && step !== "copy" && step !== "manual_copy") {
-        res.writeHead(400);
+        // A single-use receipt carries no browser ID. Its server-side
+        // expiry cannot be extended by changing a client timestamp.
+        const id = randomUUID();
+        const expires = Date.now() + GUIDE_WINDOW_MS;
+        try {
+          await guideDeadline(oauthStorage.saveBrowserTransaction("guide-form:event:" + id,
+            JSON.stringify({ source, observation: "guide", expires }), expires));
+          res.writeHead(204, { "Cache-Control": "no-store", "X-Guide-Window": id });
+        } catch { res.writeHead(503); }
       } else {
-        const issued = Number(req.headers["x-guide-window"]);
-        const age = Date.now() - issued;
-        if (!Number.isSafeInteger(issued) || age < 0 || age >= GUIDE_WINDOW_MS) {
-          res.writeHead(403);
-        } else {
-          guideSteps.inc({ source, step });
-          res.writeHead(204);
-        }
+        res.writeHead(400);
       }
       res.end();
       return;

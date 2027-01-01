@@ -39,10 +39,14 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     })).status).toBe(400);
     expect(count("copy")).toBe(copy);
     expect(count("untrusted")).toBe(0);
-    expect((await log("copy")).status).toBe(204);
+    const issue = async () => (await log("window")).headers.get("x-guide-window")!;
+    expect((await log("copy")).status).toBe(403); // Client timestamp
+    const ticket = await issue();
+    expect((await log("copy", cookie, origin, ticket)).status).toBe(204);
+    expect((await log("copy", cookie, origin, ticket)).status).toBe(403);
     expect(count("copy")).toBe(copy + 1);
     const issued = (await log("window")).headers.get("x-guide-window")!;
-    expect(Number(issued)).toBeGreaterThan(0);
+    expect(issued).toMatch(/^[a-f0-9-]{36}$/);
     const withdrawal = await log("withdraw");
     for (const step of ["view", "copy", "manual_copy"]) {
       expect((await log(step, cookie, origin, issued)).status).toBe(403);
@@ -50,7 +54,7 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     expect(withdrawal.headers.get("x-guide-withdrawal")).toBe("browser");
     expect(withdrawal.headers.has("set-cookie")).toBe(false);
     const manual = count("manual_copy");
-    await log("manual_copy");
+    await log("manual_copy", cookie, origin, await issue());
     expect(count("manual_copy")).toBe(manual + 1);
     const oauth = count("oauth_start");
     const url = base + "/oauth/authorize?" + new URLSearchParams({

@@ -82,6 +82,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
   await change();
   expect(input.checked).toBe(mode === "allowed");
   expect(cookie).toBe(mode === "allowed" ? "__Host-alice_guide_v2=ru-google" : "");
+  expect(cookie).not.toContain("__Host-alice_guide=");
   if (mode === "allowed") {
     cookie = "";
     tick();

@@ -145,6 +145,11 @@ describe("rate limits over HTTP", () => {
     expect((await revoke()).status).toBe(204);
     expect((await revoke()).status).toBe(429);
     const query = vi.spyOn(db, "getWebSession");
+    const mixed = await fetch(base + "/guide-event", {
+      method: "POST", headers: { ...headers, Cookie: "mctl_session=other", "X-Guide-Grant": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" },
+    });
+    expect(mixed.status).toBe(429);
+    expect(db.guideStatus("other")).toBe("none");
     const burst = Promise.all([revoke(), revoke(), revoke()]);
     const actual = await fetch(base + "/guide-event", {
       method: "POST", headers: { ...headers, Cookie: "mctl_session=other" },

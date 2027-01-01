@@ -305,10 +305,6 @@
         var captured = readGuideCookie()?.split(".")[1];
         oldGrant = (attempt && sharedRevision(false) ? undefined : captured) || pendingGrant();
         capturedTarget = true;
-        if (oldGrant && !pendingGrant()) {
-          document.cookie = pendingName + oldGrant + "; Max-Age=1800; Path=/; Secure; SameSite=Lax";
-        }
-        backedUp = !oldGrant || pendingGrant() === oldGrant;
       } catch (_) { /* An unreadable grant cannot confirm withdrawal. */ }
       function clearGrant(acknowledged) {
         // Two absent values do not identify a credential. In particular,
@@ -327,7 +323,12 @@
         if (sequence !== latestWithdrawal || attempt !== withdrawalVersion()) return;
         if (attempt && sharedRevision(false)) return;
         try { window.localStorage.removeItem(revisionKey); } catch (_) {}
-        if (activeGuideCookie()) clearGrant();
+        if (!oldGrant || readGuideCookie()?.split(".")[1] !== oldGrant) return;
+        if (oldGrant && !pendingGrant()) {
+          document.cookie = pendingName + oldGrant + "; Max-Age=1800; Path=/; Secure; SameSite=Lax";
+        }
+        backedUp = !oldGrant || pendingGrant() === oldGrant;
+        clearGrant();
       }
       var removal;
       try {

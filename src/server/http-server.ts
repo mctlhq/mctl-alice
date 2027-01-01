@@ -1000,10 +1000,24 @@ export function createHttpServer(
   // One independent startup read warms the limiter after a rollout.
   // Arbitrary withdrawal requests can never schedule database lookups
   // before admission. These are capacity hints, never authentication.
-  const startupHints = authRequired && oauthStorage.guideCapacitySnapshot
-    ? guideDeadline(oauthStorage.guideCapacitySnapshot(), 1000).catch(() => new Set<string>())
-    : Promise.resolve(new Set<string>());
   const startupExpiry = Date.now() + 1800000;
+  let warming = true;
+  let retryWarmup: ReturnType<typeof setTimeout> | undefined;
+  async function warmHints(delay = 1000): Promise<Set<string> | null> {
+    if (!authRequired || !oauthStorage.guideCapacitySnapshot) return new Set();
+    try {
+      return await guideDeadline(oauthStorage.guideCapacitySnapshot(), 1000);
+    } catch {
+      if (warming && Date.now() + delay < startupExpiry) {
+        retryWarmup = setTimeout(() => {
+          startupHints = warmHints(Math.min(delay * 2, 30000));
+        }, delay);
+        retryWarmup.unref();
+      }
+      return null;
+    }
+  }
+  let startupHints = warmHints();
   const tokenLookupLimit = options.tokenLookupLimit ?? (Number.parseInt(process.env.RATE_LIMIT_TOKEN_LOOKUP || "", 10) || DEFAULT_TOKEN_LOOKUP_LIMIT);
   const tokenLookupLimiter = new RateLimiter({ limit: tokenLookupLimit, windowMs: 60_000 });
   const proxyHops = options.trustProxyHops ?? trustProxyHopsFromEnv();
@@ -1452,29 +1466,30 @@ export function createHttpServer(
         }
       }
 
+      const charges = new Set<string>();
       if (bucket === "withdraw") {
         const session = browserId(req);
-        const ids = withdrawalIds;
-        const keys = [session && "session:" + hashToken(session),
-          ...Array.from(ids, id => id && "grant:" + hashToken(id))];
-        validTokenKey = keys.find(k => k && (withdrawalTargets.get(k) || 0) > Date.now()) || null;
-        if (!validTokenKey && Date.now() < startupExpiry) {
-          const hints = await startupHints;
-          const known = (kind: string, value: string) =>
-            secretLookupKeys(value).some(k => hints.has(kind + ":" + hashToken(k)));
-          if (session && known("session", session)) validTokenKey = "session:" + hashToken(session);
-          else for (const id of ids) {
-            if (id && known("grant", "guide-grant:" + id)) {
-              validTokenKey = "grant:" + hashToken(id);
-              break;
-            }
-          }
+        const hints = Date.now() < startupExpiry ? await startupHints : new Set<string>();
+        function charge(kind: "session" | "grant", id: string) {
+          const key = kind + ":" + hashToken(id);
+          const secret = kind === "session" ? id : "guide-grant:" + id;
+          const known = (withdrawalTargets.get(key) || 0) > Date.now() ||
+            secretLookupKeys(secret).some(k => hints?.has(kind + ":" + hashToken(k)));
+          charges.add(known ? key : ipKey);
         }
-      }
-      const verdict = validTokenKey
-        ? limiters[bucket].hit(validTokenKey)
-        : limiters[bucket].hit(ipKey);
-      if (!verdict.allowed) {
+        if (session) charge("session", session);
+        for (const id of withdrawalIds) if (id) charge("grant", id);
+        if (!hints && charges.has(ipKey) && !limiters.withdraw.peek(ipKey).allowed) {
+          res.writeHead(503, { "Retry-After": "1" }); res.end(); return;
+        }
+      } else charges.add(validTokenKey || ipKey);
+      // Check all budgets before charging any. An unrelated known grant
+      // cannot confer capacity on unverified sessions or other grants.
+      const limiter = limiters[bucket];
+      const now = Date.now();
+      const verdict = [...charges].map(key => limiter.peek(key, now)).find(v => !v.allowed);
+      if (!verdict) for (const key of charges) limiter.hit(key, now);
+      if (verdict && !verdict.allowed) {
         rateLimited.inc({ bucket });
         res.writeHead(429, { "Content-Type": "application/json; charset=utf-8", "Retry-After": String(verdict.retryAfterSec), "Cache-Control": "no-store" });
         res.end(JSON.stringify(
@@ -3208,6 +3223,8 @@ export function createHttpServer(
     publicStats.stop();
     unregisterSseStreams();
     retention?.stop();
+    warming = false;
+    clearTimeout(retryWarmup);
     expiredRecords?.stop();
     watchdog?.stop();
     if (!options.storage) void telemetryStorage.close();

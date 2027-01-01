@@ -119,6 +119,25 @@ describe("rate limits over HTTP", () => {
     }
   });
 
+  it("allows account withdrawal with the binding on a throttled status response", async () => {
+    const base = await start({ authRequired: true, rateLimits: { guideStatus: 1 } });
+    const db = servers.at(-1)!.storage;
+    db.saveUser({ id: "target", yandexUid: "target", createdAt: 1, updatedAt: 1 });
+    db.saveWebSession("live", "target", Date.now() + 60000);
+    const status = (session: string) => fetch(base + "/guide-status", {
+      method: "POST", headers: { Origin: "http://127.0.0.1", "X-Guide-Step": "status", Cookie: "mctl_session=" + session },
+    });
+    expect((await status("expired")).status).toBe(204);
+    const limited = await status("live");
+    expect(limited.status).toBe(429);
+    const result = await fetch(base + "/guide-event", {
+      method: "POST", headers: { Origin: "http://127.0.0.1", "X-Guide-Step": "withdraw",
+        Cookie: "mctl_session=live", "X-Guide-Account": limited.headers.get("x-guide-account")! },
+    });
+    expect(result.headers.get("x-guide-withdrawal")).toBe("account");
+    expect(db.guideStatus("live")).toBe("revoked");
+  });
+
   it("limits guide events independently of withdrawals", async () => {
     const base = await start({ authRequired: true, rateLimits: { guide: 1, guideStatus: 1, withdraw: 1 } });
     const db = servers.at(-1)!.storage;

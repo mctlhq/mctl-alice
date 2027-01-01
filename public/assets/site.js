@@ -135,11 +135,11 @@
         // Invalidate previously queued grants even when localStorage is full.
         try {
           if (value) {
-            var before = window.localStorage.getItem(withdrawalKey) || "";
-            if (before && !/^![a-f0-9-]{16}$/.test(before)) return null;
+            // Write before reading localStorage: both its getter and
+            // setter can throw while the cookie jar remains writable.
             document.cookie = "__Host-alice_retry=" + value + "; Max-Age=2592000; Path=/; Secure; SameSite=Lax";
             var stored = withdrawalVersion();
-            if (stored === before + "~" + value) return stored;
+            if (stored && stored.endsWith("~" + value)) return stored;
           }
         } catch (_) {}
         return null;
@@ -152,8 +152,8 @@
     var retryText = warning && warning.textContent;
     var accountMismatch = false;
     var accountRetryText = document.documentElement.lang === "ru"
-      ? "Аккаунт сменился или его не удалось проверить. Войдите в исходный аккаунт и повторите отзыв. Для другой сессии используйте отдельную кнопку ниже."
-      : "Account changed or could not be verified. Sign in to the original account and retry. Use the separate button below to target a different session.";
+      ? "Аккаунт сменился или сессия устарела. После повторного входа проверьте, что открыт исходный аккаунт, и нажмите «Отозвать для текущего аккаунта». Обычный повтор действует только для прежней сессии."
+      : "Account or session changed. After signing back in, verify the original account and choose “Withdraw for the current account”. A normal retry only applies to the previous session.";
     var retry = document.getElementById("guide-withdraw-retry");
     var withdrawalStatus = document.getElementById("guide-withdraw-status");
     var locks = window.navigator && window.navigator.locks;
@@ -234,10 +234,8 @@
         var current = storedGrant && storedGrant.startsWith(version + ":") ? storedGrant : null;
         var active = activeGuideCookie()?.split(".")[1];
         if (current && current !== blockedMarker && active && active !== blockedGrant && !stopped()) {
-          if (withdrawn) {
-            accountMismatch = false;
-            retrySnapshot = undefined;
-          }
+          // A browser grant from another tab does not retarget a retry.
+          if (withdrawn) accountMismatch = false;
           if (withdrawalPending) previousWithdrawal = true;
           withdrawalPending = false;
           withdrawn = false;

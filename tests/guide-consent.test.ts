@@ -464,6 +464,10 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   expect(first.result.hidden).toBe(true);
   expect(other.input.checked).toBe(true);
   expect(other.result.hidden).toBe(true);
+  mismatch = true;
+  first.input.checked = false;
+  await first.handlers.change();
+  expect(bound).toBe("binding-A");
 });
 
 it.each(["active", "revoked"])("reads current account state after fallback cookies expire (%s)", async status => {

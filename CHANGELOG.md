@@ -3,6 +3,70 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.37.0](https://github.com/mctlhq/mctl-alice/compare/2.36.0...2.37.0) (2027-01-01)
+
+
+### Features
+
+* **metrics:** isolate opt-in guide analytics and withdrawal handling ([154d8c7](https://github.com/mctlhq/mctl-alice/commit/154d8c74fb661bd9be789d83bff028a621a60cc7))
+
+
+### Bug Fixes
+
+* **analytics:** attempt each withdrawal independently and handle unavailable writers ([e4f1d03](https://github.com/mctlhq/mctl-alice/commit/e4f1d03acb694758198cf24b749d2ac41cf3444a))
+* **analytics:** avoid shared lookup lockouts and recover controls after storage outages ([bf59b6a](https://github.com/mctlhq/mctl-alice/commit/bf59b6a1197eed1da3340eee607c4b3b03be837e))
+* **analytics:** batch cold withdrawal verification and preserve newer browser revisions ([30d1fa6](https://github.com/mctlhq/mctl-alice/commit/30d1fa68b89cb6c75b4edafbf9384fcdf4cbd53d))
+* **analytics:** bind account withdrawal to the displayed session and verify acknowledgment scope ([db9296a](https://github.com/mctlhq/mctl-alice/commit/db9296aac4bdb08a907f0f30a671d21f405f2b85))
+* **analytics:** bound delayed guide events with a server-issued time window ([cd8bb36](https://github.com/mctlhq/mctl-alice/commit/cd8bb36e55cf6af6ed632de27d9072cdeeac558c))
+* **analytics:** confirm OAuth observations only after browser revalidation ([745a35e](https://github.com/mctlhq/mctl-alice/commit/745a35ef747dbb4992869951cdc6cc429399ee72))
+* **analytics:** consume login forms once and invalidate pre-reservation grants ([e83a7b2](https://github.com/mctlhq/mctl-alice/commit/e83a7b206dfe70ae77a6c4c302f74f0210c7a3fd))
+* **analytics:** drain login measurements and separate account checks from past withdrawals ([9914fc9](https://github.com/mctlhq/mctl-alice/commit/9914fc980cd92a1cff3129ff8a3a585cb1b3c78a))
+* **analytics:** enforce withdrawal limits before storage and serialize cookie cleanup ([0ef2e5d](https://github.com/mctlhq/mctl-alice/commit/0ef2e5dddc465d06cf1f39ad5d12d4c4dff22e4a))
+* **analytics:** expire delayed login confirmations before acknowledging withdrawal ([489ee16](https://github.com/mctlhq/mctl-alice/commit/489ee16b89c3048055d83dd224e2de93462c43ec))
+* **analytics:** honor captured withdrawal targets and refresh cold admission snapshots ([18305e8](https://github.com/mctlhq/mctl-alice/commit/18305e89996bb0ac4149de9b0ec8c5f3c1b77bc4))
+* **analytics:** isolate signup from counter storage and skip empty withdrawal work ([98577b2](https://github.com/mctlhq/mctl-alice/commit/98577b27c14a96facfd5a584939c23a410f47bfa))
+* **analytics:** isolate throttled targets and capture grants before advancing consent ([bcbb04f](https://github.com/mctlhq/mctl-alice/commit/bcbb04f0c851d44e81f44f1cd01c646cda5e6a15))
+* **analytics:** pace unverified lookups and synchronize replacement grants ([7d26ab1](https://github.com/mctlhq/mctl-alice/commit/7d26ab1b52b99cee3038dc187ede08ef40deeefe))
+* **analytics:** pin retry targets and separate signed-out status traffic ([ee6ec0a](https://github.com/mctlhq/mctl-alice/commit/ee6ec0ad7d5537897abe748f11112e87cda7e777))
+* **analytics:** preserve retry ownership across tabs and prove throttled withdrawal ([562dd69](https://github.com/mctlhq/mctl-alice/commit/562dd69c48df3d5b2560d58cdbc37f315001f87c))
+* **analytics:** preserve unreadable grants and defer validation to retryable events ([806782e](https://github.com/mctlhq/mctl-alice/commit/806782e179d16c274c7f2beec089f2130fcbd26c))
+* **analytics:** prevent ambient cookie fallback and bound capacity warmup retries ([ec76737](https://github.com/mctlhq/mctl-alice/commit/ec76737bb5c1d09b4eb4b73dd394ca4df2d145d7))
+* **analytics:** protect live status and withdrawal capacity across replicas ([9c5f347](https://github.com/mctlhq/mctl-alice/commit/9c5f3470cb1492498760d64bc3b2b84662962155))
+* **analytics:** release completed lookup slots and superseded withdrawal state ([f32d20f](https://github.com/mctlhq/mctl-alice/commit/f32d20febd3203aedbd4d19f8c115bfc0267b9c8))
+* **analytics:** report ambiguous form consumption and missing storage support ([f6646fb](https://github.com/mctlhq/mctl-alice/commit/f6646fb03810886f52c8523cfaea97a294170c6b))
+* **analytics:** require live script consent for login and retain offline withdrawal guidance ([0bf245e](https://github.com/mctlhq/mctl-alice/commit/0bf245e4d39377969f7951a5f9293fbaa1cabaf8))
+* **analytics:** require single-use server receipts for guide counters ([b8d76f2](https://github.com/mctlhq/mctl-alice/commit/b8d76f297a171722c1d94d51080fcbda76be060d))
+* **analytics:** reserve withdrawal capacity by verified target and preserve proof lifetime ([82b87a9](https://github.com/mctlhq/mctl-alice/commit/82b87a96169bb37c3111539be24e836d20ac42d6))
+* **analytics:** retain manual revocation retries and distinguish busy grant lookups ([10629f1](https://github.com/mctlhq/mctl-alice/commit/10629f1fb73c8496f4c5f41c2e4362bc5f3d4092))
+* **analytics:** retain session binding across blur and isolate guide status capacity ([efbd190](https://github.com/mctlhq/mctl-alice/commit/efbd190dc8673bf78c4873b9c2850e786af07111))
+* **analytics:** retry transient form contention and protect withdrawal capacity ([57a3e80](https://github.com/mctlhq/mctl-alice/commit/57a3e80380fe253d27b16b384d33c68e91398d85))
+* **analytics:** revoke temporary server grants and reject stale consent cookies ([11788c9](https://github.com/mctlhq/mctl-alice/commit/11788c9c1e747488f2ad4ece1a372707b707f19a))
+* **analytics:** separate status reads from explicit retry targeting and preserve withdrawal access ([239d1f0](https://github.com/mctlhq/mctl-alice/commit/239d1f07793ccddf7379ead06a1f78a2509f7d57))
+* **analytics:** share overflow verification and cancel old publishers before version changes ([ae878d3](https://github.com/mctlhq/mctl-alice/commit/ae878d3595bb112d80cbac64f38eb5793bbc8904))
+* **analytics:** surface form storage outages and reject event bodies before lookup ([31abe26](https://github.com/mctlhq/mctl-alice/commit/31abe26bee35fe7dbe79ea7c7ff6ef658768710b))
+* **analytics:** validate status before admission and isolate stale session reads ([548fefb](https://github.com/mctlhq/mctl-alice/commit/548fefb592872e1158c3a2032fb8b4dee00f5599))
+* **analytics:** verify each revocation budget and serialize retry cookie writes ([73488ff](https://github.com/mctlhq/mctl-alice/commit/73488ff449cd63e7618bc63afa897a73e7fdb6a0))
+* **auth:** disable duplicate fallback navigation and read guide status atomically ([af4b693](https://github.com/mctlhq/mctl-alice/commit/af4b693026bcf18e60ecf6253e1ae7ce9dd82662))
+* **auth:** preserve login budget during guide checks and skip saturated pools ([f182742](https://github.com/mctlhq/mctl-alice/commit/f1827421b95ebaa691358d7af1ae386c75309204))
+* **auth:** submit guided login once without a competing timeout redirect ([0e1c043](https://github.com/mctlhq/mctl-alice/commit/0e1c043d5fb3d09cb81e69f945de2108d7516d9c))
+* **metrics:** bound PostgreSQL account and session operations on guide routes ([8a3cd02](https://github.com/mctlhq/mctl-alice/commit/8a3cd025a5fd8a7314816ec6f59bd90adde88f0d))
+* **metrics:** confirm account withdrawal only for an updated session owner ([8b1f81c](https://github.com/mctlhq/mctl-alice/commit/8b1f81c25278c47a1ee82f4368483e960e559ec0))
+* **metrics:** limit guide traffic independently and bound registration queries ([81fbf57](https://github.com/mctlhq/mctl-alice/commit/81fbf57711c2e39328927bebfba8247910d64219))
+* **metrics:** separate account withdrawal status from browser consent and bound database work ([f9100fc](https://github.com/mctlhq/mctl-alice/commit/f9100fc6c95bbca4874fd0539563bb9e565103d0))
+* **web:** cancel in-flight publishers before clearing the guide cookie ([340bdc6](https://github.com/mctlhq/mctl-alice/commit/340bdc6888ab4e56e17012768ff28c9c6bc16d21))
+* **web:** cancel pending grants synchronously and defer the login fallback link ([1608ef7](https://github.com/mctlhq/mctl-alice/commit/1608ef75704117383359463605da49fe4c70e540))
+* **web:** close admission before draining consent readers with read-only cookies ([fa8aa2c](https://github.com/mctlhq/mctl-alice/commit/fa8aa2c215961f69327272d553a61cf7fa13a16a))
+* **web:** isolate guide admission and honor fresh grants across replicas ([175c31d](https://github.com/mctlhq/mctl-alice/commit/175c31d02a3277bfee72dde0e77b437c3a25d9cb))
+* **web:** never expire an uncaptured consent cookie ([a54b232](https://github.com/mctlhq/mctl-alice/commit/a54b232f1096205e87c0dc4038aac3643ef38af0))
+* **web:** preserve withdrawal on storage failure and across SQLite upgrades ([b9cf78f](https://github.com/mctlhq/mctl-alice/commit/b9cf78f994629eb5510e8c6750cc13676194a626))
+* **web:** require a verified withdrawal marker before showing confirmation ([3a32aa5](https://github.com/mctlhq/mctl-alice/commit/3a32aa5c9ac299757a3b7206f07172075ff3bdfd))
+* **web:** require confirmed form consumption for signup attribution and cap aggregate traffic ([d7db119](https://github.com/mctlhq/mctl-alice/commit/d7db119c095022d204bbff965ede60025ef6c2cb))
+* **web:** require issued grants for login forms and drop replayed claims ([c6fa4b9](https://github.com/mctlhq/mctl-alice/commit/c6fa4b9546db829204ad8bc76d7a18cee058d9d0))
+* **web:** serialize grant removal with event dispatch and handle duplicate session hashes ([6d5d914](https://github.com/mctlhq/mctl-alice/commit/6d5d9141dbceb7608f1b01559025692fbf853783))
+* **web:** serialize withdrawal revisions and disable fallback before waiting for consent ([a362966](https://github.com/mctlhq/mctl-alice/commit/a362966b73ccb38706a9a2379adb3c79a72e75f7))
+* **web:** validate withdrawal before clearing alerts and expire account snapshots ([48cf4c9](https://github.com/mctlhq/mctl-alice/commit/48cf4c91cc9ccfd1e7b02559e1a0d24db811c17b))
+* **web:** verify grant removal and clear obsolete cross-tab confirmations ([a56f200](https://github.com/mctlhq/mctl-alice/commit/a56f200eaf30f79096ecda8e025a637a2c669321))
+
 ## [2.36.0](https://github.com/mctlhq/mctl-alice/compare/2.35.0...2.36.0) (2026-12-31)
 
 

@@ -1026,6 +1026,7 @@ export function createHttpServer(
   }
   let startupHints = warmHints();
   const tokenLookupLimit = options.tokenLookupLimit ?? (Number.parseInt(process.env.RATE_LIMIT_TOKEN_LOOKUP || "", 10) || DEFAULT_TOKEN_LOOKUP_LIMIT);
+  const statusLookups = new RateLimiter({ limit: Math.max(120, limits.guideStatus * 2) });
   const tokenLookupLimiter = new RateLimiter({ limit: tokenLookupLimit, windowMs: 60_000 });
   const proxyHops = options.trustProxyHops ?? trustProxyHopsFromEnv();
   const ipHeader = (options.clientIpHeader ?? clientIpHeaderFromEnv()).toLowerCase();
@@ -1419,6 +1420,15 @@ export function createHttpServer(
     function accountSnapshot(salt: string, session: string) {
       return salt + "." + hashToken(JSON.stringify(["guide-status", salt, session]));
     }
+    if (url.pathname === "/guide-status") {
+      if (req.method !== "POST") { res.writeHead(405); res.end(); return; }
+      if (!authRequired || req.headers.origin !== new URL(baseUrl).origin || req.headers["x-guide-step"] !== "status") {
+        res.writeHead(403); res.end(); return;
+      }
+      if (req.headers["transfer-encoding"] !== undefined || (req.headers["content-length"] ?? "0") !== "0") {
+        res.writeHead(400, { Connection: "close" }); res.end(); return;
+      }
+    }
     // The binding is independent of status storage and contains no
     // account state. An exhausted read budget must not disable withdrawal.
     if (authRequired && url.pathname === "/guide-status" && req.method === "POST" &&
@@ -1524,19 +1534,20 @@ export function createHttpServer(
         if (withdrawalSession && !admit("session", withdrawalSession)) withdrawalSession = "";
         for (const id of withdrawalIds) if (id && !admit("grant", id)) withdrawalIds.delete(id);
       }
+      const statusSession = bucket === "guideStatus" && browserId(req);
       if (bucket === "guideStatus") {
-        // Signed-out refreshes have no session lookup and cannot consume
-        // the capacity needed to obtain a signed-in withdrawal binding.
-        const session = browserId(req);
-        if (!session) validTokenKey = "guest:" + ipKey;
-        else {
-          const key = "session:" + hashToken(session);
-          const hints = Date.now() < startupExpiry ? await startupHints : undefined;
-          if ((withdrawalTargets.get(key) || 0) > Date.now() ||
-              secretLookupKeys(session).some(k => hints?.has("session:" + hashToken(k)))) validTokenKey = key;
+        validTokenKey = statusSession ? "session:" + hashToken(statusSession) : "guest:" + ipKey;
+      }
+      let verdict = bucket === "withdraw" ? undefined : limiter.hit(validTokenKey || ipKey);
+      if (statusSession && verdict?.allowed) {
+        // A repeated stale session spends only its own quota. Keep a
+        // separate bound on rotating unknown cookies before DB access.
+        const hints = Date.now() < startupExpiry ? await startupHints : undefined;
+        if ((withdrawalTargets.get(validTokenKey!) || 0) <= Date.now() &&
+            !secretLookupKeys(statusSession).some(k => hints?.has("session:" + hashToken(k)))) {
+          verdict = statusLookups.hit(ipKey);
         }
       }
-      const verdict = bucket === "withdraw" ? undefined : limiter.hit(validTokenKey || ipKey);
       if (verdict && !verdict.allowed) {
         rateLimited.inc({ bucket });
         res.writeHead(429, { "Content-Type": "application/json; charset=utf-8", "Retry-After": String(verdict.retryAfterSec), "Cache-Control": "no-store" });

@@ -191,7 +191,7 @@
         if (read !== accountRevision) return;
         const binding = response.headers?.get("X-Guide-Account");
         if (response.status !== 204) {
-          if (!accountSnapshot && binding) accountSnapshot = binding;
+          if (binding) accountSnapshot = binding;
           syncConsent();
           return;
         }
@@ -506,7 +506,7 @@
           if (activeGuideCookie() === cookieName + label && marker === sharedRevision(false) && baseline === withdrawalVersion() && reserved()) {
             withdrawn = false;
             accountMismatch = false;
-            retrySnapshot = undefined;
+            // Browser consent never replaces a pending account target.
           } else {
             // Do not leave a stale cookie if a withdrawal raced with the write.
             var current = sharedRevision(false);

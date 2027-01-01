@@ -128,6 +128,9 @@ describe("rate limits over HTTP", () => {
       method: "POST", headers: { Origin: "http://127.0.0.1", "X-Guide-Step": "status", Cookie: "mctl_session=" + session },
     });
     expect((await status("expired")).status).toBe(204);
+    expect((await status("expired")).status).toBe(429);
+    expect((await fetch(base + "/guide-status", { headers: { Cookie: "mctl_session=live" } })).status).toBe(405);
+    expect((await status("live")).status).toBe(204);
     const limited = await status("live");
     expect(limited.status).toBe(429);
     const result = await fetch(base + "/guide-event", {
@@ -156,16 +159,16 @@ describe("rate limits over HTTP", () => {
     const limited = await fetch(base + "/guide-status", { method: "POST", headers: {
       Origin: "http://127.0.0.1", "X-Guide-Step": "status", Cookie: "mctl_session=fresh",
     } });
-    expect(limited.status).toBe(429);
+    expect(limited.status).toBe(204);
     expect(limited.headers.get("x-guide-account")).toMatch(/^[a-f0-9-]{36}\.[a-f0-9]{64}$/);
     const request = (step: string) => fetch(base + (step === "status" ? "/guide-status" : "/guide-event"),
       { method: "POST", headers: { "X-Guide-Step": step } });
-    expect((await request("status")).status).toBe(429);
+    expect((await request("status")).status).toBe(403);
     expect((await request("view")).status).toBe(403);
     expect((await request("view")).status).toBe(429);
     expect((await fetch(base + "/guide-status", { method: "POST", headers: {
       Origin: "http://127.0.0.1", "X-Guide-Step": "status", Cookie: "mctl_session=other",
-    } })).status).toBe(204);
+    } })).status).toBe(429);
     expect((await request("withdraw")).status).toBe(403);
     const headers = { Origin: "http://127.0.0.1", "X-Guide-Step": "withdraw" };
     const withdraw = (method: string, body?: string) => fetch(base + "/guide-event", { method, headers, body });

@@ -1457,6 +1457,11 @@ export function createHttpServer(
       if (req.headers["transfer-encoding"] !== undefined || (req.headers["content-length"] ?? "0") !== "0") {
         res.writeHead(400, { Connection: "close" }); res.end(); return;
       }
+      const step = req.headers["x-guide-step"];
+      if (typeof step !== "string" || !["status", "withdraw", "grant", "login_confirm",
+          "registration", "registration_confirm", "view", "copy", "manual_copy"].includes(step)) {
+        res.writeHead(400); res.end(); return;
+      }
     }
     // The binding is independent of status storage and contains no
     // account state. An exhausted read budget must not disable withdrawal.

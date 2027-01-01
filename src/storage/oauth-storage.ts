@@ -467,6 +467,18 @@ export class OAuthStorage implements IStorage {
     ).changes === 1;
   }
 
+  async guideCapacitySnapshot(): Promise<Set<string>> {
+    // SQLite stores bare SHA-256 session hashes. Match the digest form
+    // returned by secretLookupKeys without recovering any bearer secrets.
+    const rows = this.db.prepare(`
+      SELECT 'session:' AS kind, session_hash AS digest FROM web_sessions WHERE expires_at > @now
+      UNION ALL
+      SELECT 'grant:', key FROM browser_transactions WHERE expires_at > @now
+    `).all({ now: Date.now() }) as { kind: string; digest: string }[];
+    return new Set(rows.map(({ kind, digest }) =>
+      kind + hashToken(kind === "session:" ? SECRET_DIGEST_PREFIX + digest : digest)));
+  }
+
   guideStatus(sessionId: string): string {
     const row = this.db.prepare(`SELECT u.guide_source, u.guide_revoked FROM web_sessions s
       JOIN users u ON u.id = s.user_id WHERE s.session_hash = ? AND s.expires_at >= unixepoch('subsec') * 1000`

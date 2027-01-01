@@ -319,11 +319,12 @@ it.each([false, true])("keeps the failed attempt separate from another account a
     const input = { checked: false, addEventListener: (key: string, fn: () => Promise<void>) => { handlers[key] = fn; } };
     const warning = { hidden: true };
     const state = { textContent: "" };
+    const current = { hidden: true, addEventListener: (_: string, fn: () => Promise<void>) => { handlers.current = fn; } };
     const result = { hidden: true, textContent: "" };
     const nodes: Record<string, unknown> = {
       "guide-attribution": { dataset: { consentVersion: "2" }, querySelector: () => input },
       "guide-status-refresh": { addEventListener: (_: string, fn: () => Promise<void>) => { handlers.refresh = fn; } },
-      "guide-withdraw-warning": warning, "guide-account-state": state, "guide-withdraw-status": result,
+      "guide-withdraw-current": current, "guide-withdraw-warning": warning, "guide-account-state": state, "guide-withdraw-status": result,
     };
     const document = {
       get cookie() { return [...cookies.values()].join("; "); },
@@ -343,7 +344,7 @@ it.each([false, true])("keeps the failed attempt separate from another account a
       location: { origin: "https://alice.mctl.ai" },
       addEventListener: (key: string, fn: () => Promise<void>) => { handlers[key] = fn; },
       fetch: async (url: string, options: { headers: Record<string, string> }) => {
-        if (url === "/guide-status" && unavailable) return { status: 503 };
+        if (url === "/guide-status" && unavailable) return { status: 503, headers: { get: () => "offline-binding" } };
         if (url === "/guide-status") return { status: 204, headers: { get: (key: string) => key === "X-Guide-Account" ? "binding-" + account : signedOut ? "signed-out" : account === "A" ? "active" : "revoked" } };
         bound = options.headers["X-Guide-Account"];
         requests.push(account);
@@ -358,7 +359,7 @@ it.each([false, true])("keeps the failed attempt separate from another account a
       },
     };
     vm.runInNewContext(script, { window, document, crypto, URL, setTimeout, clearTimeout, AbortController });
-    return { handlers, warning, state, result, input };
+    return { handlers, warning, state, result, input, current };
   }
   if (quota) {
     data.set("alice-withdrawal", "!1234567890123456");
@@ -468,6 +469,16 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   first.input.checked = false;
   await first.handlers.change();
   expect(bound).toBe("binding-A");
+  blocked = unavailable = true;
+  const early = openTab();
+  await early.handlers.change();
+  expect(bound).toBe("browser");
+  await early.handlers.refresh();
+  expect(early.current.hidden).toBe(false);
+  expect(early.warning.textContent).toContain("Аккаунт сменился");
+  mismatch = false;
+  await early.handlers.current();
+  expect(bound).toBe("offline-binding");
 });
 
 it.each(["active", "revoked"])("reads current account state after fallback cookies expire (%s)", async status => {

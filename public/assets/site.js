@@ -221,6 +221,7 @@
       finally { clearTimeout(timeout); }
     }
     function syncConsent() {
+      if (currentWithdrawal) currentWithdrawal.hidden = !(accountMismatch && accountSnapshot && accountSnapshot !== "browser");
       try {
         var version = withdrawalVersion();
         if (version === null) throw Error("Consent storage unavailable");
@@ -259,7 +260,7 @@
             ? "В этом браузере ранее отзывали согласие. Если отзыв не был подтверждён, войдите в исходный аккаунт и повторите его. Проверка другого аккаунта не подтверждает удаление."
             : "Withdrawal was requested here before. If unconfirmed, sign in to the original account and retry. Checking another account cannot confirm removal.";
         }
-        if (currentWithdrawal) currentWithdrawal.hidden = !(accountMismatch && accountSnapshot && accountSnapshot !== "browser");
+
         guide.hidden = false;
         consent.disabled = withdrawalPending || !!pendingGrant() || (!consent.checked && (!locks || cookiePresent));
         countGuideStep("view");
@@ -271,7 +272,7 @@
         guide.hidden = false;
         consent.disabled = true;
         consent.indeterminate = true;
-        if (warning) { warning.textContent = retryText; warning.hidden = false; }
+        if (warning) { warning.textContent = accountMismatch ? accountRetryText : retryText; warning.hidden = false; }
       }
     }
     syncConsent();

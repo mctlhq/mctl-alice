@@ -96,8 +96,7 @@ describe("rate limits over HTTP", () => {
   const servers: { server: http.Server; storage: OAuthStorage }[] = [];
 
   // Ephemeral ports, so parallel test files cannot collide.
-  async function start(extra: Parameters<typeof createHttpServer>[1] = {}) {
-    const storage = new OAuthStorage(":memory:");
+  async function start(extra: Parameters<typeof createHttpServer>[1] = {}, storage = new OAuthStorage(":memory:")) {
     const server = createHttpServer(0, { publicBaseUrl: "http://127.0.0.1", authRequired: false, enableSampler: false, oauthStorage: storage, ...extra });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     servers.push({ server, storage });
@@ -119,13 +118,14 @@ describe("rate limits over HTTP", () => {
     }
   });
 
-  it("preserves a live session across replicas despite rotating stale cookies", async () => {
+  it.each(["cookie", "startup"])("preserves a live session via %s despite rotating stale cookies", async mode => {
     const open = async () => {
-      const base = await start({ authRequired: true, rateLimits: { guideStatus: 2, withdraw: 1 } });
-      const db = servers.at(-1)!.storage;
+      const db = new OAuthStorage(":memory:");
+      const boot = () => start({ authRequired: true, rateLimits: { guideStatus: 2, withdraw: 1 } }, db);
+      const base = mode === "cookie" ? await boot() : undefined;
       db.saveUser({ id: "target", yandexUid: "target", createdAt: 1, updatedAt: 1 });
       db.saveWebSession("live", "target", Date.now() + 60000);
-      return base;
+      return base ?? await boot();
     };
     const post = (base: string, cookie: string, step = "status", binding = "") =>
       fetch(base + (step === "status" ? "/guide-status" : "/guide-event"), { method: "POST", headers: {
@@ -133,8 +133,9 @@ describe("rate limits over HTTP", () => {
         "X-Guide-Account": binding,
       } });
     const original = await post(await open(), "live");
-    const proof = original.headers.get("set-cookie")!.split(";")[0];
-    expect(proof).toContain("__Host-alice_session_capacity=");
+    const cookie = original.headers.get("set-cookie")!.split(";")[0];
+    expect(cookie).toContain("__Host-alice_session_capacity=");
+    const proof = mode === "cookie" ? cookie : "";
     const replica = await open();
     for (let i = 0; i < 120; i++) expect((await post(replica, "stale" + i)).status).toBe(204);
     expect((await post(replica, "fake; " + proof)).status).toBe(429);
@@ -194,6 +195,9 @@ describe("rate limits over HTTP", () => {
     expect((await request("status")).status).toBe(403);
     expect((await request("view")).status).toBe(403);
     expect((await request("view")).status).toBe(403);
+    expect((await fetch(base + "/guide-event", { method: "POST", headers: {
+      Origin: "http://127.0.0.1", "X-Guide-Step": "bogus",
+    } })).status).toBe(400);
     const copy = () => fetch(base + "/guide-event", { method: "POST", headers: {
       Origin: "http://127.0.0.1", "X-Guide-Step": "grant", "X-Guide-Source": "ru-google",
     } });

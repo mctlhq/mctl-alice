@@ -63,7 +63,7 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     }
     const pendingCookie = "__Host-alice_guide_pending=" + (await grant()).split(".")[1];
     const withdrawal = await log("withdraw", pendingCookie);
-    for (const step of ["view", "copy", "manual_copy", "window"]) {
+    for (const step of ["view", "copy", "manual_copy", "login_confirm"]) {
       expect((await log(step, retired)).status).toBe(403);
     }
     expect(withdrawal.headers.get("x-guide-withdrawal")).toBe("browser");

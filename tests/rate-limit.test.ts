@@ -133,6 +133,12 @@ describe("rate limits over HTTP", () => {
       Origin: "http://127.0.0.1", "X-Guide-Step": "status", Cookie: "mctl_session=other",
     } });
     expect(status.headers.get("x-guide-status")).toBe("none");
+    db.saveWebSession("fresh", "real", Date.now() + 60000);
+    const limited = await fetch(base + "/guide-status", { method: "POST", headers: {
+      Origin: "http://127.0.0.1", "X-Guide-Step": "status", Cookie: "mctl_session=fresh",
+    } });
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("x-guide-account")).toMatch(/^[a-f0-9-]{36}\.[a-f0-9]{64}$/);
     const request = (step: string) => fetch(base + (step === "status" ? "/guide-status" : "/guide-event"),
       { method: "POST", headers: { "X-Guide-Step": step } });
     expect((await request("status")).status).toBe(429);

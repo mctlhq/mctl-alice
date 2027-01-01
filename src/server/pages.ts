@@ -213,6 +213,7 @@ export function renderSetupPage(siteUrl: string, russian = false): string {
         : "Withdrawal unconfirmed. Check your connection and retry. If your browser blocks cookie removal, clear site data."}
       </span>
       <button type="button" id="guide-withdraw-retry">${russian ? "Отозвать согласие" : "Withdraw consent"}</button>
+      <button type="button" id="guide-withdraw-current" hidden>${russian ? "Отозвать для текущего аккаунта" : "Withdraw for the current account"}</button>
       <span id="guide-withdraw-status" role="status" hidden></span>
       <a href="/privacy">${russian ? "Конфиденциальность" : "Privacy"}</a>
     </div>

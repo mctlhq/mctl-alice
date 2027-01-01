@@ -147,12 +147,13 @@
     }
     var withdrawn = false;
     var blockedMarker;
+    var blockedGrant;
     var warning = document.getElementById("guide-withdraw-warning");
     var retryText = warning && warning.textContent;
     var accountMismatch = false;
     var accountRetryText = document.documentElement.lang === "ru"
-      ? "Аккаунт сменился или его не удалось проверить. Войдите в исходный аккаунт, проверьте статус и повторите отзыв."
-      : "Account changed or could not be verified. Sign in to the original account, check its status, then retry withdrawal.";
+      ? "Аккаунт сменился или его не удалось проверить. Войдите в исходный аккаунт и повторите отзыв. Для другой сессии используйте отдельную кнопку ниже."
+      : "Account changed or could not be verified. Sign in to the original account and retry. Use the separate button below to target a different session.";
     var retry = document.getElementById("guide-withdraw-retry");
     var withdrawalStatus = document.getElementById("guide-withdraw-status");
     var locks = window.navigator && window.navigator.locks;
@@ -161,9 +162,10 @@
     var accountRevision = 0;
     var accountSnapshot;
     var retrySnapshot;
+    var currentWithdrawal = document.getElementById("guide-withdraw-current");
     var statusExpiry;
     var refreshButton = document.getElementById("guide-status-refresh");
-    if (refreshButton) refreshButton.addEventListener("click", function () { return refreshAccount(true); });
+    if (refreshButton) refreshButton.addEventListener("click", refreshAccount);
     function invalidateAccount() {
       accountRevision++;
       // Expire the displayed text only. The opaque binding remains safe
@@ -174,7 +176,7 @@
     window.addEventListener("pagehide", invalidateAccount);
     window.addEventListener("blur", invalidateAccount);
     var fallbackMessage = accountState && accountState.textContent;
-    async function refreshAccount(explicit) {
+    async function refreshAccount() {
       if (!accountState) return;
       invalidateAccount();
       var read = accountRevision;
@@ -186,12 +188,16 @@
           method: "POST", headers: { "X-Guide-Step": "status" }, cache: "no-store",
           credentials: "same-origin", referrerPolicy: "origin", signal: controller.signal
         });
-        if (read !== accountRevision || response.status !== 204) return;
+        if (read !== accountRevision) return;
+        const binding = response.headers?.get("X-Guide-Account");
+        if (response.status !== 204) {
+          if (!accountSnapshot && binding) accountSnapshot = binding;
+          syncConsent();
+          return;
+        }
         var status = response.headers.get("X-Guide-Status");
-        accountSnapshot = response.headers.get("X-Guide-Account");
-        // Background refresh may update the displayed status, but only a
-        // deliberate check may retarget an unconfirmed account withdrawal.
-        if (explicit && accountSnapshot && retrySnapshot) retrySnapshot = accountSnapshot;
+        accountSnapshot = binding;
+        // Status checks never retarget a pending retry.
         var ru = document.documentElement.lang === "ru";
         // The session is HttpOnly and can change in another tab. This
         // snapshot expires without polling or identifying the account.
@@ -226,7 +232,12 @@
         }
         var storedGrant = window.localStorage.getItem(revisionKey);
         var current = storedGrant && storedGrant.startsWith(version + ":") ? storedGrant : null;
-        if (current && current !== blockedMarker) {
+        var active = activeGuideCookie()?.split(".")[1];
+        if (current && current !== blockedMarker && active && active !== blockedGrant && !stopped()) {
+          if (withdrawn) {
+            accountMismatch = false;
+            retrySnapshot = undefined;
+          }
           if (withdrawalPending) previousWithdrawal = true;
           withdrawalPending = false;
           withdrawn = false;
@@ -250,6 +261,7 @@
             ? "В этом браузере ранее отзывали согласие. Если отзыв не был подтверждён, войдите в исходный аккаунт и повторите его. Проверка другого аккаунта не подтверждает удаление."
             : "Withdrawal was requested here before. If unconfirmed, sign in to the original account and retry. Checking another account cannot confirm removal.";
         }
+        if (currentWithdrawal) currentWithdrawal.hidden = !(accountMismatch && accountSnapshot && accountSnapshot !== "browser");
         guide.hidden = false;
         consent.disabled = withdrawalPending || !!pendingGrant() || (!consent.checked && (!locks || cookiePresent));
         countGuideStep("view");
@@ -348,16 +360,17 @@
           if (activeGuideCookie()) document.cookie = stopName + "1; Max-Age=1800; Path=/; Secure; SameSite=Lax";
         } catch (_) { /* Still withdraw from the account. */ }
       }
+      blockedGrant = oldGrant;
       blockedMarker = attempt ? null : sharedRevision(false);
       consent.checked = false;
       var sequence = ++latestWithdrawal;
       function removeGrant() {
-        if (sequence !== latestWithdrawal || attempt !== withdrawalVersion()) return;
+        if (sequence !== latestWithdrawal || (attempt && attempt !== withdrawalVersion())) return;
         try {
           var revision = window.localStorage.getItem(revisionKey);
           if (attempt && revision && revision.startsWith(attempt + ":")) return;
           window.localStorage.removeItem(revisionKey);
-        } catch (_) { return; }
+        } catch (_) { /* A matching captured cookie still needs removal. */ }
         try {
           if (!oldGrant || readGuideCookie()?.split(".")[1] !== oldGrant) return;
           if (!pendingGrant()) {
@@ -522,6 +535,11 @@
     consent.addEventListener("change", function () { return changeConsent(consent.checked); });
     // No automatic retry: the browser may now be signed in to another
     // account. Let the visitor choose when to retry in the current session.
+    if (currentWithdrawal) currentWithdrawal.addEventListener("click", function () {
+      if (!accountMismatch || !accountSnapshot || accountSnapshot === "browser") return;
+      retrySnapshot = accountSnapshot;
+      return changeConsent(false);
+    });
     if (retry) retry.addEventListener("click", function () { return changeConsent(false); });
   }
 

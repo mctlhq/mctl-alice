@@ -1419,6 +1419,15 @@ export function createHttpServer(
     function accountSnapshot(salt: string, session: string) {
       return salt + "." + hashToken(JSON.stringify(["guide-status", salt, session]));
     }
+    // The binding is independent of status storage and contains no
+    // account state. An exhausted read budget must not disable withdrawal.
+    if (authRequired && url.pathname === "/guide-status" && req.method === "POST" &&
+        req.headers.origin === new URL(baseUrl).origin && req.headers["x-guide-step"] === "status" &&
+        !req.headers["transfer-encoding"] && (req.headers["content-length"] ?? "0") === "0") {
+      const session = browserId(req);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("X-Guide-Account", session ? accountSnapshot(randomUUID(), session) : "browser");
+    }
     let withdrawalSession = browserId(req);
     let switchedAccount = false;
     let limitedWithdrawal = 0;
@@ -1571,10 +1580,7 @@ export function createHttpServer(
           if (session && !oauthStorage.guideStatus) throw new Error("Guide status unavailable");
           const status = session ? await guideDeadline(oauthStorage.guideStatus!(session)) : "signed-out";
           if (session && status !== "signed-out") rememberTarget("session:" + hashToken(session));
-          res.writeHead(204, {
-            "X-Guide-Status": status,
-            "X-Guide-Account": session ? accountSnapshot(randomUUID(), session) : "browser",
-          });
+          res.writeHead(204, { "X-Guide-Status": status });
         } catch {
           res.writeHead(503);
         }

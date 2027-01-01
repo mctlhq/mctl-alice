@@ -322,6 +322,7 @@ it.each([false, true])("keeps the failed attempt separate from another account a
     const result = { hidden: true, textContent: "" };
     const nodes: Record<string, unknown> = {
       "guide-attribution": { dataset: { consentVersion: "2" }, querySelector: () => input },
+      "guide-status-refresh": { addEventListener: (_: string, fn: () => Promise<void>) => { handlers.refresh = fn; } },
       "guide-withdraw-warning": warning, "guide-account-state": state, "guide-withdraw-status": result,
     };
     const document = {
@@ -393,6 +394,7 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   await first.handlers.online?.();
   expect(requests).toEqual(["A"]);
   mismatch = true;
+  await first.handlers.refresh();
   await first.handlers.change();
   expect(bound).toBe("binding-A");
   expect(first.warning).toMatchObject({ textContent: expect.stringContaining("Аккаунт сменился") });
@@ -451,7 +453,7 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   const fallback = cookies.get("__Host-alice_retry")?.split("=")[1];
   const baseline = (data.get("alice-withdrawal") || "") + (fallback ? "~" + fallback : "");
   data.set("alice-guide-consent-revision", baseline + ":" + crypto.randomUUID());
-  cookies.set("__Host-alice_guide_v2", "__Host-alice_guide_v2=ru-google.aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+  cookies.set("__Host-alice_guide_v2", "__Host-alice_guide_v2=ru-google." + crypto.randomUUID());
   await other.handlers.focus();
   await pendingTab.handlers.focus();
   expect(pendingTab.input.checked).toBe(true);

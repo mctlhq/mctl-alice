@@ -103,6 +103,10 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     };
     const redirect = await fetch(url, browser);
     const entry = base + redirect.headers.get("location");
+    const labelOnly = await fetch(entry, {
+      ...browser, headers: { ...browser.headers, cookie: "__Host-alice_guide_v2=ru-google" },
+    });
+    expect(labelOnly.status).toBe(302);
     const check = await fetch(entry, browser);
     expect(await check.text()).toContain("/assets/guide-login.js");
     expect((await fetch(entry + "&skip_guide=1", browser)).status).toBe(302);
@@ -176,7 +180,12 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     saturated.mockRestore();
     expect(new URL((await result.json()).url).origin).toBe("https://oauth.yandex.ru");
     expect(result.status).toBe(200);
+    const saved = vi.spyOn(oauthStorage, "saveBrowserTransaction");
     expect((await fetch(lastAction, opts)).status).toBe(200);
+    const replay = saved.mock.calls.find(([key]) => key.startsWith("login:"));
+    expect(replay).toBeDefined();
+    expect(replay![1]).not.toContain("ru-google");
+    saved.mockRestore();
     expect(count("oauth_start")).toBe(oauth + 1);
     expect((await log("registration")).status).toBe(403);
     const user = { id: "fixture", yandexUid: "fixture", createdAt: 1, updatedAt: 1 };
@@ -338,7 +347,10 @@ it.each(["script", "fallback", "throttled"])("uses one login slot for a guided s
   try {
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const base = "http://127.0.0.1:" + (server.address() as import("node:net").AddressInfo).port;
-    const headers = { origin, cookie: "__Host-alice_guide_v2=ru-google", accept: "text/html" };
+    const grant = await fetch(base + "/guide-event", {
+      method: "POST", headers: { origin, "X-Guide-Step": "grant", "X-Guide-Source": "ru-google" },
+    });
+    const headers = { origin, cookie: "__Host-alice_guide_v2=ru-google." + grant.headers.get("x-guide-grant"), accept: "text/html" };
     const get = (suffix: string) => fetch(base + "/auth/login" + suffix, { headers, redirect: "manual" });
     const check = await get("");
     const html = await check.text();

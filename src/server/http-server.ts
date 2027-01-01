@@ -1438,7 +1438,8 @@ export function createHttpServer(
     // is throttled, proceed through normal rate-limited sign-in directly.
     if (url.pathname === "/auth/login" && req.method === "GET" && authRequired && clientSecret &&
         req.headers.accept?.includes("text/html") && !url.searchParams.has("skip_guide") &&
-        guideSource(req.headers.cookie) && limiters.guide.hit(`ip:${clientAddress(req, proxyHops, ipHeader)}`).allowed) {
+        grantId && !pendingGrant && guideSource(req.headers.cookie) && hasGrantCapacity(grantId) &&
+        limiters.guide.hit("form:" + hashToken(grantId)).allowed) {
       // Browser history can replay a native form without re-running JS.
       // Issue a short-lived nonce and consume it atomically, across replicas.
       const flow = randomUUID();
@@ -2723,17 +2724,21 @@ export function createHttpServer(
       // authenticated session, the original browser flow and a live grant.
       // It must survive failure of the independent OAuth counter nonce.
       let formUnavailable = false;
-      const signup = scriptedLogin && /^[a-f0-9-]{36}$/.test(flow) ? candidate : undefined;
-      if (signup && returnTo.startsWith("/oauth/authorize?")) {
+      let signup = scriptedLogin && /^[a-f0-9-]{36}$/.test(flow) ? candidate : undefined;
+      if (signup) {
         try {
           if (!oauthStorage.consumeGuideForm) throw Error("Guide form consumption unavailable");
           const raw = await guideFormOperation(() => oauthStorage.consumeGuideForm!(flow));
           const form = raw && JSON.parse(raw);
           if (form && form.expires > Date.now() && form.binding === guideFormBinding(flow, returnTo)) {
             source = candidate;
+          } else {
+            // Definitive replay, expiry or binding mismatch. Continue login
+            // without carrying a signup claim into the callback.
+            signup = undefined;
           }
         } catch {
-          formUnavailable = true;
+          formUnavailable = returnTo.startsWith("/oauth/authorize?");
           guideStorageErrors.inc({ operation: "consume_form" });
         }
       }

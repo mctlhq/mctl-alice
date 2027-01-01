@@ -116,7 +116,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     expect(intent).toBe("");
     expect(deleteBeforeCancellation).toBe(false);
     expect(withdrawals).toBe(3);
-    expect(exclusive).toBe(3);
+    expect(exclusive).toBe(4);
     expect(versionAtQueue).toBe(withdrawal);
     expect(versionAtQueue).not.toBe("");
     await queued!();

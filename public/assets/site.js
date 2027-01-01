@@ -294,6 +294,7 @@
       var attempt = markWithdrawal();
       if (!attempt) attempt = markWithdrawal();
       var oldGrant;
+      var capturedTarget = false;
       // Keep a revocation-only retry cookie if the keepalive fails or
       // this tab closes. The server never accepts it for attribution.
       var backedUp = false;
@@ -303,6 +304,7 @@
         // cookie, belongs to a later opt-in and must survive.
         var captured = readGuideCookie()?.split(".")[1];
         oldGrant = (attempt && sharedRevision(false) ? undefined : captured) || pendingGrant();
+        capturedTarget = true;
         if (oldGrant && !pendingGrant()) {
           document.cookie = pendingName + oldGrant + "; Max-Age=1800; Path=/; Secure; SameSite=Lax";
         }
@@ -318,7 +320,6 @@
           if (activeGuideCookie()) document.cookie = stopName + "1; Max-Age=1800; Path=/; Secure; SameSite=Lax";
         } catch (_) { /* Still withdraw from the account. */ }
       }
-      clearGrant();
       blockedMarker = attempt ? null : sharedRevision(false);
       consent.checked = false;
       var sequence = ++latestWithdrawal;
@@ -346,7 +347,7 @@
         // Dispatch keepalive in the click task. Wait for both the server
         // and the exclusive browser cleanup before confirming success.
         var response = window.fetch("/guide-event", {
-          method: "POST", headers: { "X-Guide-Step": "withdraw", "X-Guide-Grant": oldGrant || "none" }, keepalive: true,
+          method: "POST", headers: { "X-Guide-Step": "withdraw", ...(capturedTarget ? { "X-Guide-Grant": oldGrant || "none" } : {}) }, keepalive: true,
           referrerPolicy: "origin", credentials: "same-origin",
           signal: controller.signal
         });
@@ -355,9 +356,16 @@
         // Read the raw key here. The analytics helper intentionally treats
         // unreadable grants as absent, which cannot establish removal.
         if (result.status !== 204 || window.localStorage.getItem(revisionKey)) return;
-        if (oldGrant && readGuideCookie()?.split(".")[1] === oldGrant) clearGrant(true);
-        if (oldGrant && pendingGrant() === oldGrant) {
-          document.cookie = pendingName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
+        function acknowledge() {
+          if (!stillCurrent() || window.localStorage.getItem(revisionKey)) return;
+          if (oldGrant && readGuideCookie()?.split(".")[1] === oldGrant) clearGrant(true);
+          if (oldGrant && pendingGrant() === oldGrant) {
+            document.cookie = pendingName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
+          }
+        }
+        if (oldGrant) {
+          if (locks) await locks.request(revisionKey, { mode: "exclusive" }, acknowledge);
+          else acknowledge();
         }
         if (pendingGrant()) return;
         // A failed cookie read cannot confirm removal.

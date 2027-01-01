@@ -23,7 +23,7 @@ import {
   HistoryDataPoint,
 } from "./telemetry-storage.js";
 import { ENCRYPTED_COLUMNS, ROTATION_PAGE_SIZE, RotationCounts, RotationHooks, activeKeyId, logRotation, reencryptRequested, rotateRow, staleRowsParams, staleRowsQuery } from "./credential-rotation.js";
-import { encryptToken, decryptToken, decryptStoredToken, hashToken, secretDigest, secretLookupKeys, storedSecret, SECRET_DIGEST_PREFIX } from "./crypto.js";
+import { encryptToken, decryptToken, decryptStoredToken, secretDigest, secretLookupKeys, storedSecret, SECRET_DIGEST_PREFIX } from "./crypto.js";
 
 /** Tables created by PostgresStorage and PostgresTelemetryStorage. */
 export const POSTGRES_TABLES = [
@@ -296,7 +296,7 @@ export class PostgresStorage implements IStorage {
 
   // --- Users & Credentials ---
 
-  // Shared overflow fallback. Use a further digest so no session or
+  // Startup capacity hints. Use a further digest so no session or
   // transaction key (including legacy plaintext) leaves PostgreSQL.
   // This is never an authentication decision.
   async guideCapacitySnapshot(): Promise<Set<string>> {
@@ -307,29 +307,6 @@ export class PostgresStorage implements IStorage {
       SELECT 'grant:' || encode(sha256(convert_to(key, 'UTF8')), 'hex') AS hint
         FROM browser_transactions WHERE expires_at > $1`, [Date.now()], Date.now() + 200, true);
     return new Set(result.rows.map(row => String(row.hint)));
-  }
-
-  // Capacity hints only. The actual revocation checks the live session
-  // again in the UPDATE. Never return raw credentials to the limiter.
-  async guideTargets(sessions: string[], grants: string[]): Promise<Set<string>> {
-    const sessionKeys = sessions.flatMap(secretLookupKeys);
-    const grantKeys = grants.flatMap(id => secretLookupKeys("guide-grant:" + id));
-    const result = await this.guideQuery(`
-      SELECT session_hash AS credential, 'session' AS kind FROM web_sessions
-        WHERE session_hash = ANY($1::text[]) AND expires_at > $3
-      UNION ALL
-      SELECT key AS credential, 'grant' AS kind FROM browser_transactions
-        WHERE key = ANY($2::text[]) AND expires_at > $3`,
-      [sessionKeys, grantKeys, Date.now()], Date.now() + 200, true);
-    const rows = new Set(result.rows.map(r => r.kind + ":" + r.credential));
-    const targets = new Set<string>();
-    for (const id of sessions) {
-      if (secretLookupKeys(id).some(k => rows.has("session:" + k))) targets.add("session:" + hashToken(id));
-    }
-    for (const id of grants) {
-      if (secretLookupKeys("guide-grant:" + id).some(k => rows.has("grant:" + k))) targets.add("grant:" + hashToken(id));
-    }
-    return targets;
   }
 
   async guideStatus(sessionId: string): Promise<string> {

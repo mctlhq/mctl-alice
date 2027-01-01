@@ -997,45 +997,13 @@ export function createHttpServer(
     if (withdrawalTargets.size >= 10000) withdrawalTargets.delete(withdrawalTargets.keys().next().value!);
     withdrawalTargets.set(key, Date.now() + 1800000);
   }
-  // Batch cold withdrawals after a restart. One bounded PostgreSQL read
-  // validates many targets without spending anyone's withdrawal quota.
-  type WithdrawalCheck = { session: string; ids: string[]; finish: (keys: Set<string> | null) => void };
-  // At overload, share one capacity-only lookup across all cold callers
-  // instead of rejecting a genuine session solely because the queue filled.
-  let overflow: Promise<Set<string>> | undefined;
-  let previousSnapshot = Promise.resolve();
-  function overflowHints() {
-    if (!overflow) {
-      // Join only a snapshot whose query has not started. Never serve
-      // negative hints from a time before this request's session existed.
-      overflow = previousSnapshot.then(async () => {
-        await new Promise(resolve => setTimeout(resolve, 25));
-        overflow = undefined;
-        return guideDeadline(oauthStorage.guideCapacitySnapshot!());
-      });
-      previousSnapshot = overflow.then(() => {}, () => {});
-    }
-    return overflow;
-  }
-  const withdrawals: WithdrawalCheck[] = [];
-  let draining = false;
-  async function drainLookups() {
-    if (draining) return;
-    draining = true;
-    try {
-      while (withdrawals.length) {
-        await new Promise(resolve => setTimeout(resolve, 25));
-        const batch = withdrawals.splice(0, 256);
-        let verified: Set<string> | null = null;
-        try {
-          const sessions = [...new Set(batch.map(r => r.session).filter(Boolean))];
-          const grants = [...new Set(batch.flatMap(r => r.ids))];
-          verified = await guideDeadline(oauthStorage.guideTargets!(sessions, grants));
-        } catch { /* Report a storage outage to the whole batch. */ }
-        for (const item of batch) item.finish(verified);
-      }
-    } finally { draining = false; }
-  }
+  // One independent startup read warms the limiter after a rollout.
+  // Arbitrary withdrawal requests can never schedule database lookups
+  // before admission. These are capacity hints, never authentication.
+  const startupHints = authRequired && oauthStorage.guideCapacitySnapshot
+    ? guideDeadline(oauthStorage.guideCapacitySnapshot(), 1000).catch(() => new Set<string>())
+    : Promise.resolve(new Set<string>());
+  const startupExpiry = Date.now() + 1800000;
   const tokenLookupLimit = options.tokenLookupLimit ?? (Number.parseInt(process.env.RATE_LIMIT_TOKEN_LOOKUP || "", 10) || DEFAULT_TOKEN_LOOKUP_LIMIT);
   const tokenLookupLimiter = new RateLimiter({ limit: tokenLookupLimit, windowMs: 60_000 });
   const proxyHops = options.trustProxyHops ?? trustProxyHopsFromEnv();
@@ -1490,41 +1458,17 @@ export function createHttpServer(
         const keys = [session && "session:" + hashToken(session),
           ...Array.from(ids, id => id && "grant:" + hashToken(id))];
         validTokenKey = keys.find(k => k && (withdrawalTargets.get(k) || 0) > Date.now()) || null;
-        if (!validTokenKey) {
-          try {
-            if (oauthStorage.guideTargets) {
-              if (withdrawals.length >= 256 && oauthStorage.guideCapacitySnapshot) {
-                const hints = await overflowHints();
-                const known = (kind: string, value: string) =>
-                  secretLookupKeys(value).some(k => hints.has(kind + ":" + hashToken(k)));
-                if (session && known("session", session)) validTokenKey = "session:" + hashToken(session);
-                else for (const id of ids) {
-                  if (id && known("grant", "guide-grant:" + id)) {
-                    validTokenKey = "grant:" + hashToken(id);
-                    break;
-                  }
-                }
-              } else {
-                const verified = await guideDeadline(new Promise<Set<string> | null>(finish => {
-                  withdrawals.push({ session, ids: Array.from(ids).filter((id): id is string => !!id), finish });
-                  void drainLookups();
-                }), 750);
-                if (!verified) throw Error("Withdrawal verification unavailable");
-                validTokenKey = keys.find(k => k && verified.has(k)) || null;
-              }
-            } else {
-              // Embedded SQLite reads are synchronous and have no pool.
-              const user = session && await guideDeadline(oauthStorage.getWebSession(session, Date.now() + 200));
-              if (user) validTokenKey = "session:" + hashToken(session);
-              else for (const id of ids) {
-                if (id && await guideDeadline(oauthStorage.getBrowserTransaction("guide-grant:" + id))) {
-                  validTokenKey = "grant:" + hashToken(id);
-                  break;
-                }
-              }
+        if (!validTokenKey && Date.now() < startupExpiry) {
+          const hints = await startupHints;
+          const known = (kind: string, value: string) =>
+            secretLookupKeys(value).some(k => hints.has(kind + ":" + hashToken(k)));
+          if (session && known("session", session)) validTokenKey = "session:" + hashToken(session);
+          else for (const id of ids) {
+            if (id && known("grant", "guide-grant:" + id)) {
+              validTokenKey = "grant:" + hashToken(id);
+              break;
             }
-            if (validTokenKey) rememberTarget(validTokenKey);
-          } catch { res.writeHead(503); res.end(); return; }
+          }
         }
       }
       const verdict = validTokenKey

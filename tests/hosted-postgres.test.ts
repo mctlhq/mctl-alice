@@ -30,11 +30,10 @@ describe.skipIf(!connectionString)("hosted isolation with real PostgreSQL", () =
     await storage.saveWebSession("live-session", "batch", now + 60000);
     await storage.saveBrowserTransaction("guide-grant:live", "{}", now + 60000);
     const unknown = Array.from({ length: 150 }, () => randomUUID());
-    const targets = await storage.guideTargets([...unknown, "live-session"], ["missing", "live"]);
     const hints = await storage.guideCapacitySnapshot();
     expect(hints.has("session:" + hashToken(secretDigest("live-session")))).toBe(true);
     expect(hints.has("grant:" + hashToken(secretDigest("guide-grant:live")))).toBe(true);
-    expect(targets).toEqual(new Set(["session:" + hashToken("live-session"), "grant:" + hashToken("live")]));
+    expect(unknown.some(id => hints.has("session:" + hashToken(secretDigest(id))))).toBe(false);
   });
 
   it("validates owners, grants, decryption failures, disconnect and revocation", async () => {

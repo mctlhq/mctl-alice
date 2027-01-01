@@ -58,6 +58,43 @@ export interface PostgresStorageOptions {
   reencryptStoredCredentials?: boolean;
 }
 
+// The code only: pg attaches the client, connection parameters included, to
+// the errors of an idle connection.
+function logConnectionError(tag: string, source: string, err: Error & { code?: string }): void {
+  console.error(`❌ [${tag}] ${source} connection error: ${err.code ?? "no code"}`);
+}
+
+/**
+ * A Pool emits 'error' when an idle connection is lost (a database switchover
+ * answers 57P01), and an emitter with no listener ends the process. The pool
+ * has already dropped the client, so the next query opens a new one.
+ */
+function createPool(options: PostgresStorageOptions, tag: string): pg.Pool {
+  const pool = new Pool({
+    connectionString: options.connectionString || process.env.DATABASE_URL,
+    max: 10,
+    idleTimeoutMillis: 30000,
+    ssl: options.ssl ?? (process.env.PGSSLMODE === "require" ? { rejectUnauthorized: false } : undefined),
+  });
+  pool.on("error", (err) => logConnectionError(tag, "idle client", err));
+  return pool;
+}
+
+/**
+ * The pool does not listen on a checked-out client, so a connection lost
+ * between two statements would end the process too; the next statement reports
+ * the failure to the caller. Returns the function that releases the client.
+ */
+function holdClient(client: pg.PoolClient, tag: string): (destroy?: boolean) => void {
+  const onError = (err: Error) => logConnectionError(tag, "checked-out client", err);
+  client.on("error", onError);
+  return (destroy) => {
+    // The pool's own listener is back once release() returns.
+    client.release(destroy);
+    client.removeListener("error", onError);
+  };
+}
+
 export class PostgresStorage implements IStorage {
   private pool: pg.Pool;
   private rehashStoredSecrets: boolean;
@@ -67,36 +104,32 @@ export class PostgresStorage implements IStorage {
   constructor(options: PostgresStorageOptions = {}) {
     this.rehashStoredSecrets = options.rehashStoredSecrets ?? process.env.REHASH_STORED_SECRETS === "true";
     this.reencryptStoredCredentials = options.reencryptStoredCredentials ?? reencryptRequested();
-    if (options.pool) {
-      this.pool = options.pool;
-    } else {
-      const connStr = options.connectionString || process.env.DATABASE_URL;
-      this.pool = new Pool({
-        connectionString: connStr,
-        max: 10,
-        idleTimeoutMillis: 30000,
-        ssl: options.ssl ?? (process.env.PGSSLMODE === "require" ? { rejectUnauthorized: false } : undefined),
-      });
-    }
-
-    this.initPromise = this.initTables().catch((err) => {
-      console.error("❌ [PostgresStorage] Failed to initialize tables:", err);
-      throw err;
-    });
-    // Off the ready() path: serving does not wait for the scan, and a failed
-    // pass is logged and retried on the next start instead of failing storage.
-    this.initPromise.then(
-      () => this.rotateCredentials().catch((err) => {
-        console.error("❌ [PostgresStorage] Credential re-encryption pass failed:", err);
-      }),
-      () => { /* reported above; ready() keeps the rejection */ },
-    );
+    this.pool = options.pool ?? createPool(options, "PostgresStorage");
+    // A failure is logged by ready(), and the next caller tries again.
+    this.ready().catch(() => {});
   }
 
-  public async ready(): Promise<void> {
-    if (this.initPromise) {
-      await this.initPromise;
+  /**
+   * Resolves once the tables exist. A failed attempt is forgotten, so a pod
+   * that started while the database was unreachable recovers without a restart.
+   */
+  public ready(): Promise<void> {
+    if (!this.initPromise) {
+      const attempt = this.initTables();
+      this.initPromise = attempt;
+      // Rotation stays off the ready() path: serving does not wait for the
+      // scan, and a failed pass is logged and retried on the next start.
+      attempt.then(
+        () => this.rotateCredentials().catch((err) => {
+          console.error("❌ [PostgresStorage] Credential re-encryption pass failed:", err);
+        }),
+        (err) => {
+          this.initPromise = null;
+          console.error("❌ [PostgresStorage] Failed to initialize tables:", err);
+        },
+      );
     }
+    return this.initPromise;
   }
 
   public getPool(): pg.Pool {
@@ -105,6 +138,8 @@ export class PostgresStorage implements IStorage {
 
   private async initTables(): Promise<void> {
     const client = await this.pool.connect();
+    const release = holdClient(client, "PostgresStorage");
+    let broken = false;
     try {
       await client.query("BEGIN");
 
@@ -254,10 +289,11 @@ export class PostgresStorage implements IStorage {
 
       await client.query("COMMIT");
     } catch (err) {
-      await client.query("ROLLBACK");
+      // On a lost connection ROLLBACK fails too; keep the first error.
+      await client.query("ROLLBACK").catch(() => { broken = true; });
       throw err;
     } finally {
-      client.release();
+      release(broken);
     }
   }
 
@@ -511,6 +547,8 @@ export class PostgresStorage implements IStorage {
   async deleteUser(userId: string): Promise<void> {
     await this.ready();
     const client = await this.pool.connect();
+    const release = holdClient(client, "PostgresStorage");
+    let broken = false;
     try {
       await client.query("BEGIN");
       // Only user_credentials references users(id); every other owner-keyed
@@ -522,10 +560,11 @@ export class PostgresStorage implements IStorage {
       await client.query("DELETE FROM users WHERE id = $1", [userId]);
       await client.query("COMMIT");
     } catch (err) {
-      await client.query("ROLLBACK");
+      // On a lost connection ROLLBACK fails too; keep the first error.
+      await client.query("ROLLBACK").catch(() => { broken = true; });
       throw err;
     } finally {
-      client.release();
+      release(broken);
     }
   }
 
@@ -535,7 +574,7 @@ export class PostgresStorage implements IStorage {
   // timeout setup and transaction cleanup. Destroy an in-flight connection
   // on timeout. A late checkout must never run a statement.
   private async guideQuery(text: string, values: unknown[], deadline: number, readOnly: boolean, connected?: () => boolean) {
-    let active: pg.PoolClient | undefined;
+    let active: ((destroy?: boolean) => void) | undefined;
     let expired = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Error("Guide database deadline exceeded");
@@ -554,7 +593,8 @@ export class PostgresStorage implements IStorage {
         throw new Error("Guide database busy");
       }
       const client = await this.pool.connect();
-      active = client;
+      const release = holdClient(client, "PostgresStorage");
+      active = release;
       let discard = true;
       try {
         const query = (text: string, values: unknown[] = []) => {
@@ -570,7 +610,7 @@ export class PostgresStorage implements IStorage {
       } finally {
         if (active) {
           active = undefined;
-          client.release(discard);
+          release(discard);
         }
       }
     };
@@ -579,9 +619,9 @@ export class PostgresStorage implements IStorage {
       return await Promise.race([run(), new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           expired = true;
-          const client = active;
+          const release = active;
           active = undefined;
-          client?.release(true);
+          release?.(true);
           reject(timeout);
         }, budget);
       })]);
@@ -1091,31 +1131,28 @@ export class PostgresTelemetryStorage implements ITelemetryStorage {
     return view;
   }
   private pool: pg.Pool;
-  private initPromise: Promise<void> | null = null;
+  // An object, not a field: forUser() views share it through the prototype, so
+  // an attempt made by one of them counts for all.
+  private init: { promise: Promise<void> | null } = { promise: null };
 
   constructor(options: PostgresStorageOptions = {}) {
-    if (options.pool) {
-      this.pool = options.pool;
-    } else {
-      const connStr = options.connectionString || process.env.DATABASE_URL;
-      this.pool = new Pool({
-        connectionString: connStr,
-        max: 10,
-        idleTimeoutMillis: 30000,
-        ssl: options.ssl ?? (process.env.PGSSLMODE === "require" ? { rejectUnauthorized: false } : undefined),
-      });
-    }
-
-    this.initPromise = this.initTables().catch((err) => {
-      console.error("❌ [PostgresTelemetryStorage] Failed to initialize tables:", err);
-      throw err;
-    });
+    this.pool = options.pool ?? createPool(options, "PostgresTelemetryStorage");
+    // A failure is logged by ready(), and the next caller tries again.
+    this.ready().catch(() => {});
   }
 
-  public async ready(): Promise<void> {
-    if (this.initPromise) {
-      await this.initPromise;
+  /** Resolves once the table exists; a failed attempt is forgotten and retried. */
+  public ready(): Promise<void> {
+    const init = this.init;
+    if (!init.promise) {
+      const attempt = this.initTables();
+      init.promise = attempt;
+      attempt.catch((err) => {
+        init.promise = null;
+        console.error("❌ [PostgresTelemetryStorage] Failed to initialize tables:", err);
+      });
     }
+    return init.promise;
   }
 
   private async initTables(): Promise<void> {
@@ -1160,6 +1197,8 @@ export class PostgresTelemetryStorage implements ITelemetryStorage {
     if (!samples.length) return;
     await this.ready();
     const client = await this.pool.connect();
+    const release = holdClient(client, "PostgresTelemetryStorage");
+    let broken = false;
     try {
       await client.query("BEGIN");
       const text = `
@@ -1180,10 +1219,11 @@ export class PostgresTelemetryStorage implements ITelemetryStorage {
       }
       await client.query("COMMIT");
     } catch (err) {
-      await client.query("ROLLBACK");
+      // On a lost connection ROLLBACK fails too; keep the first error.
+      await client.query("ROLLBACK").catch(() => { broken = true; });
       throw err;
     } finally {
-      client.release();
+      release(broken);
     }
   }
 

@@ -319,6 +319,8 @@ it.each(["BEGIN READ ONLY", "SELECT set_config", "ROLLBACK", "COMMIT"])("discard
     query: vi.fn(async ({ text }: { text: string }) =>
       text.startsWith(stage) ? new Promise(() => {}) : { rows: [] }),
     release: vi.fn(),
+    on: vi.fn(),
+    removeListener: vi.fn(),
   };
   const store = Object.assign(Object.create(PostgresStorage.prototype), {
     ready: async () => {}, pool: { connect: async () => client },

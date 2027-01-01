@@ -12,6 +12,8 @@ describe("PostgresStorage", () => {
     mockConnect = vi.fn().mockResolvedValue({
       query: vi.fn().mockResolvedValue({ rows: [{ n: "0" }] }), // init: count(*) always returns a row
       release: vi.fn(),
+      on: vi.fn(),
+      removeListener: vi.fn(),
     });
     mockPool = {
       query: mockQuery,
@@ -127,6 +129,8 @@ describe("PostgresTelemetryStorage", () => {
       connect: vi.fn().mockResolvedValue({
         query: mockQuery,
         release: vi.fn(),
+        on: vi.fn(),
+        removeListener: vi.fn(),
       }),
       end: vi.fn().mockResolvedValue(undefined),
     };

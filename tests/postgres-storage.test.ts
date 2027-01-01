@@ -17,6 +17,7 @@ describe("PostgresStorage", () => {
       query: mockQuery,
       connect: mockConnect,
       end: vi.fn().mockResolvedValue(undefined),
+      on: vi.fn(),
     };
     storage = new PostgresStorage({ pool: mockPool });
   });
@@ -129,6 +130,7 @@ describe("PostgresTelemetryStorage", () => {
         release: vi.fn(),
       }),
       end: vi.fn().mockResolvedValue(undefined),
+      on: vi.fn(),
     };
     telemetryStorage = new PostgresTelemetryStorage({ pool: mockPool });
   });

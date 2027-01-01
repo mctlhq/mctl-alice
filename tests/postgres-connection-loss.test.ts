@@ -181,17 +181,20 @@ describe.each(stores)("%s pools", (name, Store) => {
   });
 });
 
-it("refuses a pool that already has connections, and takes one another store guards", async () => {
+it("listens on the clients a passed pool already has, idle and checked out", async () => {
+  const lines = logged();
   const server = await database();
-  const used = new pg.Pool({ connectionString: server.url, ssl: false });
-  cleanup.push(() => used.end());
-  await used.query("SELECT 1");
-  expect(() => new PostgresStorage({ pool: used })).toThrow("already has connections");
+  const pool = new pg.Pool({ connectionString: server.url, ssl: false });
+  const held = await pool.connect();
+  await pool.query("SELECT 1"); // leaves a second, idle client
+  const store = open(new PostgresStorage({ pool }));
+  await store.ready();
 
-  const shared = new pg.Pool({ connectionString: server.url, ssl: false });
-  const first = open(new PostgresStorage({ pool: shared }));
-  await first.ready();
-  expect(() => new PostgresTelemetryStorage({ pool: shared })).not.toThrow();
+  server.terminateAll();
+
+  // Both early clients, plus none lost: an unheard 'error' would end the run.
+  await vi.waitFor(() => expect(lines().filter((l) => l.includes("connection error: 57P01")).length).toBeGreaterThanOrEqual(2));
+  held.release();
 });
 
 describe("connection lost while a client is checked out", () => {

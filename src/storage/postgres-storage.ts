@@ -43,7 +43,6 @@ export const SECRET_COLUMNS: ReadonlyArray<readonly [string, string]> = [
 
 export interface PostgresStorageOptions {
   connectionString?: string;
-  /** Must have no connections yet, so the store can listen on every one. */
   pool?: pg.Pool;
   ssl?: boolean | object;
   /**
@@ -71,11 +70,9 @@ const guardedPools = new WeakSet<pg.Pool>();
  */
 function guardPool(pool: pg.Pool, tag: string): pg.Pool {
   if (guardedPools.has(pool)) return pool;
-  // A client that already exists may be checked out, out of this guard's reach.
-  if (pool.totalCount > 0) throw new Error(`${tag}: options.pool already has connections`);
   guardedPools.add(pool);
   const guarded = new WeakSet<pg.PoolClient>();
-  pool.on("acquire", (client) => {
+  const guard = (client: pg.PoolClient) => {
     if (guarded.has(client)) return;
     guarded.add(client);
     // The code only: pg attaches the client, connection parameters included,
@@ -83,7 +80,11 @@ function guardPool(pool: pg.Pool, tag: string): pg.Pool {
     client.on("error", (err: Error & { code?: string }) => {
       console.error(`❌ [${tag}] connection error: ${err.code ?? "no code"}`);
     });
-  });
+  };
+  pool.on("acquire", guard);
+  // A pool passed in may hold clients already, checked out ones included, which
+  // no event will announce again. pg-pool lists them only in a private field.
+  (pool as { _clients?: pg.PoolClient[] })._clients?.forEach(guard);
   // Logged by the client's listener above.
   pool.on("error", () => {});
   return pool;

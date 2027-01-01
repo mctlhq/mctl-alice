@@ -175,6 +175,9 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
     addEventListener(type: string, fn: () => void) { if (type === "pageshow") show = fn; },
     getSelection: () => ({ anchorNode: field, focusNode: field, toString: () => selected, selectAllChildren() {} }),
     fetch: async (path: string, opts: unknown) => {
+      if ((opts as { headers: Record<string, string> }).headers["X-Guide-Step"] === "window") {
+        return { status: 204, headers: { get: () => "time" } };
+      }
       if ((opts as { headers: Record<string, string> }).headers["X-Guide-Step"] === "withdraw") return { status: 204 };
       events.push([path, opts]);
       if (mode === "pending") return new Promise(() => {});
@@ -191,9 +194,11 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
   input.checked = true;
   await change();
   await beforeConsent;
+  await new Promise(resolve => setImmediate(resolve));
   expect(events).toHaveLength(0);
   swapOnDispatch = false;
   show();
+  await new Promise(resolve => setImmediate(resolve));
   expect(events).toHaveLength(1);
   const interrupted = click();
   input.checked = false;
@@ -211,6 +216,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
   expect(skippedView).toBe(false);
   swapOnDispatch = true;
   await click();
+  await new Promise(resolve => setImmediate(resolve));
   swapOnDispatch = false;
   denied = true;
   await click();
@@ -226,13 +232,14 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
   await click();
   await click();
   expect(help.hidden).toBe(true);
+  await new Promise(resolve => setImmediate(resolve));
   input.checked = false;
   await change();
   await click();
   manual({ isTrusted: true });
   const attempts = ["view", "manual_copy", "copy", "copy"];
   expect(events).toEqual(attempts.map(step => ["/guide-event", {
-    method: "POST", headers: { "X-Guide-Step": step }, signal: expect.any(AbortSignal),
+    method: "POST", headers: { "X-Guide-Step": step, "X-Guide-Window": "time" }, signal: expect.any(AbortSignal),
     referrerPolicy: "origin", credentials: "same-origin",
   }]));
 });

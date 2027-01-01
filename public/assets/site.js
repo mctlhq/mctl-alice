@@ -49,34 +49,40 @@
     } catch (_) { return undefined; }
   }
   var viewAttempted = false;
+  var viewRequested;
   async function countGuideStep(step, original) {
     if (!guide || !consent || !consent.checked || !window.fetch || withdrawn ||
         !sharedRevision(false) || !activeGuideCookie()) return;
     if (step === "view" && viewAttempted) return;
     try {
       var expected = original || sharedRevision(false);
-      await locks.request(revisionKey, { mode: "shared" }, function (lock) {
-        if (!lock || !expected || withdrawn || !consent.checked || !activeGuideCookie() ||
-            sharedRevision(false) !== expected) return;
-        // Multiple sync events can enqueue views while a grant is changing.
-        // Only consume the one attempt after revalidation, at dispatch.
-        if (step === "view" && viewAttempted) return;
-        var controller = new AbortController();
-        var timeout = setTimeout(function () { controller.abort(); }, 750);
-        try {
-          if (stopped() || !activeGuideCookie() || sharedRevision(false) !== expected) {
-            clearTimeout(timeout);
-            return;
-          }
+      if (!expected || (step === "view" && expected === viewRequested)) return;
+      if (step === "view") viewRequested = expected;
+      var delivery;
+      var controller = new AbortController();
+      var timeout = setTimeout(function () { controller.abort(); }, 1200);
+      try {
+        // Obtain a server-relative deadline without sending the action.
+        // A delayed window response cannot authorize a withdrawn grant.
+        var response = await window.fetch("/guide-event", {
+          method: "POST", headers: { "X-Guide-Step": "window" }, cache: "no-store",
+          referrerPolicy: "origin", credentials: "same-origin", signal: controller.signal
+        });
+        if (response.status !== 204) return;
+        var issued = response.headers.get("X-Guide-Window");
+        if (!issued) return;
+        await locks.request(revisionKey, { mode: "shared" }, function (lock) {
+          if (!lock || withdrawn || !consent.checked || stopped() || !activeGuideCookie() ||
+              sharedRevision(false) !== expected || controller.signal.aborted) return;
+          if (step === "view" && viewAttempted) return;
           if (step === "view") viewAttempted = true;
-          // Hold the shared lock through dispatch only. A hung response
-          // must never hold up an exclusive withdrawal.
-          void window.fetch("/guide-event", {
-            method: "POST", headers: { "X-Guide-Step": step },
+          delivery = window.fetch("/guide-event", {
+            method: "POST", headers: { "X-Guide-Step": step, "X-Guide-Window": issued },
             referrerPolicy: "origin", credentials: "same-origin", signal: controller.signal
-          }).catch(function () {}).finally(function () { clearTimeout(timeout); });
-        } catch (_) { clearTimeout(timeout); }
-      });
+          }).catch(function () {});
+        });
+        await delivery;
+      } finally { clearTimeout(timeout); }
     } catch (_) { /* Delivery is optional. Never block setup. */ }
   }
   // The previous 30-minute consent covered registration only. An older

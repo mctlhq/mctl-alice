@@ -524,7 +524,7 @@ const CORS_EXPOSE_HEADERS = "Mcp-Session-Id, WWW-Authenticate";
 // A confirmation sent before withdrawal must expire before withdrawal
 // is acknowledged, even if its tab closes or a proxy delays delivery.
 // Stay inside the browser's 750ms event budget.
-const LOGIN_RECEIPT_MS = 500;
+const GUIDE_WINDOW_MS = 500;
 
 export function guideSource(cookie = ""): GuideSource | undefined {
   if (/(?:^|;\s*)__Host-alice_guide_stop=1(?=;|$)/.test(cookie)) return undefined;
@@ -1444,7 +1444,7 @@ export function createHttpServer(
           // temporary registration if this best-effort cleanup fails.
           if (revoked) void pendingRegistration.delete(session).catch(() => {});
           // No transaction or database connection is held during the drain.
-          await new Promise(resolve => setTimeout(resolve, LOGIN_RECEIPT_MS + 100));
+          await new Promise(resolve => setTimeout(resolve, GUIDE_WINDOW_MS + 300));
           res.writeHead(204, { "X-Guide-Withdrawal": revoked ? "account" : "browser" });
         } catch {
           res.writeHead(503);
@@ -1508,11 +1508,21 @@ export function createHttpServer(
           if (res.destroyed) return;
           res.writeHead(503);
         }
+      } else if (source && step === "window") {
+        // A stateless server time sample, never a browser identifier.
+        // The script rechecks the original grant after the round trip.
+        res.writeHead(204, { "Cache-Control": "no-store", "X-Guide-Window": String(Date.now()) });
       } else if (!source || step !== "view" && step !== "copy" && step !== "manual_copy") {
         res.writeHead(400);
       } else {
-        guideSteps.inc({ source, step });
-        res.writeHead(204);
+        const issued = Number(req.headers["x-guide-window"]);
+        const age = Date.now() - issued;
+        if (!Number.isSafeInteger(issued) || age < 0 || age >= GUIDE_WINDOW_MS) {
+          res.writeHead(403);
+        } else {
+          guideSteps.inc({ source, step });
+          res.writeHead(204);
+        }
       }
       res.end();
       return;
@@ -2519,7 +2529,7 @@ export function createHttpServer(
         let receipt: string | undefined;
         if (observation && source) {
           const id = randomUUID();
-          const expires = Date.now() + LOGIN_RECEIPT_MS;
+          const expires = Date.now() + GUIDE_WINDOW_MS;
           try {
             await guideDeadline(oauthStorage.saveBrowserTransaction("guide-form:event:" + id,
               JSON.stringify({ source, observation, expires }), expires));

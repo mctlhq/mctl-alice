@@ -4,7 +4,7 @@ import { OAuthStorage } from "../src/storage/oauth-storage.js";
 import { TelemetryStorage } from "../src/storage/telemetry-storage.js";
 import { guideSteps } from "../src/metrics.js";
 
-it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-phase %s)", async twoPhase => {
+it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-phase %s)", { timeout: 15000 }, async twoPhase => {
   const origin = "https://alice.mctl.ai";
   const oauthStorage = new OAuthStorage(":memory:");
   const storage = new TelemetryStorage(":memory:");
@@ -15,8 +15,8 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     const cookie = "__Host-alice_guide_v2=ru-google";
     const count = (step: string) => guideSteps.get({ source: "ru-google", step });
     const flow = crypto.randomUUID();
-    const log = (step: string, consent = cookie, from = origin) => fetch(base + (step === "status" ? "/guide-status" : "/guide-event"), {
-      method: "POST", headers: { cookie: consent, origin: from, "X-Guide-Step": step, "X-Guide-Flow": flow },
+    const log = (step: string, consent = cookie, from = origin, issued = String(Date.now())) => fetch(base + (step === "status" ? "/guide-status" : "/guide-event"), {
+      method: "POST", headers: { cookie: consent, origin: from, "X-Guide-Step": step, "X-Guide-Flow": flow, "X-Guide-Window": issued },
     });
     const html = await (await fetch(base + "/ru/setup", { headers: { accept: "text/html" } })).text();
     for (const id of ["setup-chatgpt", "setup-claude", "setup-check"]) {
@@ -41,7 +41,12 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     expect(count("untrusted")).toBe(0);
     expect((await log("copy")).status).toBe(204);
     expect(count("copy")).toBe(copy + 1);
+    const issued = (await log("window")).headers.get("x-guide-window")!;
+    expect(Number(issued)).toBeGreaterThan(0);
     const withdrawal = await log("withdraw");
+    for (const step of ["view", "copy", "manual_copy"]) {
+      expect((await log(step, cookie, origin, issued)).status).toBe(403);
+    }
     expect(withdrawal.headers.get("x-guide-withdrawal")).toBe("browser");
     expect(withdrawal.headers.has("set-cookie")).toBe(false);
     const manual = count("manual_copy");

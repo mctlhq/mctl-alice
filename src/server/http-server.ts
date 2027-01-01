@@ -541,6 +541,20 @@ async function guideDeadline<T>(pending: T | Promise<T>, ms = 250): Promise<T> {
   } finally { clearTimeout(timer); }
 }
 
+// Retry short periods of pool contention on the two non-repeatable
+// sign-in navigations. Never retry an absent or already consumed form.
+async function guideFormOperation<T>(run: () => T | Promise<T>): Promise<T> {
+  const until = Date.now() + 250;
+  for (let attempt = 0; ; attempt++) {
+    try { return await guideDeadline(run(), Math.max(1, until - Date.now())); }
+    catch (error) {
+      if (attempt >= 2 || until - Date.now() < 50) throw error;
+      await new Promise(resolve => setTimeout(resolve, 25));
+      if (Date.now() >= until) throw error;
+    }
+  }
+}
+
 export function confirmedGuideSource(confirmed: GuideSource | undefined, cookie?: string): GuideSource | undefined {
   return confirmed && confirmed === guideSource(cookie) ? confirmed : undefined;
 }
@@ -1352,13 +1366,22 @@ export function createHttpServer(
       const returnTo = loginReturnPath();
       const expires = Date.now() + 60000;
       try {
-        await guideDeadline(oauthStorage.saveBrowserTransaction("guide-form:" + flow,
+        await guideFormOperation(() => oauthStorage.saveBrowserTransaction("guide-form:" + flow,
           JSON.stringify({ binding: guideFormBinding(flow, returnTo), expires }), expires));
         sendGuideCheck(res, "/auth/login?return_to=" + encodeURIComponent(returnTo), flow);
         return;
       } catch { /* Continue through ordinary login without attribution. */ }
     }
 
+    // Reject malformed withdrawals before charging the shared IP budget.
+    if (url.pathname === "/guide-event" && req.headers["x-guide-step"] === "withdraw") {
+      if (req.method !== "POST" || !authRequired || req.headers.origin !== new URL(baseUrl).origin) {
+        res.writeHead(403); res.end(); return;
+      }
+      if (req.headers["transfer-encoding"] !== undefined || (req.headers["content-length"] ?? "0") !== "0") {
+        res.writeHead(400, { Connection: "close" }); res.end(); return;
+      }
+    }
     const bucket = rateLimitBucket(url.pathname, req.method, String(req.headers.accept || ""), String(req.headers["x-guide-step"] || ""));
     if (bucket) {
       const authHeader = req.headers.authorization;
@@ -2502,7 +2525,7 @@ export function createHttpServer(
       const scriptedLogin = guidedPost && req.headers["x-guide-login"] === "start";
       if (scriptedLogin && /^[a-f0-9-]{36}$/.test(flow)) {
         try {
-          const raw = await guideDeadline(oauthStorage.consumeGuideForm?.(flow));
+          const raw = await guideFormOperation(() => oauthStorage.consumeGuideForm?.(flow));
           const form = raw && JSON.parse(raw);
           if (form && form.expires > Date.now() && form.binding === guideFormBinding(flow, returnTo)) {
             source = candidate;

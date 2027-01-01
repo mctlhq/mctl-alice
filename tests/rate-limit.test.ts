@@ -120,13 +120,18 @@ describe("rate limits over HTTP", () => {
   });
 
   it("limits guide events independently of withdrawals", async () => {
-    const base = await start({ rateLimits: { guide: 1, withdraw: 1 } });
+    const base = await start({ authRequired: true, rateLimits: { guide: 1, withdraw: 1 } });
     const request = (step: string) => fetch(base + (step === "status" ? "/guide-status" : "/guide-event"),
       { method: "POST", headers: { "X-Guide-Step": step } });
     expect((await request("status")).status).toBe(403);
     expect((await request("view")).status).toBe(429);
     expect((await request("withdraw")).status).toBe(403);
-    expect((await request("withdraw")).status).toBe(429);
+    const headers = { Origin: "http://127.0.0.1", "X-Guide-Step": "withdraw" };
+    const withdraw = (method: string, body?: string) => fetch(base + "/guide-event", { method, headers, body });
+    expect((await withdraw("GET")).status).toBe(403);
+    expect((await withdraw("POST", "bad")).status).toBe(400);
+    expect((await withdraw("POST")).status).toBe(204);
+    expect((await withdraw("POST")).status).toBe(429);
   });
 
   it("answers 429 with Retry-After once a bucket is over budget", async () => {

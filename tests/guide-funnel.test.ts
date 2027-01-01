@@ -137,7 +137,10 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     expect(count("oauth_start")).toBe(oauth);
     await login(url, opts, true);
     expect(count("oauth_start")).toBe(oauth);
+    const saturated = vi.spyOn(oauthStorage, "consumeGuideForm").mockImplementationOnce(() => { throw Error("busy"); });
     const result = await login(url, opts);
+    expect(saturated.mock.calls[0]).toEqual(saturated.mock.calls[1]);
+    saturated.mockRestore();
     expect(new URL((await result.json()).url).origin).toBe("https://oauth.yandex.ru");
     expect(result.status).toBe(200);
     expect((await fetch(lastAction, opts)).status).toBe(200);

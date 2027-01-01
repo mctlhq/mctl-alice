@@ -128,7 +128,7 @@ export function trustProxyHopsFromEnv(): number {
 /** Maps a route to its rate-limit bucket, or null for routes that are never limited. */
 export function rateLimitBucket(pathname: string, method: string | undefined, accept = "", guideStep?: string): RateLimitBucket | null {
   // A burst of optional analytics must never consume the withdrawal budget.
-  if (pathname === "/guide-event" && guideStep === "withdraw") return "withdraw";
+  if (pathname === "/guide-event" && method === "POST" && guideStep === "withdraw") return "withdraw";
   if (pathname === "/guide-event" || pathname === "/guide-status") return "guide";
   if (pathname === "/oauth/register") return "register";
   if (pathname === "/oauth/token" || pathname === "/oauth/revoke") return "token";

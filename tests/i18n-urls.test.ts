@@ -100,7 +100,7 @@ describe("optional guide attribution", () => {
     expect(guideSource("__Host-alice_guide=ru-google")).toBeUndefined();
     expect(guideSource("a=b; __Host-alice_guide_v2=ru-google; other=x")).toBe("ru-google");
     expect(guideSource("__Host-alice_guide_v2=en-unknown")).toBe("en-unknown");
-    for (const raw of ["ru-google%20query", "https://google.com", "%", "fr-other", "en-other=foo"]) {
+    for (const raw of ["ru-google%20query", "https://google.com", "%", "fr-other", "en-other=foo", "ru-google.short", "en-unknown." + "x".repeat(36)]) {
       expect(guideSource("__Host-alice_guide_v2=" + raw)).toBeUndefined();
     }
   });

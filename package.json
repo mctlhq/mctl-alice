@@ -32,7 +32,7 @@
   "author": "mctlhq",
   "license": "Apache-2.0",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "dotenv": "^18.0.10",
     "negotiator": "^1.1.0",
     "parse5": "^8.1.1",

@@ -295,10 +295,12 @@
       // publish under the new baseline. A failed read is never absence.
       var originalGrant;
       var originalRead = false;
-      try {
-        originalGrant = readGuideCookie()?.split(".")[1] || pendingGrant();
-        originalRead = true;
-      } catch (_) {}
+      for (var read = 0; !originalRead && read < 2; read++) {
+        try {
+          originalGrant = readGuideCookie()?.split(".")[1] || pendingGrant();
+          originalRead = true;
+        } catch (_) { /* Retry before publishing a new baseline. */ }
+      }
       var attempt = markWithdrawal();
       if (!attempt) attempt = markWithdrawal();
       var oldGrant;
@@ -363,17 +365,19 @@
       withdrawalPending = true;
       if (warning) warning.hidden = false;
       var controller = new AbortController();
-      var timeout = setTimeout(function () { controller.abort(); }, 5000);
+      var timeout = setTimeout(function () { controller.abort(); }, 7000);
       try {
         // Dispatch keepalive in the click task. Wait for both the server
         // and the exclusive browser cleanup before confirming success.
         var response = window.fetch("/guide-event", {
-          method: "POST", headers: { "X-Guide-Step": "withdraw", ...(capturedTarget ? { "X-Guide-Grant": oldGrant || "none" } : {}) }, keepalive: true,
+          method: "POST", headers: { "X-Guide-Step": "withdraw", "X-Guide-Grant": oldGrant || "none" }, keepalive: true,
           referrerPolicy: "origin", credentials: "same-origin",
           signal: controller.signal
         });
         var result = (await Promise.all([response, removal]))[0];
-        if (!stillCurrent()) return;
+        // An inconclusive snapshot permits account withdrawal only. Never
+        // let a later ambient cookie pick the target or claim full success.
+        if (!capturedTarget || !stillCurrent()) return;
         // Read the raw key here. The analytics helper intentionally treats
         // unreadable grants as absent, which cannot establish removal.
         if (result.status !== 204 || window.localStorage.getItem(revisionKey)) return;

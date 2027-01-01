@@ -1000,6 +1000,7 @@ export function createHttpServer(
   // bounded fast path. It controls request capacity, never authorization.
   const withdrawalTargets = new Map<string, number>();
   function rememberTarget(key: string) {
+    withdrawalTargets.delete(key);
     if (withdrawalTargets.size >= 10000) withdrawalTargets.delete(withdrawalTargets.keys().next().value!);
     withdrawalTargets.set(key, Date.now() + 1800000);
   }
@@ -1014,9 +1015,9 @@ export function createHttpServer(
     try {
       return await guideDeadline(oauthStorage.guideCapacitySnapshot(), 1000);
     } catch {
-      if (warming && Date.now() + delay < startupExpiry) {
+      if (warming && delay <= 30000 && Date.now() + delay < startupExpiry) {
         retryWarmup = setTimeout(() => {
-          startupHints = warmHints(Math.min(delay * 2, 30000));
+          startupHints = warmHints(delay * 2);
         }, delay);
         retryWarmup.unref();
       }

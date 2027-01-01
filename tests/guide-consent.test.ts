@@ -59,7 +59,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     } } },
     location: { origin: "https://alice.mctl.ai" }, addEventListener() {},
     BroadcastChannel: class { postMessage() {} },
-    fetch: async (_: string, opts: { headers: Record<string, string> }) => { if (opts.headers["X-Guide-Step"] === "withdraw") withdrawals++; return { status: 204 }; },
+    fetch: async (_: string, opts: { headers: Record<string, string> }) => { if (opts.headers["X-Guide-Step"] === "withdraw") withdrawals++; return { status: 204, headers: { get: () => "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" } }; },
     setInterval(fn: () => void) { tick = fn; },
     localStorage: {
       removeItem: (k: string) => { if (k.endsWith("-intent")) intent = ""; else revision = ""; },
@@ -81,7 +81,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
   input.checked = true;
   await change();
   expect(input.checked).toBe(mode === "allowed");
-  expect(cookie).toBe(mode === "allowed" ? "__Host-alice_guide_v2=ru-google" : "");
+  expect(cookie).toBe(mode === "allowed" ? "__Host-alice_guide_v2=ru-google.aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" : "");
   expect(cookie).not.toContain("__Host-alice_guide=");
   if (mode === "allowed") {
     cookie = "";
@@ -124,7 +124,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     expect(cookie).toBe("");
     expect(input.checked).toBe(false);
   }
-  if (mode === "quota") cookie = "__Host-alice_guide_v2=ru-google";
+  if (mode === "quota") cookie = "__Host-alice_guide_v2=ru-google.aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
   input.checked = false;
   await change();
   expect(cookie).not.toContain("__Host-alice_guide_v2=");
@@ -176,8 +176,8 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
     addEventListener(type: string, fn: () => void) { if (type === "pageshow") show = fn; },
     getSelection: () => ({ anchorNode: field, focusNode: field, toString: () => selected, selectAllChildren() {} }),
     fetch: async (path: string, opts: unknown) => {
-      if ((opts as { headers: Record<string, string> }).headers["X-Guide-Step"] === "window") {
-        return { status: 204, headers: { get: () => "time" } };
+      if ((opts as { headers: Record<string, string> }).headers["X-Guide-Step"] === "grant") {
+        return { status: 204, headers: { get: () => "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" } };
       }
       if ((opts as { headers: Record<string, string> }).headers["X-Guide-Step"] === "withdraw") return { status: 204 };
       events.push([path, opts]);
@@ -240,7 +240,7 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
   manual({ isTrusted: true });
   const attempts = ["view", "manual_copy", "copy", "copy"];
   expect(events).toEqual(attempts.map(step => ["/guide-event", {
-    method: "POST", headers: { "X-Guide-Step": step, "X-Guide-Window": "time" }, signal: expect.any(AbortSignal),
+    method: "POST", headers: { "X-Guide-Step": step }, signal: expect.any(AbortSignal),
     referrerPolicy: "origin", credentials: "same-origin",
   }]));
 });
@@ -427,7 +427,7 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   const fallback = cookies.get("__Host-alice_retry")?.split("=")[1];
   const baseline = (data.get("alice-withdrawal") || "") + (fallback ? "~" + fallback : "");
   data.set("alice-guide-consent-revision", baseline + ":" + crypto.randomUUID());
-  cookies.set("__Host-alice_guide_v2", "__Host-alice_guide_v2=ru-google");
+  cookies.set("__Host-alice_guide_v2", "__Host-alice_guide_v2=ru-google.aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
   await other.handlers.focus();
   expect(other.input.checked).toBe(true);
   expect(other.result.hidden).toBe(true);

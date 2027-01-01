@@ -94,7 +94,10 @@ describe("/auth/callback code exchange persistence", () => {
     const port = 18897 + ["ok", "error", "insert-timeout", "pending-timeout"].indexOf(mode);
     server = await startServer(port, true, storage);
     const origin = "http://localhost:" + port;
-    const cookie = "__Host-alice_guide_v2=ru-google";
+    const grant = await realFetch(origin + "/guide-event", {
+      method: "POST", headers: { origin, "X-Guide-Step": "grant", "X-Guide-Source": "ru-google" },
+    });
+    const cookie = "__Host-alice_guide_v2=ru-google." + grant.headers.get("x-guide-grant");
     for (const first of [true, false]) {
       const page = await realFetch(origin + "/auth/login", { headers: { cookie, accept: "text/html" } });
       const flow = (await page.text()).match(/data-flow="([^"]+)"/)![1];

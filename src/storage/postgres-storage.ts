@@ -578,7 +578,7 @@ export class PostgresStorage implements IStorage {
   async saveBrowserTransaction(key: string, payload: string, expiresAt: number): Promise<void> {
     const sql = "INSERT INTO browser_transactions VALUES ($1,$2,$3) ON CONFLICT (key) DO UPDATE SET payload=EXCLUDED.payload, expires_at=EXCLUDED.expires_at";
     const values = [secretDigest(key), encryptToken(payload, key), expiresAt];
-    if (key.startsWith("guide-registration:") || key.startsWith("guide-form:")) {
+    if (key.startsWith("guide-registration:") || key.startsWith("guide-grant:") || key.startsWith("guide-form:")) {
       // ExpiredRecordPruner calls pruneExpired even for abandoned forms.
       // Ordinary login transactions also sweep expired rows. Avoid a
       // table-wide cleanup on the optional attribution path.
@@ -591,7 +591,7 @@ export class PostgresStorage implements IStorage {
   }
   async getBrowserTransaction(key: string): Promise<string | null> {
     const sql = "SELECT payload FROM browser_transactions WHERE key IN ($1,$2) AND expires_at>$3";
-    const guide = key.startsWith("guide-registration:");
+    const guide = key.startsWith("guide-registration:") || key.startsWith("guide-grant:");
     if (!guide) await this.ready();
     const values = [...secretLookupKeys(key), Date.now()];
     const result = guide
@@ -608,7 +608,7 @@ export class PostgresStorage implements IStorage {
   }
   async deleteBrowserTransaction(key: string): Promise<void> {
     const sql = "DELETE FROM browser_transactions WHERE key IN ($1,$2)";
-    if (key.startsWith("guide-registration:")) {
+    if (key.startsWith("guide-registration:") || key.startsWith("guide-grant:")) {
       await this.guideQuery(sql, secretLookupKeys(key), Date.now() + 200, false);
       return;
     }

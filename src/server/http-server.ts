@@ -528,7 +528,7 @@ const GUIDE_WINDOW_MS = 500;
 
 export function guideSource(cookie = ""): GuideSource | undefined {
   if (/(?:^|;\s*)__Host-alice_guide_stop=1(?=;|$)/.test(cookie)) return undefined;
-  const value = /(?:^|;\s*)__Host-alice_guide_v2=((?:ru|en)-(?:google|other|unknown))(?=;|$)/.exec(cookie)?.[1];
+  const value = /(?:^|;\s*)__Host-alice_guide_v2=((?:ru|en)-(?:google|other|unknown))(?:\.[a-f0-9-]{36})?(?=;|$)/.exec(cookie)?.[1];
   return value as GuideSource | undefined;
 }
 
@@ -952,9 +952,9 @@ export function createHttpServer(
 
   const browserTransactions = new BrowserTransactions<{ browser: string; expires: number }>(oauthStorage, "consent");
   const pendingRegistration = new BrowserTransactions<{
-    expires: number; createdAt: number; userId: string; flow: string; guide: GuideSource;
+    expires: number; createdAt: number; userId: string; flow: string; guide: GuideSource; grantId?: string;
   }>(oauthStorage, "guide-registration");
-  const loginTransactions = new BrowserTransactions<{ browser: string; expires: number; returnTo: string; flow?: string; guide?: GuideSource }>(oauthStorage, "login");
+  const loginTransactions = new BrowserTransactions<{ browser: string; expires: number; returnTo: string; flow?: string; guide?: GuideSource; grantId?: string }>(oauthStorage, "login");
   /** The unexpired sign-in `state` names, if this browser started it. */
   async function liveLoginTransaction(state: string | null | undefined, req: http.IncomingMessage) {
     const transaction = state ? await loginTransactions.get(state) : undefined;
@@ -1323,8 +1323,19 @@ export function createHttpServer(
       return;
     }
 
+    const grantId = /(?:^|;\s*)__Host-alice_guide_v2=(?:ru|en)-(?:google|other|unknown)\.([a-f0-9-]{36})(?=;|$)/.exec(req.headers.cookie || "")?.[1];
+    async function activeSource() {
+      const label = guideSource(req.headers.cookie);
+      if (!label || !grantId) return undefined;
+      try {
+        const raw = await guideDeadline(oauthStorage.getBrowserTransaction("guide-grant:" + grantId));
+        const grant = raw && JSON.parse(raw);
+        if (grant && grant.expires > Date.now() && grant.label === label) return label;
+      } catch { /* No analytics on a failed lookup. */ }
+      return undefined;
+    }
     function guideFormBinding(flow: string, returnTo: string) {
-      return createHash("sha256").update(JSON.stringify([flow, returnTo, guideSource(req.headers.cookie)])).digest("hex");
+      return createHash("sha256").update(JSON.stringify([flow, returnTo, grantId, guideSource(req.headers.cookie)])).digest("hex");
     }
     function loginReturnPath() {
       const requested = url.searchParams.get("return_to") || "/account";
@@ -1417,10 +1428,11 @@ export function createHttpServer(
 
     if ((url.pathname === "/guide-event" || url.pathname === "/guide-status") && req.method === "POST") {
       const step = req.headers["x-guide-step"];
-      const source = guideSource(req.headers.cookie);
+      const started = Date.now();
+      const source = step === "withdraw" || step === "status" || step === "grant" ? undefined : await activeSource();
       if (!authRequired || req.headers.origin !== new URL(baseUrl).origin ||
           (url.pathname === "/guide-status") !== (step === "status") ||
-          (!source && step !== "withdraw" && step !== "status")) {
+          (!source && step !== "withdraw" && step !== "status" && step !== "grant")) {
         res.writeHead(403);
       } else if (req.headers["transfer-encoding"] !== undefined || (req.headers["content-length"] ?? "0") !== "0") {
         // Events are headers only. Reject even a declared but never sent body.
@@ -1436,8 +1448,26 @@ export function createHttpServer(
         } catch {
           res.writeHead(503);
         }
+      } else if (step === "grant") {
+        const label = req.headers["x-guide-source"];
+        if (grantId || typeof label !== "string" || !/^(en|ru)-(google|other|unknown)$/.test(label)) {
+          res.writeHead(400);
+        } else {
+          const id = randomUUID();
+          const expires = Date.now() + 1800000;
+          try {
+            await guideDeadline(oauthStorage.saveBrowserTransaction("guide-grant:" + id,
+              JSON.stringify({ label, expires }), expires));
+            res.writeHead(204, { "Cache-Control": "no-store", "X-Guide-Grant": id });
+          } catch { res.writeHead(503); }
+        }
       } else if (step === "withdraw") {
         try {
+          const prior = req.headers["x-guide-grant"];
+          const ids = new Set([grantId, typeof prior === "string" && /^[a-f0-9-]{36}$/.test(prior) ? prior : undefined]);
+          for (const id of ids) {
+            if (id) await guideDeadline(oauthStorage.deleteBrowserTransaction("guide-grant:" + id));
+          }
           const session = browserId(req);
           const revoked = session && await oauthStorage.revokeGuideAttribution(session);
           // A revoked row cannot be claimed again. Expiry also removes the
@@ -1449,20 +1479,17 @@ export function createHttpServer(
         } catch {
           res.writeHead(503);
         }
-      } else if (source && (step === "login_confirm" || step === "view" || step === "copy" || step === "manual_copy")) {
-        const login = step === "login_confirm";
-        const receipt = req.headers[login ? "x-guide-flow" : "x-guide-window"];
-        const until = Date.now() + 400;
+      } else if (source && step === "login_confirm") {
+        const receipt = req.headers["x-guide-flow"];
+        const until = started + 400;
         try {
           const raw = typeof receipt === "string" && /^[a-f0-9-]{36}$/.test(receipt) &&
             await guideDeadline(oauthStorage.consumeGuideForm?.("event:" + receipt));
           const event = raw && JSON.parse(raw);
-          const valid = event && (login
-            ? event.observation === "oauth_start" || event.observation === "oauth_lookup_error"
-            : event.observation === "guide");
-          if (valid && event.source === source && Date.now() < Math.min(event.expires, until) &&
-              !res.destroyed && !req.aborted) {
-            guideSteps.inc({ source, step: login ? event.observation : step });
+          if (event && event.source === source && event.grantId === grantId &&
+              Date.now() < Math.min(event.expires, until) && !res.destroyed && !req.aborted &&
+              (event.observation === "oauth_start" || event.observation === "oauth_lookup_error")) {
+            guideSteps.inc({ source, step: event.observation });
             res.writeHead(204);
           } else res.writeHead(403);
         } catch { res.writeHead(503); }
@@ -1476,7 +1503,7 @@ export function createHttpServer(
         }
         // Keep the entire claim inside the browser's 750 ms consent lock.
         // A stalled read must never resume a write after the request ends.
-        let until = Date.now() + 400;
+        let until = started + 400;
         const remaining = () => {
           if (res.destroyed || req.aborted || Date.now() >= until) throw new Error("Expired guide event");
           return Math.max(1, until - Date.now());
@@ -1484,7 +1511,7 @@ export function createHttpServer(
         try {
           const session = browserId(req);
           const pending = session && await guideDeadline(pendingRegistration.get(session), remaining());
-          if (!pending || pending.expires <= Date.now() || pending.guide !== source ||
+          if (!pending || pending.expires <= Date.now() || pending.guide !== source || pending.grantId !== grantId ||
               pending.flow !== req.headers["x-guide-flow"] ||
               (await guideDeadline(oauthStorage.getWebSession(session, until), remaining()))?.userId !== pending.userId) {
             res.writeHead(403);
@@ -1511,16 +1538,13 @@ export function createHttpServer(
           if (res.destroyed) return;
           res.writeHead(503);
         }
-      } else if (source && step === "window") {
-        // A single-use receipt carries no browser ID. Its server-side
-        // expiry cannot be extended by changing a client timestamp.
-        const id = randomUUID();
-        const expires = Date.now() + GUIDE_WINDOW_MS;
-        try {
-          await guideDeadline(oauthStorage.saveBrowserTransaction("guide-form:event:" + id,
-            JSON.stringify({ source, observation: "guide", expires }), expires));
-          res.writeHead(204, { "Cache-Control": "no-store", "X-Guide-Window": id });
-        } catch { res.writeHead(503); }
+      } else if (source && (step === "view" || step === "copy" || step === "manual_copy")) {
+        // The lookup may have started before a concurrent withdrawal.
+        if (Date.now() - started >= GUIDE_WINDOW_MS || res.destroyed || req.aborted) res.writeHead(403);
+        else {
+          guideSteps.inc({ source, step });
+          res.writeHead(204);
+        }
       } else {
         res.writeHead(400);
       }
@@ -2462,7 +2486,7 @@ export function createHttpServer(
       const state = randomUUID();
       const browser = randomUUID();
       const returnTo = loginReturnPath();
-      const candidate = authRequired ? guideSource(req.headers.cookie) : undefined;
+      const candidate = authRequired && req.method === "POST" ? await activeSource() : undefined;
       const flow = url.searchParams.get("guide_flow") ?? "";
       const guidedPost = req.method === "POST" && req.headers.origin === new URL(baseUrl).origin &&
         url.searchParams.get("guide_submit") === "1";
@@ -2477,7 +2501,7 @@ export function createHttpServer(
           }
         } catch { /* A missing or replayed form still signs in normally. */ }
       }
-      await loginTransactions.set(state, { browser, expires: Date.now() + 600000, returnTo, guide: source, flow: source ? flow : undefined });
+      await loginTransactions.set(state, { browser, expires: Date.now() + 600000, returnTo, guide: source, grantId: source ? grantId : undefined, flow: source ? flow : undefined });
       let observation: "oauth_start" | "oauth_lookup_error" | undefined;
       if (source && returnTo.startsWith("/oauth/authorize?")) {
         // Only count well-formed starts for a known client. Never resolve
@@ -2532,7 +2556,7 @@ export function createHttpServer(
           const expires = Date.now() + GUIDE_WINDOW_MS;
           try {
             await guideDeadline(oauthStorage.saveBrowserTransaction("guide-form:event:" + id,
-              JSON.stringify({ source, observation, expires }), expires));
+              JSON.stringify({ source, observation, expires, grantId }), expires));
             receipt = id;
           } catch { /* Measurement must never prevent sign-in. */ }
         }
@@ -2570,7 +2594,7 @@ export function createHttpServer(
         await loginTransactions.delete(state!);
         loginReturnTo = transaction.returnTo;
         loginFlow = transaction.flow;
-        loginGuide = authRequired ? confirmedGuideSource(transaction.guide, req.headers.cookie) : undefined;
+        loginGuide = authRequired && transaction.guide && transaction.grantId === grantId && await activeSource() === transaction.guide ? transaction.guide : undefined;
       }
       const isPending = Boolean(state && await oauthStorage.getPendingAuth(state));
 
@@ -2689,7 +2713,7 @@ export function createHttpServer(
                 // Start before sending the page, strictly before the browser
                 // can acquire its 750 ms lock. Both network legs consume this
                 // budget, without trusting a browser clock or request header.
-                expires: Date.now() + 700, userId, createdAt: registeredAt, guide: loginGuide, flow: loginFlow,
+                expires: Date.now() + 700, userId, createdAt: registeredAt, guide: loginGuide, flow: loginFlow, grantId,
               }));
               const next = escapeHtml(loginReturnTo);
               res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",

@@ -44,45 +44,39 @@
   function activeGuideCookie() {
     try {
       return document.cookie.split(/;\s*/).find(function (entry) {
-        return /^__Host-alice_guide_v2=(en|ru)-(google|other|unknown)$/.test(entry);
+        return /^__Host-alice_guide_v2=(en|ru)-(google|other|unknown)\.[a-f0-9-]{36}$/.test(entry);
       });
     } catch (_) { return undefined; }
   }
   var viewAttempted = false;
-  var viewRequested;
   async function countGuideStep(step, original) {
     if (!guide || !consent || !consent.checked || !window.fetch || withdrawn ||
         !sharedRevision(false) || !activeGuideCookie()) return;
     if (step === "view" && viewAttempted) return;
     try {
       var expected = original || sharedRevision(false);
-      if (!expected || (step === "view" && expected === viewRequested)) return;
-      if (step === "view") viewRequested = expected;
-      var delivery;
-      var controller = new AbortController();
-      var timeout = setTimeout(function () { controller.abort(); }, 1200);
-      try {
-        // Obtain a server-relative deadline without sending the action.
-        // A delayed window response cannot authorize a withdrawn grant.
-        var response = await window.fetch("/guide-event", {
-          method: "POST", headers: { "X-Guide-Step": "window" }, cache: "no-store",
-          referrerPolicy: "origin", credentials: "same-origin", signal: controller.signal
-        });
-        if (response.status !== 204) return;
-        var issued = response.headers.get("X-Guide-Window");
-        if (!issued) return;
-        await locks.request(revisionKey, { mode: "shared" }, function (lock) {
-          if (!lock || withdrawn || !consent.checked || stopped() || !activeGuideCookie() ||
-              sharedRevision(false) !== expected || controller.signal.aborted) return;
-          if (step === "view" && viewAttempted) return;
+      await locks.request(revisionKey, { mode: "shared" }, function (lock) {
+        if (!lock || !expected || withdrawn || !consent.checked || !activeGuideCookie() ||
+            sharedRevision(false) !== expected) return;
+        // Multiple sync events can enqueue views while a grant is changing.
+        // Only consume the one attempt after revalidation, at dispatch.
+        if (step === "view" && viewAttempted) return;
+        var controller = new AbortController();
+        var timeout = setTimeout(function () { controller.abort(); }, 750);
+        try {
+          if (stopped() || !activeGuideCookie() || sharedRevision(false) !== expected) {
+            clearTimeout(timeout);
+            return;
+          }
           if (step === "view") viewAttempted = true;
-          delivery = window.fetch("/guide-event", {
-            method: "POST", headers: { "X-Guide-Step": step, "X-Guide-Window": issued },
+          // Hold the shared lock through dispatch only. A hung response
+          // must never hold up an exclusive withdrawal.
+          void window.fetch("/guide-event", {
+            method: "POST", headers: { "X-Guide-Step": step },
             referrerPolicy: "origin", credentials: "same-origin", signal: controller.signal
-          }).catch(function () {});
-        });
-        await delivery;
-      } finally { clearTimeout(timeout); }
+          }).catch(function () {}).finally(function () { clearTimeout(timeout); });
+        } catch (_) { clearTimeout(timeout); }
+      });
     } catch (_) { /* Delivery is optional. Never block setup. */ }
   }
   // The previous 30-minute consent covered registration only. An older
@@ -208,7 +202,7 @@
         var current = storedGrant && storedGrant.startsWith(version + ":") ? storedGrant : null;
         if (current && current !== blockedMarker) withdrawn = false;
         var cookiePresent = document.cookie.split(/;\s*/).some(function (entry) {
-          return /^__Host-alice_guide_v2=(en|ru)-(google|other|unknown)$/.test(entry);
+          return /^__Host-alice_guide_v2=(en|ru)-(google|other|unknown)\.[a-f0-9-]{36}$/.test(entry);
         });
         if (withdrawalStatus && (withdrawalPending || storedGrant || cookiePresent || version !== confirmedWithdrawal)) {
           withdrawalStatus.hidden = true;
@@ -274,6 +268,7 @@
     async function withdrawGuide() {
       withdrawn = true;
       invalidateAccount();
+      var oldGrant = activeGuideCookie()?.split(".")[1];
       function clearGrant() {
         try {
           document.cookie = cookieName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
@@ -322,7 +317,7 @@
         // Dispatch keepalive in the click task. Wait for both the server
         // and the exclusive browser cleanup before confirming success.
         var response = window.fetch("/guide-event", {
-          method: "POST", headers: { "X-Guide-Step": "withdraw" }, keepalive: true,
+          method: "POST", headers: { "X-Guide-Step": "withdraw", ...(oldGrant ? { "X-Guide-Grant": oldGrant } : {}) }, keepalive: true,
           referrerPolicy: "origin", credentials: "same-origin",
           signal: controller.signal
         });
@@ -379,6 +374,19 @@
         try {
           if (!reserved() || requestRevision !== consentRevision || activeGuideCookie() ||
               baseline !== withdrawalVersion()) return;
+          var label = document.documentElement.lang + "-" + source;
+          var controller = new AbortController();
+          var timeout = setTimeout(function () { controller.abort(); }, 3000);
+          try {
+            var result = await window.fetch("/guide-event", {
+              method: "POST", headers: { "X-Guide-Step": "grant", "X-Guide-Source": label },
+              credentials: "same-origin", referrerPolicy: "origin", signal: controller.signal
+            });
+            var id = result.status === 204 && result.headers.get("X-Guide-Grant");
+            if (!/^[a-f0-9-]{36}$/.test(id)) return;
+            label += "." + id;
+          } finally { clearTimeout(timeout); }
+          if (!reserved() || baseline !== withdrawalVersion() || requestRevision !== consentRevision) return;
           var marker = sharedRevision(true, baseline);
           if (!marker || baseline !== withdrawalVersion() || marker !== sharedRevision(false)) return;
           if (stopped()) {
@@ -386,7 +394,6 @@
             if (stopped()) return;
           }
           if (!reserved() || baseline !== withdrawalVersion() || marker !== sharedRevision(false)) return;
-          var label = document.documentElement.lang + "-" + source;
           try {
             document.cookie = cookieName + label + "; Max-Age=1800; Path=/; Secure; SameSite=Lax";
           } catch (_) { /* Verify the actual grant below. */ }
@@ -669,7 +676,7 @@
       privacy_title: "Privacy Policy",
       privacy_version: "Updated 6 November 2026",
       privacy_sec1_title: "Data We Collect",
-      privacy_sec1_desc: "<p>What we store, why, and for how long:</p><ul><li><strong>Account:</strong> Yandex UID, login and display name. Kept until you delete the account.</li><li><strong>Yandex access:</strong> Yandex OAuth access and refresh tokens and, if you connected Quasar, your Yandex web session cookie. Encrypted with AES-256-GCM, kept until you delete the account (the cookie until you disconnect Quasar).</li><li><strong>AI client access:</strong> client registrations (name and redirect addresses), authorization codes (valid for 5 minutes) and MCP tokens (valid for 30 days). Codes and tokens are stored only as SHA-256 hashes.</li><li><strong>Sign-in and sessions:</strong> the account page session (valid for 30 days, stored as a hash) and short-lived sign-in, consent and QR records (valid for 5–10 minutes). Expired codes, tokens, sessions and short-lived records are deleted within 6 hours.</li><li><strong>Call counter:</strong> the number of tool calls per day for each account, used for service statistics. Deleted with the account.</li><li><strong>Speaker scenarios:</strong> the ids of the <code>mctl-*</code> scenarios the service created in your Smart Home, so it can delete them when you disconnect.</li><li><strong>Device telemetry:</strong> not collected in the hosted service. Readings recorded before 21 October 2026 are deleted automatically 30 days after they were taken.</li><li><strong>Optional guide attribution.</strong> If you opt in, we count guide views, successful button copies, manual copy commands and OAuth starts in aggregate. The first-party consent cookie lasts up to 30 minutes. A random localStorage value synchronizes consent changes across tabs. It stays in your browser until withdrawal or site data removal and is never sent to us. If cookie removal fails, a separate 30-minute opt-out cookie blocks attribution. If local storage is full, a 30-day fallback cookie cancels queued browser grants. A separate local withdrawal revision prevents queued grants from overriding a withdrawal and stays until site data is cleared. A sessionStorage copy used for the registration check may remain until the tab closes. On registration we store the guide language and referral category with your account to count registrations and first tool use. Sign in and choose Withdraw consent in the guide to clear the account source and prevent reattachment, even after the cookie expires. Otherwise it remains until account deletion.</li><li><strong>Website analytics:</strong> to count page views, the service uses a self-hosted Umami instance at <code>stats.mctl.ai</code>. Umami does not use cookies and does not store IP addresses in the clear: a session id is derived from the IP address and browser details, with a salt that changes monthly. It stores the page address, referrer, browser, operating system, device, screen size and language, plus the country, region and city derived from the IP address. Records are deleted after 2 years. This data is not shared with third parties.</li></ul><p>Data is stored in PostgreSQL on Hetzner servers in Germany. Daily backups are kept for 14 days in Cloudflare R2. Site traffic passes through Cloudflare. We do not sell data or share it with anyone other than these infrastructure providers and Yandex itself, whose API your requests go to.</p>",
+      privacy_sec1_desc: "<p>What we store, why, and for how long:</p><ul><li><strong>Account:</strong> Yandex UID, login and display name. Kept until you delete the account.</li><li><strong>Yandex access:</strong> Yandex OAuth access and refresh tokens and, if you connected Quasar, your Yandex web session cookie. Encrypted with AES-256-GCM, kept until you delete the account (the cookie until you disconnect Quasar).</li><li><strong>AI client access:</strong> client registrations (name and redirect addresses), authorization codes (valid for 5 minutes) and MCP tokens (valid for 30 days). Codes and tokens are stored only as SHA-256 hashes.</li><li><strong>Sign-in and sessions:</strong> the account page session (valid for 30 days, stored as a hash) and short-lived sign-in, consent and QR records (valid for 5–10 minutes). Expired codes, tokens, sessions and short-lived records are deleted within 6 hours.</li><li><strong>Call counter:</strong> the number of tool calls per day for each account, used for service statistics. Deleted with the account.</li><li><strong>Speaker scenarios:</strong> the ids of the <code>mctl-*</code> scenarios the service created in your Smart Home, so it can delete them when you disconnect.</li><li><strong>Device telemetry:</strong> not collected in the hosted service. Readings recorded before 21 October 2026 are deleted automatically 30 days after they were taken.</li><li><strong>Optional guide attribution.</strong> If you opt in, we count guide views, successful button copies, manual copy commands and OAuth starts in aggregate. The first-party consent cookie includes a random key for server-side revocation. The key expires within 30 minutes and is excluded from metrics. A random localStorage value synchronizes consent changes across tabs. It stays in your browser until withdrawal or site data removal and is never sent to us. If cookie removal fails, a separate 30-minute opt-out cookie blocks attribution. If local storage is full, a 30-day fallback cookie cancels queued browser grants. A separate local withdrawal revision prevents queued grants from overriding a withdrawal and stays until site data is cleared. A sessionStorage copy used for the registration check may remain until the tab closes. On registration we store the guide language and referral category with your account to count registrations and first tool use. Sign in and choose Withdraw consent in the guide to clear the account source and prevent reattachment, even after the cookie expires. Otherwise it remains until account deletion.</li><li><strong>Website analytics:</strong> to count page views, the service uses a self-hosted Umami instance at <code>stats.mctl.ai</code>. Umami does not use cookies and does not store IP addresses in the clear: a session id is derived from the IP address and browser details, with a salt that changes monthly. It stores the page address, referrer, browser, operating system, device, screen size and language, plus the country, region and city derived from the IP address. Records are deleted after 2 years. This data is not shared with third parties.</li></ul><p>Data is stored in PostgreSQL on Hetzner servers in Germany. Daily backups are kept for 14 days in Cloudflare R2. Site traffic passes through Cloudflare. We do not sell data or share it with anyone other than these infrastructure providers and Yandex itself, whose API your requests go to.</p>",
       privacy_sec2_title: "Threat Model & Data Protection",
       privacy_sec2_desc: "<strong>Encryption At-Rest:</strong> All upstream credentials and cookies are encrypted with AES-256-GCM with the User ID used as Additional Authenticated Data (AAD), preventing cross-tenant substitution attacks.<br><br><strong>Architectural Disclosure:</strong> Under the MCP protocol architecture, our server acts as a trusted proxy between the AI client and the Yandex API. During a tool call, credentials are decrypted in volatile memory to make the outbound HTTPS request. We do not claim 'Zero-Knowledge', as any server-side proxy must process credentials in memory.",
       privacy_sec3_title: "Speaker Operations (Yandex Quasar)",

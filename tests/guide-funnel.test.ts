@@ -12,11 +12,18 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
   try {
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const base = "http://127.0.0.1:" + (server.address() as import("node:net").AddressInfo).port;
-    const cookie = "__Host-alice_guide_v2=ru-google";
+    const grant = async () => {
+      const response = await fetch(base + "/guide-event", {
+        method: "POST", headers: { origin, "X-Guide-Step": "grant", "X-Guide-Source": "ru-google" },
+      });
+      expect(response.status).toBe(204);
+      return "__Host-alice_guide_v2=ru-google." + response.headers.get("x-guide-grant");
+    };
+    const cookie = await grant();
     const count = (step: string) => guideSteps.get({ source: "ru-google", step });
     const flow = crypto.randomUUID();
-    const log = (step: string, consent = cookie, from = origin, issued = String(Date.now())) => fetch(base + (step === "status" ? "/guide-status" : "/guide-event"), {
-      method: "POST", headers: { cookie: consent, origin: from, "X-Guide-Step": step, "X-Guide-Flow": flow, "X-Guide-Window": issued },
+    const log = (step: string, consent = cookie, from = origin) => fetch(base + (step === "status" ? "/guide-status" : "/guide-event"), {
+      method: "POST", headers: { cookie: consent, origin: from, "X-Guide-Step": step, "X-Guide-Flow": flow },
     });
     const html = await (await fetch(base + "/ru/setup", { headers: { accept: "text/html" } })).text();
     for (const id of ["setup-chatgpt", "setup-claude", "setup-check"]) {
@@ -39,22 +46,18 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     })).status).toBe(400);
     expect(count("copy")).toBe(copy);
     expect(count("untrusted")).toBe(0);
-    const issue = async () => (await log("window")).headers.get("x-guide-window")!;
-    expect((await log("copy")).status).toBe(403); // Client timestamp
-    const ticket = await issue();
-    expect((await log("copy", cookie, origin, ticket)).status).toBe(204);
-    expect((await log("copy", cookie, origin, ticket)).status).toBe(403);
+    expect((await log("copy", "__Host-alice_guide_v2=ru-google")).status).toBe(403);
+    expect((await log("copy")).status).toBe(204);
     expect(count("copy")).toBe(copy + 1);
-    const issued = (await log("window")).headers.get("x-guide-window")!;
-    expect(issued).toMatch(/^[a-f0-9-]{36}$/);
-    const withdrawal = await log("withdraw");
-    for (const step of ["view", "copy", "manual_copy"]) {
-      expect((await log(step, cookie, origin, issued)).status).toBe(403);
+    const retired = await grant();
+    const withdrawal = await log("withdraw", retired);
+    for (const step of ["view", "copy", "manual_copy", "window"]) {
+      expect((await log(step, retired)).status).toBe(403);
     }
     expect(withdrawal.headers.get("x-guide-withdrawal")).toBe("browser");
     expect(withdrawal.headers.has("set-cookie")).toBe(false);
     const manual = count("manual_copy");
-    await log("manual_copy", cookie, origin, await issue());
+    await log("manual_copy");
     expect(count("manual_copy")).toBe(manual + 1);
     const oauth = count("oauth_start");
     const url = base + "/oauth/authorize?" + new URLSearchParams({
@@ -79,7 +82,7 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
           const before = count("oauth_start");
           await new Promise(resolve => setImmediate(resolve));
           expect(count("oauth_start")).toBe(before);
-          if (delayed) expect((await log("withdraw")).status).toBe(204);
+          if (delayed) await new Promise(resolve => setTimeout(resolve, 550));
           expect((await confirm()).status).toBe(delayed ? 403 : 204);
           expect((await confirm()).status).toBe(403);
         }
@@ -145,7 +148,7 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     const expires = Date.now() + 30000;
     oauthStorage.saveWebSession("fixture-session", user.id, expires);
     oauthStorage.saveBrowserTransaction("guide-registration:fixture-session", JSON.stringify({
-      userId: user.id, createdAt: 1, flow, expires, guide: "ru-google",
+      userId: user.id, createdAt: 1, flow, expires, guide: "ru-google", grantId: cookie.split(".")[1],
     }), expires);
     const session = "; mctl_session=fixture-session";
     await login(url, { ...opts, headers: { ...opts.headers, cookie: cookie + session } });

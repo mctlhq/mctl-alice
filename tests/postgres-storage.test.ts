@@ -12,13 +12,12 @@ describe("PostgresStorage", () => {
     mockConnect = vi.fn().mockResolvedValue({
       query: vi.fn().mockResolvedValue({ rows: [{ n: "0" }] }), // init: count(*) always returns a row
       release: vi.fn(),
-      on: vi.fn(),
-      removeListener: vi.fn(),
     });
     mockPool = {
       query: mockQuery,
       connect: mockConnect,
       end: vi.fn().mockResolvedValue(undefined),
+      on: vi.fn(),
     };
     storage = new PostgresStorage({ pool: mockPool });
   });
@@ -129,10 +128,9 @@ describe("PostgresTelemetryStorage", () => {
       connect: vi.fn().mockResolvedValue({
         query: mockQuery,
         release: vi.fn(),
-        on: vi.fn(),
-        removeListener: vi.fn(),
       }),
       end: vi.fn().mockResolvedValue(undefined),
+      on: vi.fn(),
     };
     telemetryStorage = new PostgresTelemetryStorage({ pool: mockPool });
   });

@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import net from "node:net";
+import pg from "pg";
 import { PostgresStorage, PostgresTelemetryStorage } from "../src/storage/postgres-storage.js";
 
 // Just enough of the Postgres wire protocol on loopback for the real pg driver,
@@ -30,6 +31,8 @@ class FakePostgres {
   private server = net.createServer((socket) => this.serve(socket));
   /** Terminate the connection right after answering this statement, once. */
   terminateAfter: string | null = null;
+  /** Terminate the next connection in the same packet as its handshake. */
+  terminateOnConnect = false;
   port = 0;
 
   async listen(port = 0): Promise<void> {
@@ -62,7 +65,11 @@ class FakePostgres {
         if (buffer.length < 4 || buffer.length < buffer.readInt32BE(0)) return;
         buffer = buffer.subarray(buffer.readInt32BE(0));
         started = true;
-        socket.write(Buffer.concat([message("R", int(0, 4)), readyForQuery]));
+        const handshake = Buffer.concat([message("R", int(0, 4)), readyForQuery]);
+        if (this.terminateOnConnect) {
+          this.terminateOnConnect = false;
+          socket.end(Buffer.concat([handshake, adminShutdown]));
+        } else socket.write(handshake);
       }
       while (buffer.length >= 5 && buffer.length > buffer.readInt32BE(1)) {
         const type = String.fromCharCode(buffer[0]);
@@ -117,12 +124,12 @@ describe.each(stores)("%s connection loss", (name, Store) => {
   it("survives the server terminating an idle client and reconnects", async () => {
     const lines = logged();
     const server = await database();
-    const store = open(new Store({ connectionString: server.url }));
+    const store = open(new Store({ connectionString: server.url, ssl: false }));
     await store.ready();
 
     server.terminateAll();
 
-    await vi.waitFor(() => expect(lines()).toContain(`❌ [${name}] idle client connection error: 57P01`));
+    await vi.waitFor(() => expect(lines()).toContain(`❌ [${name}] connection error: 57P01`));
     // The code alone: the error object carries the client and its password.
     expect((console.error as any).mock.calls.every((call: unknown[]) => call.length === 1 && typeof call[0] === "string")).toBe(true);
     await expect((store as any).pool.query("SELECT 1")).resolves.toBeDefined();
@@ -135,7 +142,7 @@ describe.each(stores)("%s connection loss", (name, Store) => {
     const { port } = server;
     await server.close();
 
-    const store = open(new Store({ connectionString: server.url }));
+    const store = open(new Store({ connectionString: server.url, ssl: false }));
     // Nobody awaits the startup attempt: it must not become an unhandled rejection.
     await vi.waitFor(() => expect(lines().some((l) => l.includes("Failed to initialize tables"))).toBe(true));
     await expect(store.ready()).rejects.toThrow("ECONNREFUSED");
@@ -149,7 +156,7 @@ describe.each(stores)("%s connection loss", (name, Store) => {
 it("shares one initialisation between the telemetry store and its user views", async () => {
   const query = vi.fn().mockRejectedValueOnce(new Error("down")).mockResolvedValue({ rows: [] });
   vi.spyOn(console, "error").mockImplementation(() => {});
-  const store = new PostgresTelemetryStorage({ pool: { query } as any });
+  const store = new PostgresTelemetryStorage({ pool: { query, on: vi.fn() } as any });
   await expect(store.ready()).rejects.toThrow("down");
 
   await (store.forUser("a") as PostgresTelemetryStorage).ready();
@@ -159,31 +166,57 @@ it("shares one initialisation between the telemetry store and its user views", a
   expect(query).toHaveBeenCalledTimes(2);
 });
 
+describe.each(stores)("%s pools", (name, Store) => {
+  it("listens on a pool passed in without a listener of its own", async () => {
+    const lines = logged();
+    const server = await database();
+    const pool = new pg.Pool({ connectionString: server.url, ssl: false });
+    const store = open(new Store({ pool }));
+    await store.ready();
+
+    server.terminateAll();
+
+    await vi.waitFor(() => expect(lines()).toContain(`❌ [${name}] connection error: 57P01`));
+    await expect(pool.query("SELECT 1")).resolves.toBeDefined();
+  });
+});
+
 describe("connection lost while a client is checked out", () => {
+  it("survives a shutdown arriving with the handshake of a new connection", async () => {
+    const lines = logged();
+    const server = await database();
+    server.terminateOnConnect = true;
+    const store = open(new PostgresStorage({ connectionString: server.url, ssl: false }));
+
+    await expect(store.ready()).rejects.toThrow();
+    await expect(store.ready()).resolves.toBeUndefined();
+    expect(lines()).toContain("❌ [PostgresStorage] connection error: 57P01");
+  });
+
   it("fails table initialisation, then succeeds on the next attempt", async () => {
     const lines = logged();
     const server = await database();
     server.terminateAfter = "BEGIN";
-    const store = open(new PostgresStorage({ connectionString: server.url }));
+    const store = open(new PostgresStorage({ connectionString: server.url, ssl: false }));
 
     await expect(store.ready()).rejects.toThrow();
     await expect(store.ready()).resolves.toBeUndefined();
-    expect(lines()).toContain("❌ [PostgresStorage] checked-out client connection error: 57P01");
+    expect(lines()).toContain("❌ [PostgresStorage] connection error: 57P01");
   });
 
   const operations: Array<[string, string, (url: string) => Promise<() => Promise<unknown>>]> = [
     ["deleteUser", "BEGIN", async (url) => {
-      const store = open(new PostgresStorage({ connectionString: url }));
+      const store = open(new PostgresStorage({ connectionString: url, ssl: false }));
       await store.ready();
       return () => store.deleteUser("usr_1");
     }],
     ["a guide transaction", "BEGIN", async (url) => {
-      const store = open(new PostgresStorage({ connectionString: url }));
+      const store = open(new PostgresStorage({ connectionString: url, ssl: false }));
       await store.ready();
       return () => store.saveBrowserTransaction("guide-grant:x", "{}", Date.now() + 60_000);
     }],
     ["insertSamples", "BEGIN", async (url) => {
-      const store = open(new PostgresTelemetryStorage({ connectionString: url }));
+      const store = open(new PostgresTelemetryStorage({ connectionString: url, ssl: false }));
       await store.ready();
       return () => store.insertSamples([{ deviceId: "d", deviceName: "n", metric: "power", value: 1, timestamp: 1 }]);
     }],
@@ -196,7 +229,7 @@ describe("connection lost while a client is checked out", () => {
     server.terminateAfter = statement;
 
     await expect(run()).rejects.toThrow();
-    expect(lines().some((l) => l.includes("checked-out client connection error: 57P01"))).toBe(true);
+    expect(lines().some((l) => l.includes("connection error: 57P01"))).toBe(true);
     await expect(run()).resolves.not.toThrow();
   });
 });

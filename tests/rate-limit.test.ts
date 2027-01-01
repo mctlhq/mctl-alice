@@ -140,9 +140,11 @@ describe("rate limits over HTTP", () => {
     const db = servers.at(-1)!.storage;
     db.saveUser({ id: "real", yandexUid: "real", createdAt: 1, updatedAt: 1 });
     db.saveWebSession("other", "real", Date.now() + 60000);
+    const burst = Promise.all([revoke(), revoke(), revoke()]);
     const actual = await fetch(base + "/guide-event", {
       method: "POST", headers: { ...headers, Cookie: "mctl_session=other" },
     });
+    expect((await burst).map(r => r.status)).toEqual([429, 429, 429]);
     expect(actual.headers.get("x-guide-withdrawal")).toBe("account");
     expect(db.guideStatus("other")).toBe("revoked");
   });

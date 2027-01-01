@@ -206,7 +206,7 @@
       try {
         var version = withdrawalVersion();
         if (version === null) throw Error("Consent storage unavailable");
-        if (withdrawalPending && withdrawingVersion && version !== withdrawingVersion) {
+        if (withdrawalPending && version && version !== withdrawingVersion) {
           // Another tab superseded this attempt. Its new consent state
           // controls the checkbox, but never confirms our account removal.
           previousWithdrawal = true;
@@ -371,7 +371,15 @@
           withdrawalStatus.hidden = false;
         }
       } catch (_) { if (stillCurrent()) withdrawalPending = true; }
-      finally { clearTimeout(timeout); }
+      finally {
+        clearTimeout(timeout);
+        if (sequence === latestWithdrawal && attempt === null) {
+          // There is no reliable version to wait for. Retain retry guidance,
+          // and let readable cookies and the live grant drive the controls.
+          previousWithdrawal = true;
+          withdrawalPending = false;
+        }
+      }
     }
     function changeConsent(requested) {
       var baseline = withdrawalVersion();

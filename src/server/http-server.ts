@@ -991,8 +991,6 @@ export function createHttpServer(
     (Object.keys(limits) as RateLimitBucket[]).map((bucket) => [bucket, new RateLimiter({ limit: limits[bucket], windowMs: 60_000 })]),
   ) as Record<RateLimitBucket, RateLimiter>;
   const tokenLookupLimit = options.tokenLookupLimit ?? (Number.parseInt(process.env.RATE_LIMIT_TOKEN_LOOKUP || "", 10) || DEFAULT_TOKEN_LOOKUP_LIMIT);
-  // Bound unknown credential lookups separately from actual withdrawals.
-  const withdrawalLookups = new Map<string, number>();
   const tokenLookupLimiter = new RateLimiter({ limit: tokenLookupLimit, windowMs: 60_000 });
   const proxyHops = options.trustProxyHops ?? trustProxyHopsFromEnv();
   const ipHeader = (options.clientIpHeader ?? clientIpHeaderFromEnv()).toLowerCase();
@@ -1440,13 +1438,8 @@ export function createHttpServer(
         const ids = new Set([grantId, pendingGrant, typeof prior === "string" && /^[a-f0-9-]{36}$/.test(prior) ? prior : undefined]);
         // Only verified targets get independent capacity. Random strings
         // cannot allocate limiter keys or exhaust another account's quota.
-        // Limit concurrent work, not the number of past failed lookups.
-        // A shared IP must regain capacity as soon as each lookup finishes.
-        const inFlight = withdrawalLookups.get(ipKey) || 0;
-        if (inFlight >= 3) {
-          res.writeHead(503, { "Retry-After": "1" }); res.end(); return;
-        }
-        withdrawalLookups.set(ipKey, inFlight + 1);
+        // Back off during bursts without reserving a shared slot.
+        // The short guide queries refuse a saturated database queue.
         try {
           if (!limiters.withdraw.peek(ipKey).allowed) {
             await new Promise(resolve => setTimeout(resolve, 100));
@@ -1460,11 +1453,6 @@ export function createHttpServer(
             }
           }
         } catch { res.writeHead(503); res.end(); return; }
-        finally {
-          const remaining = (withdrawalLookups.get(ipKey) || 1) - 1;
-          if (remaining) withdrawalLookups.set(ipKey, remaining);
-          else withdrawalLookups.delete(ipKey);
-        }
       }
       const verdict = validTokenKey
         ? limiters[bucket].hit(validTokenKey)

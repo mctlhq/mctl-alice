@@ -57,6 +57,9 @@ describe("RateLimiter", () => {
 
 describe("route buckets and client address", () => {
   it("maps routes, and never limits health checks", () => {
+    expect(rateLimitBucket("/guide-event", "POST")).toBe("guide");
+    expect(rateLimitBucket("/guide-status", "POST")).toBe("guideStatus");
+    expect(rateLimitBucket("/guide-event", "POST", "", "withdraw")).toBe("withdraw");
     expect(rateLimitBucket("/healthz", "GET")).toBeNull();
     expect(rateLimitBucket("/readyz", "GET")).toBeNull();
     expect(rateLimitBucket("/oauth/register", "POST")).toBe("register");
@@ -93,8 +96,7 @@ describe("rate limits over HTTP", () => {
   const servers: { server: http.Server; storage: OAuthStorage }[] = [];
 
   // Ephemeral ports, so parallel test files cannot collide.
-  async function start(extra: Parameters<typeof createHttpServer>[1] = {}) {
-    const storage = new OAuthStorage(":memory:");
+  async function start(extra: Parameters<typeof createHttpServer>[1] = {}, storage = new OAuthStorage(":memory:")) {
     const server = createHttpServer(0, { publicBaseUrl: "http://127.0.0.1", authRequired: false, enableSampler: false, oauthStorage: storage, ...extra });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     servers.push({ server, storage });
@@ -114,6 +116,138 @@ describe("rate limits over HTTP", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       storage.close();
     }
+  });
+
+  it("admits a newly issued grant on another replica after its shared withdrawal budget is spent", async () => {
+    const issuer = await start({ authRequired: true, rateLimits: { guide: 1 } });
+    const replica = await start({ authRequired: true, rateLimits: { withdraw: 1 } });
+    const post = (base: string, step: string, id?: string) => fetch(base + "/guide-event", {
+      method: "POST", headers: { Origin: "http://127.0.0.1", "X-Guide-Step": step,
+        "X-Guide-Source": "ru-google", "X-Guide-Grant": id ?? "none" },
+    });
+    expect((await post(issuer, "copy")).status).toBe(403);
+    const id = (await post(issuer, "grant")).headers.get("x-guide-grant")!;
+    expect(id).toMatch(/^[a-f0-9]{36}$/);
+    expect((await post(replica, "withdraw", crypto.randomUUID())).status).toBe(204);
+    const forged = id.slice(0, -1) + (id.endsWith("0") ? "1" : "0");
+    expect((await post(replica, "withdraw", forged)).status).toBe(429);
+    expect((await post(replica, "withdraw", id)).status).toBe(204);
+  });
+
+  it.each(["cookie", "startup"])("preserves a live session via %s despite rotating stale cookies", async mode => {
+    const open = async () => {
+      const db = new OAuthStorage(":memory:");
+      const boot = () => start({ authRequired: true, rateLimits: { guideStatus: 2, withdraw: 1 } }, db);
+      const base = mode === "cookie" ? await boot() : undefined;
+      db.saveUser({ id: "target", yandexUid: "target", createdAt: 1, updatedAt: 1 });
+      db.saveWebSession("live", "target", Date.now() + 60000);
+      return base ?? await boot();
+    };
+    const post = (base: string, cookie: string, step = "status", binding = "") =>
+      fetch(base + (step === "status" ? "/guide-status" : "/guide-event"), { method: "POST", headers: {
+        Origin: "http://127.0.0.1", "X-Guide-Step": step, Cookie: "mctl_session=" + cookie,
+        "X-Guide-Account": binding,
+      } });
+    const original = await post(await open(), "live");
+    const cookie = original.headers.get("set-cookie")!.split(";")[0];
+    expect(cookie).toContain("__Host-alice_session_capacity=");
+    const proof = mode === "cookie" ? cookie : "";
+    const replica = await open();
+    for (let i = 0; i < 120; i++) expect((await post(replica, "stale" + i)).status).toBe(204);
+    expect((await post(replica, "fake; " + proof)).status).toBe(429);
+    const status = await post(replica, "live; " + proof);
+    expect(status.status).toBe(204);
+    const other = await open();
+    const binding = (await post(other, "stale")).headers.get("x-guide-account")!;
+    await post(other, "stale", "withdraw", binding);
+    const result = await post(other, "live; " + proof, "withdraw", status.headers.get("x-guide-account")!);
+    expect(result.headers.get("x-guide-withdrawal")).toBe("account");
+  }, 10000);
+
+  it("allows account withdrawal with the binding on a throttled status response", async () => {
+    const base = await start({ authRequired: true, rateLimits: { guideStatus: 1 } });
+    const db = servers.at(-1)!.storage;
+    db.saveUser({ id: "target", yandexUid: "target", createdAt: 1, updatedAt: 1 });
+    db.saveWebSession("live", "target", Date.now() + 60000);
+    const status = (session: string) => fetch(base + "/guide-status", {
+      method: "POST", headers: { Origin: "http://127.0.0.1", "X-Guide-Step": "status", Cookie: "mctl_session=" + session },
+    });
+    expect((await status("expired")).status).toBe(204);
+    expect((await status("expired")).status).toBe(429);
+    expect((await fetch(base + "/guide-status", { headers: { Cookie: "mctl_session=live" } })).status).toBe(405);
+    expect((await status("live")).status).toBe(204);
+    const limited = await status("live");
+    expect(limited.status).toBe(429);
+    const result = await fetch(base + "/guide-event", {
+      method: "POST", headers: { Origin: "http://127.0.0.1", "X-Guide-Step": "withdraw",
+        Cookie: "mctl_session=live", "X-Guide-Account": limited.headers.get("x-guide-account")! },
+    });
+    expect(result.headers.get("x-guide-withdrawal")).toBe("account");
+    expect(db.guideStatus("live")).toBe("revoked");
+  });
+
+  it("limits guide events independently of withdrawals", async () => {
+    const base = await start({ authRequired: true, rateLimits: { guide: 1, guideStatus: 1, withdraw: 1 } });
+    const db = servers.at(-1)!.storage;
+    db.saveUser({ id: "real", yandexUid: "real", createdAt: 1, updatedAt: 1 });
+    db.saveWebSession("other", "real", Date.now() + 60000);
+    const anonymous = () => fetch(base + "/guide-status", { method: "POST", headers: {
+      Origin: "http://127.0.0.1", "X-Guide-Step": "status",
+    } });
+    expect((await anonymous()).status).toBe(204);
+    expect((await anonymous()).status).toBe(429);
+    const status = await fetch(base + "/guide-status", { method: "POST", headers: {
+      Origin: "http://127.0.0.1", "X-Guide-Step": "status", Cookie: "mctl_session=other",
+    } });
+    expect(status.headers.get("x-guide-status")).toBe("none");
+    db.saveWebSession("fresh", "real", Date.now() + 60000);
+    const limited = await fetch(base + "/guide-status", { method: "POST", headers: {
+      Origin: "http://127.0.0.1", "X-Guide-Step": "status", Cookie: "mctl_session=fresh",
+    } });
+    expect(limited.status).toBe(204);
+    expect(limited.headers.get("x-guide-account")).toMatch(/^[a-f0-9-]{36}\.[a-f0-9]{64}$/);
+    const request = (step: string) => fetch(base + (step === "status" ? "/guide-status" : "/guide-event"),
+      { method: "POST", headers: { "X-Guide-Step": step } });
+    expect((await request("status")).status).toBe(403);
+    expect((await request("view")).status).toBe(403);
+    expect((await request("view")).status).toBe(403);
+    expect((await fetch(base + "/guide-event", { method: "POST", headers: {
+      Origin: "http://127.0.0.1", "X-Guide-Step": "bogus",
+    } })).status).toBe(400);
+    const copy = () => fetch(base + "/guide-event", { method: "POST", headers: {
+      Origin: "http://127.0.0.1", "X-Guide-Step": "grant", "X-Guide-Source": "ru-google",
+    } });
+    expect((await copy()).status).toBe(204);
+    expect((await copy()).status).toBe(429);
+    expect((await fetch(base + "/guide-status", { method: "POST", headers: {
+      Origin: "http://127.0.0.1", "X-Guide-Step": "status", Cookie: "mctl_session=other",
+    } })).status).toBe(429);
+    expect((await request("withdraw")).status).toBe(403);
+    const headers = { Origin: "http://127.0.0.1", "X-Guide-Step": "withdraw" };
+    const withdraw = (method: string, body?: string) => fetch(base + "/guide-event", { method, headers, body });
+    expect((await withdraw("GET")).status).toBe(405);
+    expect((await withdraw("POST", "bad")).status).toBe(400);
+    expect((await withdraw("POST")).status).toBe(204);
+    expect((await withdraw("POST")).status).toBe(204);
+    const revoke = () => fetch(base + "/guide-event", {
+      method: "POST", headers: { ...headers, Cookie: "__Host-alice_guide_pending=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" },
+    });
+    expect((await revoke()).status).toBe(204);
+    expect((await revoke()).status).toBe(429);
+    const query = vi.spyOn(db, "getWebSession");
+    const mixed = await fetch(base + "/guide-event", {
+      method: "POST", headers: { ...headers, Cookie: "mctl_session=other", "X-Guide-Account": status.headers.get("x-guide-account")!, "X-Guide-Grant": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" },
+    });
+    expect(mixed.status).toBe(429);
+    expect(db.guideStatus("other")).toBe("revoked");
+    const burst = Promise.all([revoke(), revoke(), revoke()]);
+    const actual = await fetch(base + "/guide-event", {
+      method: "POST", headers: { ...headers, Cookie: "mctl_session=other", "X-Guide-Account": status.headers.get("x-guide-account")! },
+    });
+    expect((await burst).map(r => r.status)).toEqual([429, 429, 429]);
+    expect(actual.status).toBe(429);
+    expect(db.guideStatus("other")).toBe("revoked");
+    expect(query).not.toHaveBeenCalled();
   });
 
   it("answers 429 with Retry-After once a bucket is over budget", async () => {

@@ -77,6 +77,14 @@ class Histogram {
   }
 }
 
+export const guideStorageErrors = new Counter(
+  "mctl_alice_guide_storage_errors_total",
+  "Optional analytics storage failures by operation. No source, account or client labels.",
+);
+export const guideSteps = new Counter(
+  "mctl_alice_guide_steps_total",
+  "Best-effort opt-in events per document view, successful copy action, manual copy intent or signed-out OAuth start for a known client. Repeated actions count separately.",
+);
 export const httpRequests = new Counter(
   "mctl_alice_http_requests_total",
   "HTTP requests by route template, method and status class.",
@@ -108,7 +116,7 @@ const ROUTES = new Set([
   "/oauth/register", "/oauth/authorize", "/oauth/token", "/oauth/revoke", "/oauth/yandex/callback",
   "/mcp", "/sse", "/mcp/sse", "/messages", "/mcp/messages",
   "/api/info", "/api/devices", "/api/say", "/api/command", "/api/volume", "/api/media", "/api/scenarios/trigger",
-  "/setup", "/ru/setup", "/about", "/privacy", "/terms", "/security",
+  "/guide-event", "/guide-status", "/setup", "/ru/setup", "/about", "/privacy", "/terms", "/security",
   "/account", "/account/delete", "/account/delete-all", "/account/logout", "/account/disconnect-quasar", "/account/revoke-grant",
   "/auth/login", "/auth/callback", "/auth/save-token", "/auth/cookie", "/auth/qr-code", "/auth/qr-status", "/auth/save-cookie",
 ]);
@@ -242,6 +250,8 @@ export function renderMetrics(): string {
     "# TYPE mctl_alice_sse_streams_open gauge",
     `mctl_alice_sse_streams_open ${sseStreams()}`,
     httpRequests.render(),
+    guideSteps.render(),
+    guideStorageErrors.render(),
     authFailures.render(),
     rateLimited.render(),
     upstreamRequests.render(),

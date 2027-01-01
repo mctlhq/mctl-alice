@@ -147,7 +147,13 @@ export interface IStorage {
   recordToolCall(userId: string, now?: number): Promise<void> | void;
   getUsageTotals(now?: number): Promise<UsageTotals> | UsageTotals;
   // Users & credentials
-  saveUser(user: UserRecord): Promise<void> | void;
+  insertNewUser?(user: UserRecord): boolean | Promise<boolean>;
+  guideCapacitySnapshot?(): Promise<Set<string>>;
+  guideStatus?(sessionId: string): string | Promise<string>;
+  revokeGuideAttribution(sessionId: string): boolean | Promise<boolean>;
+  prepareRegistration?(id: string, createdAt: number, until: number, proofExpires?: number): Promise<boolean>;
+  attributeRegistration?(id: string, createdAt: number, source: GuideSource, until: number, connected: () => boolean): boolean | Promise<boolean>;
+  saveUser(user: UserRecord): Promise<boolean | void> | void;
   getUser(userId: string): Promise<UserRecord | null> | (UserRecord | null);
   getUserByYandexUid(yandexUid: string): Promise<UserRecord | null> | (UserRecord | null);
   saveUserCredentials(userId: string, creds: UserCredentials): Promise<void> | void;
@@ -157,11 +163,12 @@ export interface IStorage {
 
   saveBrowserTransaction(key: string, payload: string, expiresAt: number): Promise<void> | void;
   getBrowserTransaction(key: string): Promise<string | null> | string | null;
+  consumeGuideForm?(flow: string): Promise<string | null> | string | null;
   deleteBrowserTransaction(key: string): Promise<void> | void;
 
   // Web sessions
   saveWebSession(sessionId: string, userId: string, expiresAt: number): Promise<void> | void;
-  getWebSession(sessionId: string): Promise<{ userId: string } | null> | ({ userId: string } | null);
+  getWebSession(sessionId: string, guideDeadlineMs?: number): Promise<{ userId: string } | null> | ({ userId: string } | null);
   deleteWebSession(sessionId: string): Promise<void> | void;
 
   // Quasar scenarios
@@ -172,7 +179,7 @@ export interface IStorage {
 
   // OAuth Clients
   saveClient(client: OAuthClient): Promise<void> | void;
-  getClient(clientId: string): Promise<OAuthClient | null> | (OAuthClient | null);
+  getClient(clientId: string, lookupTimeoutMs?: number): Promise<OAuthClient | null> | (OAuthClient | null);
 
   // Pending Auth
   savePendingAuth(pending: PendingAuth): Promise<void> | void;

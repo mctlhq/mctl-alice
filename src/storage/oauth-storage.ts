@@ -239,6 +239,10 @@ export class OAuthStorage implements IStorage {
       this.db.exec("ALTER TABLE users ADD COLUMN guide_source TEXT");
     }
 
+    if (!this.db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'guide_revoked'").get()) {
+      this.db.exec("ALTER TABLE users ADD COLUMN guide_revoked INTEGER NOT NULL DEFAULT 0");
+    }
+
     // Migrations for existing databases
     try {
       this.db.exec(`ALTER TABLE oauth_pending ADD COLUMN yandex_callback_uri TEXT;`);
@@ -456,6 +460,46 @@ export class OAuthStorage implements IStorage {
 
   // --- User & Credentials Management ---
 
+  insertNewUser(user: UserRecord): boolean {
+    return this.db.prepare(`INSERT INTO users (id, yandex_uid, login, display_name, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`).run(
+      user.id, user.yandexUid, user.login ?? null, user.displayName ?? null, user.createdAt, user.updatedAt,
+    ).changes === 1;
+  }
+
+  async guideCapacitySnapshot(): Promise<Set<string>> {
+    // SQLite stores bare SHA-256 session hashes. Match the digest form
+    // returned by secretLookupKeys without recovering any bearer secrets.
+    const rows = this.db.prepare(`
+      SELECT 'session:' AS kind, session_hash AS digest FROM web_sessions WHERE expires_at > @now
+      UNION ALL
+      SELECT 'grant:', key FROM browser_transactions WHERE expires_at > @now
+    `).all({ now: Date.now() }) as { kind: string; digest: string }[];
+    return new Set(rows.map(({ kind, digest }) =>
+      kind + hashToken(kind === "session:" ? SECRET_DIGEST_PREFIX + digest : digest)));
+  }
+
+  guideStatus(sessionId: string): string {
+    const row = this.db.prepare(`SELECT u.guide_source, u.guide_revoked FROM web_sessions s
+      JOIN users u ON u.id = s.user_id WHERE s.session_hash = ? AND s.expires_at >= unixepoch('subsec') * 1000`
+    ).get(hashToken(sessionId)) as
+      { guide_source: string | null; guide_revoked: number } | undefined;
+    return !row ? "signed-out" : row.guide_source ? "active" : row.guide_revoked ? "revoked" : "none";
+  }
+
+  revokeGuideAttribution(sessionId: string): boolean {
+    const result = this.db.prepare(`UPDATE users SET guide_revoked = 1, guide_source = NULL
+      WHERE id = (SELECT user_id FROM web_sessions WHERE session_hash = ?
+        AND expires_at >= unixepoch('subsec') * 1000)`).run(hashToken(sessionId));
+    return result.changes === 1;
+  }
+
+  attributeRegistration(id: string, createdAt: number, source: NonNullable<UserRecord["guideSource"]>, until: number, connected = () => true): boolean {
+    if (!connected() || Date.now() >= until) return false;
+    return this.db.prepare("UPDATE users SET guide_source = ? WHERE id = ? AND created_at = ? AND guide_source IS NULL AND guide_revoked = 0 AND unixepoch('subsec') * 1000 < ?")
+      .run(source, id, createdAt, until).changes === 1;
+  }
+
   saveUser(user: UserRecord): void {
     this.insertUserStmt.run(
       user.id,
@@ -560,6 +604,12 @@ export class OAuthStorage implements IStorage {
   }
   getBrowserTransaction(key: string): string | null {
     const row = this.db.prepare("SELECT payload FROM browser_transactions WHERE key IN (?,?) AND expires_at>?").get(...secretLookupKeys(key), Date.now());
+    return row ? decryptToken(String(row.payload), key) : null;
+  }
+  consumeGuideForm(flow: string): string | null {
+    const key = "guide-form:" + flow;
+    const row = this.db.prepare("DELETE FROM browser_transactions WHERE key IN (?,?) AND expires_at>? RETURNING payload")
+      .get(...secretLookupKeys(key), Date.now());
     return row ? decryptToken(String(row.payload), key) : null;
   }
   deleteBrowserTransaction(key: string): void {

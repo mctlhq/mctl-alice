@@ -1,6 +1,6 @@
 import { BrowserTransactions } from "../storage/browser-transactions.js";
 import { CredentialDecryptionError, type OAuthTokenRecord } from "../storage/storage-interface.js";
-import { getKeyring } from "../storage/crypto.js";
+import { getEncryptionKey, getKeyring, secretLookupKeys } from "../storage/crypto.js";
 import { VERSION } from "../version.js";
 import { isLocalOrigin } from "./origin.js";
 import { FORM_BODY_LIMIT, MCP_BODY_LIMIT, PayloadTooLargeError, parseRequestBody, readRequestBody, sendPayloadTooLarge } from "./request-body.js";
@@ -9,7 +9,7 @@ import { statusSourceFromEnv } from "../dialogs/mctl-status.js";
 import { parseSkillsConfig } from "../dialogs/skill.js";
 import { RateLimiter, clientAddress, rateLimitBucket, resolveRateLimits, trustProxyHopsFromEnv, clientIpHeaderFromEnv, type RateLimitBucket } from "./rate-limit.js";
 import { UpstreamCancelledError, UpstreamError, UpstreamTimeoutError, userRef } from "../client/upstream.js";
-import { authFailures, rateLimited, recordHttpRequest, registerSseStreamsSource, routeTemplate } from "../metrics.js";
+import { authFailures, guideSteps, guideStorageErrors, rateLimited, recordHttpRequest, registerSseStreamsSource, routeTemplate } from "../metrics.js";
 import { parseRedirectAllowlist } from "../auth/redirect-allowlist.js";
 import { QUIET_ROUTES, logEvent, requestId, toolLabel, uaFamily } from "../log.js";
 
@@ -18,7 +18,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID, randomBytes, hkdfSync, createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import {
@@ -450,7 +450,7 @@ export function formActionSourceFor(redirectUri: string): string | undefined {
  * (native app callbacks) keep the plain redirect: a refresh to a custom scheme
  * is not reliably followed.
  */
-function sendClientRedirect(res: http.ServerResponse, redirectUrl: string): void {
+function sendClientRedirect(res: http.ServerResponse, redirectUrl: string, signingIn = false): void {
   let protocol = "";
   try {
     protocol = new URL(redirectUrl).protocol;
@@ -469,11 +469,14 @@ function sendClientRedirect(res: http.ServerResponse, redirectUrl: string): void
     Refresh: `0;url=${redirectUrl}`,
   });
   res.end(renderAuthPage({
-    title: "mctl-alice — Возврат в приложение",
-    titleKey: "oauth_continue_title",
+    title: signingIn ? "Sign in with Yandex ID" : "mctl-alice — Возврат в приложение",
+    titleKey: signingIn ? undefined : "oauth_continue_title",
     contentHtml: `
+            ${signingIn ? `
+            <h2>Sign in with Yandex ID</h2>
+            <p class="s-de799f">If Yandex ID does not open, use the button to continue.</p>` : `
             <h2 data-i18n="oauth_continue_title">Возврат в приложение</h2>
-            <p class="s-de799f" data-i18n="oauth_continue_lead">Сейчас вы вернётесь в приложение. Если этого не произошло, нажмите кнопку.</p>
+            <p class="s-de799f" data-i18n="oauth_continue_lead">Сейчас вы вернётесь в приложение. Если этого не произошло, нажмите кнопку.</p>`}
             <p><a href="${escapeHtml(redirectUrl)}" class="mx-button" rel="noreferrer" data-i18n="oauth_continue_link">Продолжить</a></p>
           `,
   }));
@@ -518,9 +521,63 @@ const CORS_EXPOSE_HEADERS = "Mcp-Session-Id, WWW-Authenticate";
 
 // Read only a closed set of optional labels, including on the QR flow.
 // Malformed analytics input must never interfere with sign-in.
+// A confirmation sent before withdrawal must expire before withdrawal
+// is acknowledged, even if its tab closes or a proxy delays delivery.
+// Stay inside the browser's 750ms event budget.
+const GUIDE_WINDOW_MS = 500;
+
 export function guideSource(cookie = ""): GuideSource | undefined {
-  const value = /(?:^|;\s*)__Host-alice_guide=((?:ru|en)-(?:google|other|unknown))(?=;|$)/.exec(cookie)?.[1];
+  if (/(?:^|;\s*)__Host-alice_guide_stop=1(?=;|$)/.test(cookie)) return undefined;
+  const value = /(?:^|;\s*)__Host-alice_guide_v2=((?:ru|en)-(?:google|other|unknown))(?:\.[a-f0-9-]{36})?(?=;|$)/.exec(cookie)?.[1];
   return value as GuideSource | undefined;
+}
+
+async function guideDeadline<T>(pending: T | Promise<T>, ms = 250): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([pending, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Guide storage timed out")), ms);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
+// Retry short periods of pool contention on the two non-repeatable
+// sign-in navigations. Never retry an absent or already consumed form.
+async function guideFormOperation<T>(run: () => T | Promise<T>): Promise<T> {
+  const until = Date.now() + 250;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const result = await guideDeadline(run(), Math.max(1, until - Date.now()));
+      // A delete may have committed before we lost the response. A miss
+      // after an error is ambiguous and cannot establish replay.
+      if (attempt && result === null) throw new Error("Unconfirmed guide form consumption");
+      return result;
+    }
+    catch (error) {
+      if (attempt >= 2 || until - Date.now() < 50) throw error;
+      await new Promise(resolve => setTimeout(resolve, 25));
+      if (Date.now() >= until) throw error;
+    }
+  }
+}
+
+export function confirmedGuideSource(confirmed: GuideSource | undefined, cookie?: string): GuideSource | undefined {
+  return confirmed && confirmed === guideSource(cookie) ? confirmed : undefined;
+}
+
+// Only server-built same-origin paths are accepted. A blocked script
+// follows the ordinary sign-in path without forwarding any guide label.
+function sendGuideCheck(res: http.ServerResponse, target: string, flow: string): void {
+  const fallback = escapeHtml(target + "&skip_guide=1");
+  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
+    "Referrer-Policy": "origin", "X-Robots-Tag": "noindex" });
+  res.end(`<!doctype html><html><head><meta charset="utf-8"><title>Yandex ID</title>
+    <noscript><meta http-equiv="refresh" content="0;url=${fallback}"></noscript></head><body>
+    <form id="guide-login" data-flow="${flow}" method="post" action="${escapeHtml(target)}&amp;guide_submit=1&amp;guide_flow=${flow}"></form>
+    <div id="continue-login" data-fallback="${fallback}">
+      <script src="/assets/guide-login.js?v=${VERSION}"></script>
+      <a href="${fallback}">Yandex ID →</a>
+    </div></body></html>`);
 }
 
 function parseCookies(req: http.IncomingMessage): Record<string, string> {
@@ -914,7 +971,10 @@ export function createHttpServer(
   const unregisterSseStreams = registerSseStreamsSource(() => sseTransports.size);
 
   const browserTransactions = new BrowserTransactions<{ browser: string; expires: number }>(oauthStorage, "consent");
-  const loginTransactions = new BrowserTransactions<{ browser: string; expires: number; returnTo: string }>(oauthStorage, "login");
+  const pendingRegistration = new BrowserTransactions<{
+    expires: number; createdAt: number; userId: string; flow: string; guide: GuideSource; grantId?: string;
+  }>(oauthStorage, "guide-registration");
+  const loginTransactions = new BrowserTransactions<{ browser: string; expires: number; returnTo: string; flow?: string; guide?: GuideSource; grantId?: string }>(oauthStorage, "login");
   /** The unexpired sign-in `state` names, if this browser started it. */
   async function liveLoginTransaction(state: string | null | undefined, req: http.IncomingMessage) {
     const transaction = state ? await loginTransactions.get(state) : undefined;
@@ -936,7 +996,83 @@ export function createHttpServer(
   const limiters = Object.fromEntries(
     (Object.keys(limits) as RateLimitBucket[]).map((bucket) => [bucket, new RateLimiter({ limit: limits[bucket], windowMs: 60_000 })]),
   ) as Record<RateLimitBucket, RateLimiter>;
+  // Only grant issuance or an authenticated status read populates this
+  // bounded fast path. It controls request capacity, never authorization.
+  const sessionLifetime = 30 * 86400 * 1000;
+  // A signed capacity hint survives a rolling restart or cache eviction.
+  // It never authenticates a request. The original session is still
+  // checked in storage on every status read and revocation.
+  const capacityCookie = "__Host-alice_session_capacity";
+  function capacityKey(kind: "session" | "grant") {
+    const ring = getKeyring();
+    const key = ring.activeId ? ring.keys.get(ring.activeId)! : getEncryptionKey();
+    return Buffer.from(hkdfSync("sha256", key, "", "alice:guide-capacity:v1:" + kind, 32));
+  }
+  function capacityTag(id: string, expires: string) {
+    return createHmac("sha256", capacityKey("session")).update(JSON.stringify([id, expires])).digest("hex");
+  }
+  // Carry the admission hint inside the existing 36-character grant so
+  // even pending withdrawals work on another replica without a new cookie.
+  // The tag only selects a limiter. Storage still enforces consent.
+  function grantTag(prefix: string) {
+    return createHmac("sha256", capacityKey("grant")).update(prefix).digest("hex").slice(0, 16);
+  }
+  function hasGrantCapacity(id: string) {
+    if (!/^[a-f0-9]{36}$/.test(id) || parseInt(id.slice(0, 8), 16) * 1000 <= Date.now()) return false;
+    try { return timingSafeEqual(Buffer.from(id.slice(20)), Buffer.from(grantTag(id.slice(0, 20)))); }
+    catch { return false; }
+  }
+  function issueCapacity(res: http.ServerResponse, id: string) {
+    if (!authRequired) return;
+    try {
+      const expires = String(Date.now() + sessionLifetime);
+      const value = expires + "." + capacityTag(id, expires);
+      res.appendHeader("Set-Cookie", capacityCookie + "=" + value + "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=2592000");
+    } catch { /* Optional limiter hints never block authentication. */ }
+  }
+  function hasCapacity(req: http.IncomingMessage, id: string): boolean {
+    try {
+      const value = parseCookies(req)[capacityCookie] || "";
+      const match = /^(\d{13})\.([a-f0-9]{64})$/.exec(value);
+      return !!match && Number(match[1]) > Date.now() &&
+        timingSafeEqual(Buffer.from(match[2]), Buffer.from(capacityTag(id, match[1])));
+    } catch { return false; }
+  }
+  const sessionTargets = new Map<string, number>();
+  const grantTargets = new Map<string, number>();
+  function rememberTarget(key: string) {
+    const session = key.startsWith("session:");
+    const withdrawalTargets = session ? sessionTargets : grantTargets;
+    withdrawalTargets.delete(key);
+    if (withdrawalTargets.size >= 10000) withdrawalTargets.delete(withdrawalTargets.keys().next().value!);
+    withdrawalTargets.set(key, Date.now() + (session ? sessionLifetime : 1800000));
+  }
+  // One independent startup read warms the limiter after a rollout.
+  // Arbitrary withdrawal requests can never schedule database lookups
+  // before admission. These are capacity hints, never authentication.
+  const startupExpiry = Date.now() + sessionLifetime;
+  let warming = true;
+  let retryWarmup: ReturnType<typeof setTimeout> | undefined;
+  async function warmHints(delay = 1000): Promise<Set<string> | null> {
+    if (!authRequired || !oauthStorage.guideCapacitySnapshot) return new Set();
+    try {
+      return await guideDeadline(oauthStorage.guideCapacitySnapshot(), 1000);
+    } catch {
+      if (warming && delay <= 30000 && Date.now() + delay < startupExpiry) {
+        retryWarmup = setTimeout(() => {
+          startupHints = warmHints(delay * 2);
+        }, delay);
+        retryWarmup.unref();
+      }
+      return null;
+    }
+  }
+  let startupHints = warmHints();
   const tokenLookupLimit = options.tokenLookupLimit ?? (Number.parseInt(process.env.RATE_LIMIT_TOKEN_LOOKUP || "", 10) || DEFAULT_TOKEN_LOOKUP_LIMIT);
+  // Bound aggregate work even if one client mints many valid grants.
+  const guideFormsByIp = new RateLimiter({ limit: limits.guide * 2 });
+  const guideEventsByIp = new RateLimiter({ limit: limits.guide * 2 });
+  const statusLookups = new RateLimiter({ limit: Math.max(120, limits.guideStatus * 2) });
   const tokenLookupLimiter = new RateLimiter({ limit: tokenLookupLimit, windowMs: 60_000 });
   const proxyHops = options.trustProxyHops ?? trustProxyHopsFromEnv();
   const ipHeader = (options.clientIpHeader ?? clientIpHeaderFromEnv()).toLowerCase();
@@ -1283,7 +1419,109 @@ export function createHttpServer(
       return;
     }
 
-    const bucket = rateLimitBucket(url.pathname, req.method, String(req.headers.accept || ""));
+    const grantId = /(?:^|;\s*)__Host-alice_guide_v2=(?:ru|en)-(?:google|other|unknown)\.([a-f0-9-]{36})(?=;|$)/.exec(req.headers.cookie || "")?.[1];
+    const pendingGrant = /(?:^|;\s*)__Host-alice_guide_pending=([a-f0-9-]{36})(?=;|$)/.exec(req.headers.cookie || "")?.[1];
+    async function activeSource() {
+      const label = guideSource(req.headers.cookie);
+      if (!label || !grantId || pendingGrant) return undefined;
+      const raw = await guideDeadline(oauthStorage.getBrowserTransaction("guide-grant:" + grantId));
+      const grant = raw && JSON.parse(raw);
+      if (grant && grant.expires > Date.now() && grant.label === label) return label;
+      return undefined;
+    }
+    function guideFormBinding(flow: string, returnTo: string) {
+      return createHash("sha256").update(JSON.stringify([flow, returnTo, grantId, guideSource(req.headers.cookie)])).digest("hex");
+    }
+    function loginReturnPath() {
+      const requested = url.searchParams.get("return_to") || "/account";
+      return requested.startsWith("/oauth/authorize?") ? requested : "/account";
+    }
+    // This HTML interstitial creates no login transaction. Charge only the
+    // eventual POST or fallback GET to the login bucket. When analytics
+    // is throttled, proceed through normal rate-limited sign-in directly.
+    if (url.pathname === "/auth/login" && req.method === "GET" && authRequired && clientSecret &&
+        req.headers.accept?.includes("text/html") && !url.searchParams.has("skip_guide") &&
+        grantId && !pendingGrant && guideSource(req.headers.cookie) && hasGrantCapacity(grantId) &&
+        limiters.guide.hit("form:" + hashToken(grantId)).allowed &&
+        guideFormsByIp.hit(clientAddress(req, proxyHops, ipHeader)).allowed) {
+      // Browser history can replay a native form without re-running JS.
+      // Issue a short-lived nonce and consume it atomically, across replicas.
+      const flow = randomUUID();
+      const returnTo = loginReturnPath();
+      const expires = Date.now() + 60000;
+      try {
+        await guideFormOperation(() => oauthStorage.saveBrowserTransaction("guide-form:" + flow,
+          JSON.stringify({ binding: guideFormBinding(flow, returnTo), expires }), expires));
+      } catch { guideStorageErrors.inc({ operation: "issue_form" }); }
+      sendGuideCheck(res, "/auth/login?return_to=" + encodeURIComponent(returnTo), flow);
+      return;
+    }
+
+    // The browser snapshots its own grant before dispatch. A newer
+    // cookie attached in transit must not supersede this explicit target.
+    const prior = req.headers["x-guide-grant"];
+    const withdrawalIds = new Set(prior === undefined ? [grantId, pendingGrant] :
+      typeof prior === "string" && /^[a-f0-9-]{36}$/.test(prior) ? [prior] : []);
+    // Bind the status shown in this tab to the exact HttpOnly session,
+    // without exposing its ID or a stable cross-page identifier. This
+    // check supplements the live session lookup and never authorizes it.
+    function accountSnapshot(salt: string, session: string) {
+      return salt + "." + hashToken(JSON.stringify(["guide-status", salt, session]));
+    }
+    if (url.pathname === "/guide-status" || url.pathname === "/guide-event") {
+      if (req.method !== "POST") { res.writeHead(405); res.end(); return; }
+      if (!authRequired || req.headers.origin !== new URL(baseUrl).origin || (url.pathname === "/guide-status") !== (req.headers["x-guide-step"] === "status")) {
+        res.writeHead(403); res.end(); return;
+      }
+      if (req.headers["transfer-encoding"] !== undefined || (req.headers["content-length"] ?? "0") !== "0") {
+        res.writeHead(400, { Connection: "close" }); res.end(); return;
+      }
+      const step = req.headers["x-guide-step"];
+      if (typeof step !== "string" || !["status", "withdraw", "grant", "login_confirm",
+          "registration", "registration_confirm", "view", "copy", "manual_copy"].includes(step)) {
+        res.writeHead(400); res.end(); return;
+      }
+      if (step === "grant") {
+        const label = req.headers["x-guide-source"];
+        if (pendingGrant || grantId || typeof label !== "string" || !/^(en|ru)-(google|other|unknown)$/.test(label)) {
+          res.writeHead(400); res.end(); return;
+        }
+      } else if (step !== "status" && step !== "withdraw" &&
+                 (!grantId || pendingGrant || !guideSource(req.headers.cookie))) {
+        res.writeHead(403); res.end(); return;
+      }
+    }
+    // The binding is independent of status storage and contains no
+    // account state. An exhausted read budget must not disable withdrawal.
+    if (authRequired && url.pathname === "/guide-status" && req.method === "POST" &&
+        req.headers.origin === new URL(baseUrl).origin && req.headers["x-guide-step"] === "status" &&
+        !req.headers["transfer-encoding"] && (req.headers["content-length"] ?? "0") === "0") {
+      const session = browserId(req);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("X-Guide-Account", session ? accountSnapshot(randomUUID(), session) : "browser");
+    }
+    let withdrawalSession = browserId(req);
+    let switchedAccount = false;
+    let limitedWithdrawal = 0;
+    let unknownCapacity = false;
+    // Reject malformed withdrawals before charging the shared IP budget.
+    if (url.pathname === "/guide-event" && req.headers["x-guide-step"] === "withdraw") {
+      if (prior !== undefined && prior !== "none" && (typeof prior !== "string" || !/^[a-f0-9-]{36}$/.test(prior))) {
+        res.writeHead(400); res.end(); return;
+      }
+      const snapshot = req.headers["x-guide-account"];
+      const salt = typeof snapshot === "string" ? snapshot.split(".")[0] : "";
+      switchedAccount = withdrawalSession
+        ? !/^[a-f0-9-]{36}$/.test(salt) || snapshot !== accountSnapshot(salt, withdrawalSession)
+        : !!snapshot && snapshot !== "browser";
+      if (switchedAccount) withdrawalSession = "";
+      if (!withdrawalSession && !Array.from(withdrawalIds).some(Boolean)) {
+        if (switchedAccount) { res.writeHead(409); res.end(); return; }
+        // No row to mutate. No database work, delay or withdrawal budget.
+        res.writeHead(204, { "X-Guide-Withdrawal": "browser" }); res.end(); return;
+      }
+    }
+    const bucket = rateLimitBucket(url.pathname, req.method, String(req.headers.accept || ""), String(req.headers["x-guide-step"] || ""));
     if (bucket) {
       const authHeader = req.headers.authorization;
       const match = authHeader ? /^Bearer\s+([a-zA-Z0-9._~+/-]+=*)$/i.exec(authHeader.trim()) : null;
@@ -1327,10 +1565,54 @@ export function createHttpServer(
         }
       }
 
-      const verdict = validTokenKey
-        ? limiters[bucket].hit(validTokenKey)
-        : limiters[bucket].hit(ipKey);
-      if (!verdict.allowed) {
+      const limiter = limiters[bucket];
+      if (bucket === "withdraw") {
+        const hints = Date.now() < startupExpiry ? await startupHints : new Set<string>();
+        // Each independently revocable target owns its admission decision.
+        // Unknown targets share one IP charge per request.
+        const decisions = new Map<string, boolean>();
+        function admit(kind: "session" | "grant", id: string) {
+          const key = kind + ":" + hashToken(id);
+          const secret = kind === "session" ? id : "guide-grant:" + id;
+          const known = (kind === "session" ? hasCapacity(req, id) : hasGrantCapacity(id)) ||
+            ((kind === "session" ? sessionTargets : grantTargets).get(key) || 0) > Date.now() ||
+            secretLookupKeys(secret).some(k => hints?.has(kind + ":" + hashToken(k)));
+          const charge = known ? key : ipKey;
+          if (!decisions.has(charge)) {
+            const decision = limiter.hit(charge);
+            decisions.set(charge, decision.allowed);
+            if (!decision.allowed) {
+              limitedWithdrawal = Math.max(limitedWithdrawal, decision.retryAfterSec);
+              if (!known && !hints) unknownCapacity = true;
+            }
+          }
+          return decisions.get(charge);
+        }
+        if (withdrawalSession && !admit("session", withdrawalSession)) withdrawalSession = "";
+        for (const id of withdrawalIds) if (id && !admit("grant", id)) withdrawalIds.delete(id);
+      }
+      const statusSession = bucket === "guideStatus" && browserId(req);
+      if (bucket === "guideStatus") {
+        validTokenKey = statusSession ? "session:" + hashToken(statusSession) : "guest:" + ipKey;
+      }
+      if (bucket === "guide") {
+        validTokenKey = req.headers["x-guide-step"] === "grant" ? "issue:" + ipKey :
+          grantId && hasGrantCapacity(grantId) ? "grant:" + hashToken(grantId) : "lookup:" + ipKey;
+      }
+      let verdict = bucket === "withdraw" ? undefined : limiter.hit(validTokenKey || ipKey);
+      if (bucket === "guide" && verdict?.allowed && validTokenKey?.startsWith("grant:")) {
+        verdict = guideEventsByIp.hit(ipKey);
+      }
+      if (statusSession && verdict?.allowed) {
+        // A repeated stale session spends only its own quota. Keep a
+        // separate bound on rotating unknown cookies before DB access.
+        const hints = Date.now() < startupExpiry ? await startupHints : undefined;
+        if (!hasCapacity(req, statusSession) && (sessionTargets.get(validTokenKey!) || 0) <= Date.now() &&
+            !secretLookupKeys(statusSession).some(k => hints?.has("session:" + hashToken(k)))) {
+          verdict = statusLookups.hit(ipKey);
+        }
+      }
+      if (verdict && !verdict.allowed) {
         rateLimited.inc({ bucket });
         res.writeHead(429, { "Content-Type": "application/json; charset=utf-8", "Retry-After": String(verdict.retryAfterSec), "Cache-Control": "no-store" });
         res.end(JSON.stringify(
@@ -1347,6 +1629,158 @@ export function createHttpServer(
       const declared = req.headers["content-length"];
       const limit = bucket === "mcp" ? MCP_BODY_LIMIT : FORM_BODY_LIMIT;
       if (declared !== undefined && Number(declared) > limit) { sendPayloadTooLarge(res); return; }
+    }
+
+    if ((url.pathname === "/guide-event" || url.pathname === "/guide-status") && req.method === "POST") {
+      const step = req.headers["x-guide-step"];
+      const started = Date.now();
+      if (req.headers["transfer-encoding"] !== undefined || (req.headers["content-length"] ?? "0") !== "0") {
+        res.writeHead(400, { Connection: "close" }); res.end(); return;
+      }
+      let source: GuideSource | undefined;
+      if (authRequired && req.headers.origin === new URL(baseUrl).origin &&
+          step !== "withdraw" && step !== "status" && step !== "grant") {
+        try { source = await activeSource(); }
+        catch { res.writeHead(503); res.end(); return; }
+      }
+      if (!authRequired || req.headers.origin !== new URL(baseUrl).origin ||
+          (url.pathname === "/guide-status") !== (step === "status") ||
+          (!source && step !== "withdraw" && step !== "status" && step !== "grant")) {
+        res.writeHead(403);
+      } else if (step === "status") {
+        // Only expose whether the current account retains attribution.
+        res.setHeader("Cache-Control", "private, no-store");
+        try {
+          const session = browserId(req);
+          if (session && !oauthStorage.guideStatus) throw new Error("Guide status unavailable");
+          const status = session ? await guideDeadline(oauthStorage.guideStatus!(session)) : "signed-out";
+          if (session && status !== "signed-out") {
+            rememberTarget("session:" + hashToken(session));
+            if (!hasCapacity(req, session)) issueCapacity(res, session);
+          }
+          res.writeHead(204, { "X-Guide-Status": status });
+        } catch {
+          res.writeHead(503);
+        }
+      } else if (step === "grant") {
+        const label = req.headers["x-guide-source"];
+        if (pendingGrant || grantId || typeof label !== "string" || !/^(en|ru)-(google|other|unknown)$/.test(label)) {
+          res.writeHead(400);
+        } else {
+          const expires = Date.now() + 1800000;
+          try {
+            const prefix = Math.ceil(expires / 1000).toString(16).padStart(8, "0") + randomBytes(6).toString("hex");
+            const id = prefix + grantTag(prefix);
+            await guideDeadline(oauthStorage.saveBrowserTransaction("guide-grant:" + id,
+              JSON.stringify({ label, expires }), expires));
+            rememberTarget("grant:" + hashToken(id));
+            res.writeHead(204, { "Cache-Control": "no-store", "X-Guide-Grant": id });
+          } catch { res.writeHead(503); }
+        }
+      } else if (step === "withdraw") {
+        try {
+          // Attempt every target independently, including after a lock
+          // timeout. Only acknowledge when every operation completed.
+          let incomplete = false;
+          for (const id of withdrawalIds) {
+            if (!id) continue;
+            try { await guideDeadline(oauthStorage.deleteBrowserTransaction("guide-grant:" + id)); }
+            catch { incomplete = true; }
+          }
+          const session = withdrawalSession;
+          const revoked = session && await guideDeadline(oauthStorage.revokeGuideAttribution(session), 3200);
+          // A revoked row cannot be claimed again. Expiry also removes the
+          // temporary registration if this best-effort cleanup fails.
+          if (revoked) void pendingRegistration.delete(session).catch(() => {});
+          if (limitedWithdrawal) {
+            rateLimited.inc({ bucket: "withdraw" });
+            res.writeHead(incomplete || unknownCapacity ? 503 : 429, { "Retry-After": String(limitedWithdrawal), "Cache-Control": "no-store" });
+            res.end();
+            return;
+          }
+          if (incomplete) throw Error("Grant removal incomplete");
+          if (switchedAccount) { res.writeHead(409); res.end(); return; }
+          // No transaction or database connection is held during the drain.
+          await new Promise(resolve => setTimeout(resolve, GUIDE_WINDOW_MS + 300));
+          res.writeHead(204, { "X-Guide-Withdrawal": revoked ? "account" : "browser" });
+        } catch {
+          res.writeHead(503);
+        }
+      } else if (source && step === "login_confirm") {
+        const receipt = req.headers["x-guide-flow"];
+        const until = started + 400;
+        try {
+          if (!oauthStorage.consumeGuideForm) throw Error("Guide receipt consumption unavailable");
+          const raw = typeof receipt === "string" && /^[a-f0-9-]{36}$/.test(receipt) &&
+            await guideDeadline(oauthStorage.consumeGuideForm("event:" + receipt));
+          const event = raw && JSON.parse(raw);
+          if (event && event.source === source && event.grantId === grantId &&
+              Date.now() < Math.min(event.expires, until) && !res.destroyed && !req.aborted &&
+              (event.observation === "oauth_start" || event.observation === "oauth_lookup_error")) {
+            guideSteps.inc({ source, step: event.observation });
+            res.writeHead(204);
+          } else res.writeHead(403);
+        } catch { res.writeHead(503); }
+      } else if (source && (step === "registration" || step === "registration_confirm")) {
+        if (!oauthStorage.attributeRegistration) {
+          res.writeHead(503); res.end(); return;
+        }
+        // SQLite claims synchronously in one registration request. Only
+        // storage with a prepare phase accepts a separate confirmation.
+        if (step === "registration_confirm" && !oauthStorage.prepareRegistration) {
+          res.writeHead(400);
+          res.end();
+          return;
+        }
+        // Keep the entire claim inside the browser's 750 ms consent lock.
+        // A stalled read must never resume a write after the request ends.
+        let until = started + 400;
+        const remaining = () => {
+          if (res.destroyed || req.aborted || Date.now() >= until) throw new Error("Expired guide event");
+          return Math.max(1, until - Date.now());
+        };
+        try {
+          const session = browserId(req);
+          const pending = session && await guideDeadline(pendingRegistration.get(session), remaining());
+          if (!pending || pending.expires <= Date.now() || pending.guide !== source || pending.grantId !== grantId ||
+              pending.flow !== req.headers["x-guide-flow"] ||
+              (await guideDeadline(oauthStorage.getWebSession(session, until), remaining()))?.userId !== pending.userId) {
+            res.writeHead(403);
+          } else {
+            until = Math.min(until, pending.expires);
+            const ms = remaining();
+            if (step === "registration" && oauthStorage.prepareRegistration) {
+              const prepared = await guideDeadline(
+                oauthStorage.prepareRegistration(pending.userId, pending.createdAt, until, pending.expires), ms);
+              res.writeHead(prepared ? 202 : 409);
+              res.end();
+              return;
+            }
+            const attached = await guideDeadline(oauthStorage.attributeRegistration(
+              pending.userId, pending.createdAt, source, until, () => !res.destroyed && !req.aborted), ms);
+            if (attached) {
+              // The conditional UPDATE is the one-time claim. A cleanup
+              // failure cannot overwrite that source on a subsequent request.
+              void pendingRegistration.delete(session).catch(() => {});
+            }
+            res.writeHead(attached ? 204 : 409);
+          }
+        } catch {
+          if (res.destroyed) return;
+          res.writeHead(503);
+        }
+      } else if (source && (step === "view" || step === "copy" || step === "manual_copy")) {
+        // The lookup may have started before a concurrent withdrawal.
+        if (Date.now() - started >= GUIDE_WINDOW_MS || res.destroyed || req.aborted) res.writeHead(403);
+        else {
+          guideSteps.inc({ source, step });
+          res.writeHead(204);
+        }
+      } else {
+        res.writeHead(400);
+      }
+      res.end();
+      return;
     }
 
     if (url.pathname.startsWith(DIALOGS_PREFIX)) {
@@ -2220,7 +2654,7 @@ export function createHttpServer(
         await closeSessions(user.id);
       }
       res.writeHead(302, {
-        "Set-Cookie": clearSessionCookie,
+        "Set-Cookie": [clearSessionCookie, capacityCookie + "=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0"],
         Location: scenariosLeft ? "/?deleted=true&scenarios_left=true" : "/?deleted=true",
       });
       res.end();
@@ -2230,7 +2664,7 @@ export function createHttpServer(
     if (url.pathname === "/account/logout" && req.method === "POST") {
       const sessionId = parseCookies(req)["mctl_session"];
       if (sessionId) await oauthStorage.deleteWebSession(sessionId);
-      res.writeHead(302, { "Set-Cookie": clearSessionCookie, Location: "/" });
+      res.writeHead(302, { "Set-Cookie": [clearSessionCookie, capacityCookie + "=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0"], Location: "/" });
       res.end();
       return;
     }
@@ -2282,11 +2716,103 @@ export function createHttpServer(
       // own code or #access_token must not be able to complete one.
       const state = randomUUID();
       const browser = randomUUID();
-      const requestedReturn = url.searchParams.get("return_to") || "/account";
-      const returnTo = requestedReturn.startsWith("/oauth/authorize?") ? requestedReturn : "/account";
-      await loginTransactions.set(state, { browser, expires: Date.now() + 600000, returnTo });
+      const returnTo = loginReturnPath();
+      // Carry a provisional claim only. The event endpoints perform the
+      // authoritative grant read and can return a retryable 503. A login
+      // or callback cannot be replayed when optional storage is busy.
+      const candidate = authRequired && grantId && !pendingGrant && req.method === "POST"
+        ? guideSource(req.headers.cookie) : undefined;
+      const flow = url.searchParams.get("guide_flow") ?? "";
+      const guidedPost = req.method === "POST" && req.headers.origin === new URL(baseUrl).origin &&
+        url.searchParams.get("guide_submit") === "1";
+      let source: GuideSource | undefined;
+      const scriptedLogin = guidedPost && req.headers["x-guide-login"] === "start";
+      // Only positive confirmation of a single-use form can carry signup
+      // attribution. Keep sign-in and storage error reporting independent.
+      let formUnavailable = false;
+      if (candidate && scriptedLogin && /^[a-f0-9-]{36}$/.test(flow)) {
+        try {
+          if (!oauthStorage.consumeGuideForm) throw Error("Guide form consumption unavailable");
+          const raw = await guideFormOperation(() => oauthStorage.consumeGuideForm!(flow));
+          const form = raw && JSON.parse(raw);
+          if (form && form.expires > Date.now() && form.binding === guideFormBinding(flow, returnTo)) {
+            source = candidate;
+          }
+        } catch {
+          formUnavailable = returnTo.startsWith("/oauth/authorize?");
+          guideStorageErrors.inc({ operation: "consume_form" });
+        }
+      }
+      const signup = source;
+      await loginTransactions.set(state, { browser, expires: Date.now() + 600000, returnTo, guide: signup, grantId: signup ? grantId : undefined, flow: signup ? flow : undefined });
+      let observation: "oauth_start" | "oauth_lookup_error" | undefined = formUnavailable ? "oauth_lookup_error" : undefined;
+      if (source && returnTo.startsWith("/oauth/authorize?")) {
+        // Only count well-formed starts for a known client. Never resolve
+        // remote metadata before login just to collect a metric.
+        // In hosted mode isAllowedRedirectUri checks the allowlist and
+        // storage.getClient only. The timeout bounds the redirect wait,
+        // not the underlying local database read.
+        const params = new URL(returnTo, baseUrl).searchParams;
+        const clientId = params.get("client_id");
+        const redirectUri = params.get("redirect_uri");
+        const challenge = params.get("code_challenge") ?? "";
+        if (source && clientId && redirectUri && new Set(params.keys()).size === params.size &&
+            params.get("response_type") === "code" &&
+            params.get("code_challenge_method") === "S256" &&
+            challenge.length === 43 && Buffer.from(challenge, "base64url").toString("base64url") === challenge &&
+            (!params.has("resource") || oauthController.isOwnResource(params.get("resource")!)) &&
+            (!params.has("scope") || validScope(params.get("scope")!))) {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            const allowed = await Promise.race([
+              (async () => {
+                const session = browserId(req);
+                const deadline = Date.now() + 200;
+                if (session && await oauthStorage.getWebSession(session, deadline)) return false;
+                const remaining = deadline - Date.now();
+                if (remaining <= 0) throw new Error("Guide lookup expired");
+                return oauthController.isAllowedRedirectUri(redirectUri, clientId, remaining);
+              })(),
+              new Promise<never>((_, reject) => {
+                timer = setTimeout(() => reject(new Error("Guide lookup timed out")), 250);
+              }),
+            ]);
+            if (allowed && !res.destroyed && !req.aborted) {
+              observation = "oauth_start";
+            }
+          } catch {
+            // Distinguish missing observations from rejected requests.
+            if (!res.destroyed && !req.aborted) observation = "oauth_lookup_error";
+          } finally {
+            clearTimeout(timer);
+          }
+        }
+      }
       res.setHeader("Set-Cookie", `mctl_login=${browser}; Path=/; ${baseUrl.startsWith("https:") ? "Secure; " : ""}HttpOnly; SameSite=Lax; Max-Age=600`);
       const oauthUrl = buildOAuthUrl(clientId, redirectUri, responseType, state);
+      if (scriptedLogin) {
+        // A late transaction completion is not evidence of a live grant.
+        // Only a browser that received this response can confirm the event.
+        let receipt: string | undefined;
+        if (observation && candidate && oauthStorage.consumeGuideForm) {
+          const id = randomUUID();
+          const expires = Date.now() + GUIDE_WINDOW_MS;
+          try {
+            await guideDeadline(oauthStorage.saveBrowserTransaction("guide-form:event:" + id,
+              JSON.stringify({ source: candidate, observation, expires, grantId }), expires));
+            receipt = id;
+          } catch { guideStorageErrors.inc({ operation: "issue_receipt" }); }
+        }
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ url: oauthUrl, receipt }));
+        return;
+      }
+      if (guidedPost) {
+        // A fresh navigation avoids applying the form's same-origin CSP to
+        // Yandex's redirects. Never retry a slow sign-in as another login.
+        sendClientRedirect(res, oauthUrl, true);
+        return;
+      }
       res.writeHead(302, { Location: oauthUrl });
       res.end();
       return;
@@ -2298,6 +2824,8 @@ export function createHttpServer(
       const code = url.searchParams.get("code");
       const error = url.searchParams.get("error");
       let loginReturnTo: string | undefined;
+      let loginFlow: string | undefined;
+      let loginGuide: GuideSource | undefined;
       // Self-hosted, the implicit flow returns its state in the fragment, so
       // only a code is checked here; /auth/save-token checks the fragment's.
       if (authRequired || (code && !(state && await oauthStorage.getPendingAuth(state)))) {
@@ -2308,6 +2836,9 @@ export function createHttpServer(
         }
         await loginTransactions.delete(state!);
         loginReturnTo = transaction.returnTo;
+        loginFlow = transaction.flow;
+        loginGuide = authRequired && grantId && !pendingGrant && transaction.grantId === grantId
+          ? confirmedGuideSource(transaction.guide, req.headers.cookie) : undefined;
       }
       const isPending = Boolean(state && await oauthStorage.getPendingAuth(state));
 
@@ -2377,18 +2908,24 @@ export function createHttpServer(
           }
 
           let userId = "usr_local";
+          let registeredAt: number | undefined;
           try {
             const profile = await fetchYandexProfile(tokens.access_token, authRequired);
             userId = profile.id;
-            await oauthStorage.saveUser({
-              id: userId,
-              yandexUid: profile.yandexUid,
-              guideSource: authRequired ? guideSource(req.headers.cookie) : undefined,
-              login: profile.login,
-              displayName: profile.displayName,
-              createdAt: Date.now(),
-              updatedAt: Date.now(),
-            });
+            const now = Date.now();
+            const user = { id: userId, yandexUid: profile.yandexUid, login: profile.login,
+              displayName: profile.displayName, createdAt: now, updatedAt: now };
+            // Never write a source from the callback request. Only a new
+            // insert can qualify for a fresh browser check after sign-in.
+            if (loginGuide) {
+              try {
+                if (await guideDeadline(oauthStorage.insertNewUser?.(user))) registeredAt = now;
+              } catch { /* Fall back to the ordinary, idempotent account upsert. */ }
+            }
+            if (registeredAt === undefined) {
+              const inserted = await oauthStorage.saveUser(user);
+              if (loginGuide && inserted === true) registeredAt = now;
+            }
           } catch {
             if (authRequired) throw new Error("Yandex profile verification failed; reconnect");
             await oauthStorage.saveUser({
@@ -2413,10 +2950,27 @@ export function createHttpServer(
 
           const webSessionId = randomUUID();
           await oauthStorage.saveWebSession(webSessionId, userId, Date.now() + 30 * 86400 * 1000);
-          if (guideSource(req.headers.cookie)) {
-            res.appendHeader("Set-Cookie", "__Host-alice_guide=; Max-Age=0; Path=/; Secure; SameSite=Lax");
-          }
+          rememberTarget("session:" + hashToken(webSessionId));
           res.appendHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
+          issueCapacity(res, webSessionId);
+          if (loginFlow && loginGuide && registeredAt && loginReturnTo && oauthStorage.attributeRegistration) {
+            try {
+              await guideDeadline(pendingRegistration.set(webSessionId, {
+                // Start before sending the page, strictly before the browser
+                // can acquire its 750 ms lock. Both network legs consume this
+                // budget, without trusting a browser clock or request header.
+                expires: Date.now() + 700, userId, createdAt: registeredAt, guide: loginGuide, flow: loginFlow, grantId,
+              }));
+              const next = escapeHtml(loginReturnTo);
+              res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
+                "Referrer-Policy": "origin", "X-Robots-Tag": "noindex" });
+              res.end(`<!doctype html><html><head><meta charset="utf-8"><title>Alice</title>
+                <meta http-equiv="refresh" content="2;url=${next}"></head><body>
+                <a id="continue-login" data-flow="${escapeHtml(loginFlow)}" href="${next}">Alice →</a>
+                <script src="/assets/guide-login.js?v=${VERSION}"></script></body></html>`);
+              return;
+            } catch { /* An unavailable analytics store must not fail login. */ }
+          }
 
           if (loginReturnTo) { res.writeHead(302, { Location: loginReturnTo }); res.end(); return; }
           const speakerHtml =
@@ -2484,7 +3038,8 @@ export function createHttpServer(
           // The token must come back through a sign-in this browser started:
           // the callback page posts the fragment's state alongside it.
           const state = typeof data.state === "string" ? data.state : undefined;
-          if (!await liveLoginTransaction(state, req)) {
+          const savedLogin = await liveLoginTransaction(state, req);
+          if (!savedLogin) {
             res.writeHead(403, { "Content-Type": "application/json" });
             res.end(JSON.stringify({ status: "error", message: "Invalid login transaction; sign in again" }));
             return;
@@ -2515,7 +3070,7 @@ export function createHttpServer(
             await oauthStorage.saveUser({
               id: userId,
               yandexUid: profile.yandexUid,
-              guideSource: authRequired ? guideSource(req.headers.cookie) : undefined,
+              // The fragment flow has no fresh local consent check. Omit attribution.
               login: profile.login,
               displayName: profile.displayName,
               createdAt: Date.now(),
@@ -2539,10 +3094,9 @@ export function createHttpServer(
 
           const webSessionId = randomUUID();
           await oauthStorage.saveWebSession(webSessionId, userId, Date.now() + 30 * 86400 * 1000);
-          if (guideSource(req.headers.cookie)) {
-            res.appendHeader("Set-Cookie", "__Host-alice_guide=; Max-Age=0; Path=/; Secure; SameSite=Lax");
-          }
+          rememberTarget("session:" + hashToken(webSessionId));
           res.appendHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
+          issueCapacity(res, webSessionId);
 
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ status: "ok", speakers: speakerNames }));
@@ -2818,6 +3372,8 @@ export function createHttpServer(
     publicStats.stop();
     unregisterSseStreams();
     retention?.stop();
+    warming = false;
+    clearTimeout(retryWarmup);
     expiredRecords?.stop();
     watchdog?.stop();
     if (!options.storage) void telemetryStorage.close();

@@ -122,6 +122,8 @@ export class PostgresStorage implements IStorage {
         );
 
         ALTER TABLE users ADD COLUMN IF NOT EXISTS guide_source TEXT;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS guide_revoked BOOLEAN NOT NULL DEFAULT FALSE;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS guide_pending_until TIMESTAMPTZ;
 
         CREATE TABLE IF NOT EXISTS tool_call_daily (
           day INTEGER NOT NULL,
@@ -294,7 +296,66 @@ export class PostgresStorage implements IStorage {
 
   // --- Users & Credentials ---
 
-  async saveUser(user: UserRecord): Promise<void> {
+  // Startup capacity hints. Use a further digest so no session or
+  // transaction key (including legacy plaintext) leaves PostgreSQL.
+  // This is never an authentication decision.
+  async guideCapacitySnapshot(): Promise<Set<string>> {
+    const result = await this.guideQuery(`
+      SELECT 'session:' || encode(sha256(convert_to(session_hash, 'UTF8')), 'hex') AS hint
+        FROM web_sessions WHERE expires_at > $1
+      UNION ALL
+      SELECT 'grant:' || encode(sha256(convert_to(key, 'UTF8')), 'hex') AS hint
+        FROM browser_transactions WHERE expires_at > $1`, [Date.now()], Date.now() + 200, true);
+    return new Set(result.rows.map(row => String(row.hint)));
+  }
+
+  async guideStatus(sessionId: string): Promise<string> {
+    const { rows: [row] } = await this.guideQuery(
+      `SELECT u.guide_source, u.guide_revoked FROM web_sessions s JOIN users u ON u.id = s.user_id
+       WHERE s.session_hash IN ($1, $2) AND s.expires_at >= extract(epoch FROM clock_timestamp()) * 1000`,
+      secretLookupKeys(sessionId), Date.now() + 200, true);
+    return !row ? "signed-out" : row.guide_source ? "active" : row.guide_revoked ? "revoked" : "none";
+  }
+
+  async revokeGuideAttribution(sessionId: string): Promise<boolean> {
+    // Do not filter on guide_source. Wait for a racing registration commit
+    // even when the previously visible version of the row had no source.
+    const result = await this.guideQuery(`UPDATE users SET guide_revoked = TRUE, guide_source = NULL, guide_pending_until = NULL
+      WHERE id = (SELECT DISTINCT user_id FROM web_sessions WHERE session_hash IN ($1, $2)
+        AND expires_at >= extract(epoch FROM clock_timestamp()) * 1000)`,
+      secretLookupKeys(sessionId), Date.now() + 3000, false);
+    return result.rowCount === 1;
+  }
+
+  // Reserve only a deadline. No source is stored or counted if the browser
+  // never receives the response, even across a database or process restart.
+  async prepareRegistration(id: string, createdAt: number, until: number, proofExpires = until): Promise<boolean> {
+    if (Date.now() >= until) return false;
+    const result = await this.guideQuery(`WITH available AS MATERIALIZED (
+      SELECT id FROM users WHERE id = $1 AND created_at = $2 AND guide_source IS NULL AND NOT guide_revoked
+      FOR UPDATE SKIP LOCKED
+    ) UPDATE users SET guide_pending_until = to_timestamp($4::double precision / 1000)
+      FROM available WHERE users.id = available.id AND clock_timestamp() < to_timestamp($3::double precision / 1000)`,
+      [id, createdAt, until, proofExpires], until, false);
+    return result.rowCount === 1;
+  }
+
+  // Receipt of the browser's second, consent-checked request authorizes
+  // this single atomic write. Its response is not needed to finalize it.
+  // Withdrawal serializes on the same row and permanently wins in either order.
+  async attributeRegistration(id: string, createdAt: number, source: NonNullable<UserRecord["guideSource"]>, until: number,
+    connected: () => boolean): Promise<boolean> {
+    if (!connected() || Date.now() >= until) return false;
+    const result = await this.guideQuery(`WITH available AS MATERIALIZED (
+      SELECT id FROM users WHERE id = $2 AND created_at = $3 AND guide_source IS NULL AND NOT guide_revoked
+      FOR UPDATE SKIP LOCKED
+    ) UPDATE users SET guide_source = $1, guide_pending_until = NULL FROM available
+      WHERE users.id = available.id AND guide_pending_until > clock_timestamp()
+      AND clock_timestamp() < to_timestamp($4::double precision / 1000)`, [source, id, createdAt, until], until, false, connected);
+    return result.rowCount === 1;
+  }
+
+  async saveUser(user: UserRecord): Promise<boolean> {
     await this.ready();
     const query = `
       INSERT INTO users (id, yandex_uid, login, display_name, created_at, updated_at, guide_source)
@@ -304,8 +365,11 @@ export class PostgresStorage implements IStorage {
         login = EXCLUDED.login,
         display_name = EXCLUDED.display_name,
         updated_at = EXCLUDED.updated_at
+      RETURNING (xmax = 0) AS inserted
     `;
-    await this.pool.query(query, [
+    // Report insert vs conflict from the same required account upsert.
+    // Never race a second, attribution-only insert against login or deletion.
+    const saved = await this.pool.query(query, [
       user.id,
       user.yandexUid,
       user.login ?? null,
@@ -314,6 +378,7 @@ export class PostgresStorage implements IStorage {
       user.updatedAt,
       user.guideSource ?? null,
     ]);
+    return saved.rows[0]?.inserted === true;
   }
 
   async getUser(userId: string): Promise<UserRecord | null> {
@@ -466,19 +531,102 @@ export class PostgresStorage implements IStorage {
 
   // --- Web Sessions ---
 
+  // Bound the entire optional operation, including pool checkout, BEGIN,
+  // timeout setup and transaction cleanup. Destroy an in-flight connection
+  // on timeout. A late checkout must never run a statement.
+  private async guideQuery(text: string, values: unknown[], deadline: number, readOnly: boolean, connected?: () => boolean) {
+    let active: pg.PoolClient | undefined;
+    let expired = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Error("Guide database deadline exceeded");
+    const remaining = () => {
+      const ms = deadline - Date.now();
+      if (expired || ms <= 0 || (connected && !connected())) throw timeout;
+      return ms;
+    };
+    const run = async () => {
+      await this.ready();
+      remaining();
+      // pg cannot cancel a queued checkout. Skip optional work rather than
+      // join the queue when the pool has no capacity for another request.
+      if (this.pool.waitingCount > 0 ||
+          (this.pool.idleCount === 0 && this.pool.totalCount >= this.pool.options.max)) {
+        throw new Error("Guide database busy");
+      }
+      const client = await this.pool.connect();
+      active = client;
+      let discard = true;
+      try {
+        const query = (text: string, values: unknown[] = []) => {
+          const options = { text, values, query_timeout: remaining() };
+          return client.query(options);
+        };
+        await query(readOnly ? "BEGIN READ ONLY" : "BEGIN");
+        await query("SELECT set_config('statement_timeout', $1, true)", [String(remaining())]);
+        const result = await query(text, values);
+        await query(readOnly ? "ROLLBACK" : "COMMIT");
+        discard = false;
+        return result;
+      } finally {
+        if (active) {
+          active = undefined;
+          client.release(discard);
+        }
+      }
+    };
+    const budget = remaining();
+    try {
+      return await Promise.race([run(), new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          expired = true;
+          const client = active;
+          active = undefined;
+          client?.release(true);
+          reject(timeout);
+        }, budget);
+      })]);
+    } finally { clearTimeout(timer); }
+  }
+
   async saveBrowserTransaction(key: string, payload: string, expiresAt: number): Promise<void> {
+    const sql = "INSERT INTO browser_transactions VALUES ($1,$2,$3) ON CONFLICT (key) DO UPDATE SET payload=EXCLUDED.payload, expires_at=EXCLUDED.expires_at";
+    const values = [secretDigest(key), encryptToken(payload, key), expiresAt];
+    if (key.startsWith("guide-registration:") || key.startsWith("guide-grant:") || key.startsWith("guide-form:")) {
+      // ExpiredRecordPruner calls pruneExpired even for abandoned forms.
+      // Ordinary login transactions also sweep expired rows. Avoid a
+      // table-wide cleanup on the optional attribution path.
+      await this.guideQuery(sql, values, Math.min(expiresAt, Date.now() + 200), false);
+      return;
+    }
     await this.ready();
     await this.pool.query("DELETE FROM browser_transactions WHERE expires_at <= $1", [Date.now()]);
-    await this.pool.query("INSERT INTO browser_transactions VALUES ($1,$2,$3) ON CONFLICT (key) DO UPDATE SET payload=EXCLUDED.payload, expires_at=EXCLUDED.expires_at", [secretDigest(key), encryptToken(payload, key), expiresAt]);
+    await this.pool.query(sql, values);
   }
   async getBrowserTransaction(key: string): Promise<string | null> {
-    await this.ready();
-    const result = await this.pool.query("SELECT payload FROM browser_transactions WHERE key IN ($1,$2) AND expires_at>$3", [...secretLookupKeys(key), Date.now()]);
+    const sql = "SELECT payload FROM browser_transactions WHERE key IN ($1,$2) AND expires_at>$3";
+    const guide = key.startsWith("guide-registration:") || key.startsWith("guide-grant:");
+    if (!guide) await this.ready();
+    const values = [...secretLookupKeys(key), Date.now()];
+    const result = guide
+      ? await this.guideQuery(sql, values, Date.now() + 200, true)
+      : await this.pool.query(sql, values);
+    return result.rows[0] ? decryptToken(result.rows[0].payload, key) : null;
+  }
+  async consumeGuideForm(flow: string): Promise<string | null> {
+    const key = "guide-form:" + flow;
+    const result = await this.guideQuery(
+      "DELETE FROM browser_transactions WHERE key IN ($1,$2) AND expires_at>$3 RETURNING payload",
+      [...secretLookupKeys(key), Date.now()], Date.now() + 200, false);
     return result.rows[0] ? decryptToken(result.rows[0].payload, key) : null;
   }
   async deleteBrowserTransaction(key: string): Promise<void> {
+    const sql = "DELETE FROM browser_transactions WHERE key IN ($1,$2)";
+    if (key.startsWith("guide-registration:") || key.startsWith("guide-grant:")) {
+      await this.guideQuery(sql, secretLookupKeys(key), Date.now() + 200, false);
+      return;
+    }
     await this.ready();
-    await this.pool.query("DELETE FROM browser_transactions WHERE key IN ($1,$2)", secretLookupKeys(key));
+    await this.pool.query(sql, secretLookupKeys(key));
   }
 
   async saveWebSession(sessionId: string, userId: string, expiresAt: number): Promise<void> {
@@ -491,7 +639,14 @@ export class PostgresStorage implements IStorage {
     );
   }
 
-  async getWebSession(sessionId: string): Promise<{ userId: string } | null> {
+  async getWebSession(sessionId: string, guideDeadlineMs?: number): Promise<{ userId: string } | null> {
+    if (guideDeadlineMs !== undefined) {
+      // Optional guide reads must not run ordinary session cleanup.
+      const { rows: [session] } = await this.guideQuery(
+        "SELECT user_id, expires_at FROM web_sessions WHERE session_hash IN ($1, $2)",
+        secretLookupKeys(sessionId), guideDeadlineMs, true);
+      return session && Number(session.expires_at) >= Date.now() ? { userId: session.user_id } : null;
+    }
     await this.ready();
     const res = await this.pool.query(
       "SELECT user_id, expires_at FROM web_sessions WHERE session_hash IN ($1, $2)",
@@ -573,9 +728,16 @@ export class PostgresStorage implements IStorage {
     );
   }
 
-  async getClient(clientId: string): Promise<OAuthClient | null> {
-    await this.ready();
-    const res = await this.pool.query("SELECT * FROM oauth_clients WHERE client_id = $1", [clientId]);
+  async getClient(clientId: string, lookupTimeoutMs?: number): Promise<OAuthClient | null> {
+    const text = "SELECT * FROM oauth_clients WHERE client_id = $1";
+    const lookup = async () => {
+      if (!lookupTimeoutMs) {
+        await this.ready();
+        return this.pool.query(text, [clientId]);
+      }
+      return this.guideQuery(text, [clientId], Date.now() + lookupTimeoutMs, true);
+    };
+    const res = await lookup();
     const row = res.rows[0];
     if (!row) return null;
     return {

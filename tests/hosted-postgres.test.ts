@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
 import { PostgresStorage, PostgresTelemetryStorage } from "../src/storage/postgres-storage.js";
-import { secretDigest } from "../src/storage/crypto.js";
+import { hashToken, secretDigest } from "../src/storage/crypto.js";
 import { TelemetryStorage, ITelemetryStorage } from "../src/storage/telemetry-storage.js";
 import { authenticateRequest } from "../src/server/http-server.js";
 import http from "node:http";
@@ -24,6 +24,18 @@ describe.skipIf(!connectionString)("hosted isolation with real PostgreSQL", () =
     await storage.ready(); await history.ready();
   });
   afterAll(async () => { await storage.close(); await history.close(); await pool.end(); await admin.query(`DROP SCHEMA ${schema} CASCADE`); await admin.end(); });
+  it("finds a live session and grant among unknown withdrawal targets", async () => {
+    const now = Date.now();
+    await storage.saveUser({ id: "batch", yandexUid: "batch", createdAt: now, updatedAt: now });
+    await storage.saveWebSession("live-session", "batch", now + 60000);
+    await storage.saveBrowserTransaction("guide-grant:live", "{}", now + 60000);
+    const unknown = Array.from({ length: 150 }, () => randomUUID());
+    const hints = await storage.guideCapacitySnapshot();
+    expect(hints.has("session:" + hashToken(secretDigest("live-session")))).toBe(true);
+    expect(hints.has("grant:" + hashToken(secretDigest("guide-grant:live")))).toBe(true);
+    expect(unknown.some(id => hints.has("session:" + hashToken(secretDigest(id))))).toBe(false);
+  });
+
   it("validates owners, grants, decryption failures, disconnect and revocation", async () => {
     for (const id of ["alice", "bob"]) {
       await storage.saveUser({ id, yandexUid: id, createdAt: Date.now(), updatedAt: Date.now() });
@@ -49,6 +61,11 @@ describe.skipIf(!connectionString)("hosted isolation with real PostgreSQL", () =
     await storage.saveBrowserTransaction("prune-tx-new", "{}", now + 60000);
     // Written directly: saving through storage would itself sweep expired rows.
     await pool.query("INSERT INTO browser_transactions VALUES ($1, $2, $3)", ["prune-tx-old", "{}", now - 1000]);
+    // An abandoned guide never reaches the login transaction sweep.
+    const form = "guide-form:" + randomUUID();
+    await storage.saveBrowserTransaction(form, "{}", Date.now() + 60000);
+    const aged = await pool.query("UPDATE browser_transactions SET expires_at=$1 WHERE key=$2", [now - 1, secretDigest(form)]);
+    expect(aged.rowCount).toBe(1);
     await storage.pruneExpired();
     const tokens = await pool.query("SELECT COUNT(*)::int AS n FROM oauth_tokens WHERE user_id = 'prune'");
     expect(tokens.rows[0].n).toBe(1);

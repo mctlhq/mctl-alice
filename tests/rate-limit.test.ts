@@ -120,17 +120,22 @@ describe("rate limits over HTTP", () => {
   });
 
   it("limits guide events independently of withdrawals", async () => {
-    const base = await start({ authRequired: true, rateLimits: { guide: 1, withdraw: 1 } });
+    const base = await start({ authRequired: true, rateLimits: { guide: 1, guideStatus: 1, withdraw: 1 } });
     const db = servers.at(-1)!.storage;
     db.saveUser({ id: "real", yandexUid: "real", createdAt: 1, updatedAt: 1 });
     db.saveWebSession("other", "real", Date.now() + 60000);
+    const anonymous = () => fetch(base + "/guide-status", { method: "POST", headers: {
+      Origin: "http://127.0.0.1", "X-Guide-Step": "status",
+    } });
+    expect((await anonymous()).status).toBe(204);
+    expect((await anonymous()).status).toBe(429);
     const status = await fetch(base + "/guide-status", { method: "POST", headers: {
       Origin: "http://127.0.0.1", "X-Guide-Step": "status", Cookie: "mctl_session=other",
     } });
     expect(status.headers.get("x-guide-status")).toBe("none");
     const request = (step: string) => fetch(base + (step === "status" ? "/guide-status" : "/guide-event"),
       { method: "POST", headers: { "X-Guide-Step": step } });
-    expect((await request("status")).status).toBe(403);
+    expect((await request("status")).status).toBe(429);
     expect((await request("view")).status).toBe(403);
     expect((await request("view")).status).toBe(429);
     expect((await fetch(base + "/guide-status", { method: "POST", headers: {

@@ -160,9 +160,10 @@
     var accountState = document.getElementById("guide-account-state");
     var accountRevision = 0;
     var accountSnapshot;
+    var retrySnapshot;
     var statusExpiry;
     var refreshButton = document.getElementById("guide-status-refresh");
-    if (refreshButton) refreshButton.addEventListener("click", refreshAccount);
+    if (refreshButton) refreshButton.addEventListener("click", function () { return refreshAccount(true); });
     function invalidateAccount() {
       accountRevision++;
       // Expire the displayed text only. The opaque binding remains safe
@@ -173,7 +174,7 @@
     window.addEventListener("pagehide", invalidateAccount);
     window.addEventListener("blur", invalidateAccount);
     var fallbackMessage = accountState && accountState.textContent;
-    async function refreshAccount() {
+    async function refreshAccount(explicit) {
       if (!accountState) return;
       invalidateAccount();
       var read = accountRevision;
@@ -188,6 +189,9 @@
         if (read !== accountRevision || response.status !== 204) return;
         var status = response.headers.get("X-Guide-Status");
         accountSnapshot = response.headers.get("X-Guide-Account");
+        // Background refresh may update the displayed status, but only a
+        // deliberate check may retarget an unconfirmed account withdrawal.
+        if (explicit && accountSnapshot && retrySnapshot) retrySnapshot = accountSnapshot;
         var ru = document.documentElement.lang === "ru";
         // The session is HttpOnly and can change in another tab. This
         // snapshot expires without polling or identifying the account.
@@ -294,7 +298,8 @@
     async function withdrawGuide() {
       withdrawn = true;
       accountMismatch = false;
-      var snapshot = accountSnapshot || "browser";
+      var snapshot = retrySnapshot || accountSnapshot || "browser";
+      retrySnapshot = snapshot;
       invalidateAccount();
       // Cancel both prior states before publishing the new baseline. A
       // subsequent opt-in under that baseline owns its own reservation.
@@ -411,6 +416,8 @@
           return c.startsWith(cookieName) && c !== cookieName;
         });
         if (grantPresent || !stillCurrent()) return;
+        retrySnapshot = undefined;
+        accountMismatch = false;
         confirmedWithdrawal = attempt;
         withdrawalPending = false;
         if (withdrawalStatus) {
@@ -487,6 +494,8 @@
           } catch (_) { /* Verify the actual grant below. */ }
           if (activeGuideCookie() === cookieName + label && marker === sharedRevision(false) && baseline === withdrawalVersion() && reserved()) {
             withdrawn = false;
+            accountMismatch = false;
+            retrySnapshot = undefined;
           } else {
             // Do not leave a stale cookie if a withdrawal raced with the write.
             var current = sharedRevision(false);

@@ -305,6 +305,7 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   let account = "A";
   let signedOut = false;
   let bound = "";
+  let mismatch = false;
   let unavailable = false;
   let success = false;
   let slow = false;
@@ -345,6 +346,7 @@ it.each([false, true])("keeps the failed attempt separate from another account a
         if (url === "/guide-status") return { status: 204, headers: { get: (key: string) => key === "X-Guide-Account" ? "binding-" + account : signedOut ? "signed-out" : account === "A" ? "active" : "revoked" } };
         bound = options.headers["X-Guide-Account"];
         requests.push(account);
+        if (mismatch) return { status: 409 };
         if (triggerRace) race = true;
         if (success) return { status: 204, headers: { get: () => signedOut ? "browser" : "account" } };
         if (slow) {
@@ -390,12 +392,17 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   expect(first.warning.hidden).toBe(false);
   await first.handlers.online?.();
   expect(requests).toEqual(["A"]);
+  mismatch = true;
+  await first.handlers.change();
+  expect(bound).toBe("binding-A");
+  expect(first.warning).toMatchObject({ textContent: expect.stringContaining("Аккаунт сменился") });
+  mismatch = false;
   blocked = true;
   success = true;
   const unreadable = openTab();
   expect(unreadable.warning.hidden).toBe(false);
   await unreadable.handlers.change();
-  expect(requests).toEqual(["A", "B"]);
+  expect(requests).toEqual(["A", "B", "B"]);
   expect(unreadable.result.hidden).toBe(true);
   expect(unreadable.warning.hidden).toBe(false);
   blocked = false;

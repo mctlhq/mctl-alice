@@ -1515,9 +1515,17 @@ export function createHttpServer(
         if (withdrawalSession && !admit("session", withdrawalSession)) withdrawalSession = "";
         for (const id of withdrawalIds) if (id && !admit("grant", id)) withdrawalIds.delete(id);
       }
-      if (bucket === "guideStatus" && browserId(req)) {
-        const key = "session:" + hashToken(browserId(req));
-        if ((withdrawalTargets.get(key) || 0) > Date.now()) validTokenKey = key;
+      if (bucket === "guideStatus") {
+        // Signed-out refreshes have no session lookup and cannot consume
+        // the capacity needed to obtain a signed-in withdrawal binding.
+        const session = browserId(req);
+        if (!session) validTokenKey = "guest:" + ipKey;
+        else {
+          const key = "session:" + hashToken(session);
+          const hints = Date.now() < startupExpiry ? await startupHints : undefined;
+          if ((withdrawalTargets.get(key) || 0) > Date.now() ||
+              secretLookupKeys(session).some(k => hints?.has("session:" + hashToken(k)))) validTokenKey = key;
+        }
       }
       const verdict = bucket === "withdraw" ? undefined : limiter.hit(validTokenKey || ipKey);
       if (verdict && !verdict.allowed) {

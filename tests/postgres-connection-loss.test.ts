@@ -181,6 +181,19 @@ describe.each(stores)("%s pools", (name, Store) => {
   });
 });
 
+it("refuses a pool that already has connections, and takes one another store guards", async () => {
+  const server = await database();
+  const used = new pg.Pool({ connectionString: server.url, ssl: false });
+  cleanup.push(() => used.end());
+  await used.query("SELECT 1");
+  expect(() => new PostgresStorage({ pool: used })).toThrow("already has connections");
+
+  const shared = new pg.Pool({ connectionString: server.url, ssl: false });
+  const first = open(new PostgresStorage({ pool: shared }));
+  await first.ready();
+  expect(() => new PostgresTelemetryStorage({ pool: shared })).not.toThrow();
+});
+
 describe("connection lost while a client is checked out", () => {
   it("survives a shutdown arriving with the handshake of a new connection", async () => {
     const lines = logged();

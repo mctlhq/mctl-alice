@@ -43,10 +43,7 @@ export const SECRET_COLUMNS: ReadonlyArray<readonly [string, string]> = [
 
 export interface PostgresStorageOptions {
   connectionString?: string;
-  /**
-   * The store listens on every client this pool hands out from now on. A client
-   * the caller already holds stays the caller's: it took it, it handles it.
-   */
+  /** Must have no connections yet, so the store can listen on every one. */
   pool?: pg.Pool;
   ssl?: boolean | object;
   /**
@@ -74,6 +71,8 @@ const guardedPools = new WeakSet<pg.Pool>();
  */
 function guardPool(pool: pg.Pool, tag: string): pg.Pool {
   if (guardedPools.has(pool)) return pool;
+  // A client that already exists may be checked out, out of this guard's reach.
+  if (pool.totalCount > 0) throw new Error(`${tag}: options.pool already has connections`);
   guardedPools.add(pool);
   const guarded = new WeakSet<pg.PoolClient>();
   pool.on("acquire", (client) => {

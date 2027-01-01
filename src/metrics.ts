@@ -77,6 +77,10 @@ class Histogram {
   }
 }
 
+export const guideStorageErrors = new Counter(
+  "mctl_alice_guide_storage_errors_total",
+  "Optional analytics storage failures by operation. No source, account or client labels.",
+);
 export const guideSteps = new Counter(
   "mctl_alice_guide_steps_total",
   "Best-effort opt-in events per document view, successful copy action, manual copy intent or signed-out OAuth start for a known client. Repeated actions count separately.",
@@ -247,6 +251,7 @@ export function renderMetrics(): string {
     `mctl_alice_sse_streams_open ${sseStreams()}`,
     httpRequests.render(),
     guideSteps.render(),
+    guideStorageErrors.render(),
     authFailures.render(),
     rateLimited.render(),
     upstreamRequests.render(),

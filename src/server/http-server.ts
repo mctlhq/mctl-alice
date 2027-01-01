@@ -9,7 +9,7 @@ import { statusSourceFromEnv } from "../dialogs/mctl-status.js";
 import { parseSkillsConfig } from "../dialogs/skill.js";
 import { RateLimiter, clientAddress, rateLimitBucket, resolveRateLimits, trustProxyHopsFromEnv, clientIpHeaderFromEnv, type RateLimitBucket } from "./rate-limit.js";
 import { UpstreamCancelledError, UpstreamError, UpstreamTimeoutError, userRef } from "../client/upstream.js";
-import { authFailures, guideSteps, rateLimited, recordHttpRequest, registerSseStreamsSource, routeTemplate } from "../metrics.js";
+import { authFailures, guideSteps, guideStorageErrors, rateLimited, recordHttpRequest, registerSseStreamsSource, routeTemplate } from "../metrics.js";
 import { parseRedirectAllowlist } from "../auth/redirect-allowlist.js";
 import { QUIET_ROUTES, logEvent, requestId, toolLabel, uaFamily } from "../log.js";
 
@@ -1396,7 +1396,7 @@ export function createHttpServer(
       try {
         await guideFormOperation(() => oauthStorage.saveBrowserTransaction("guide-form:" + flow,
           JSON.stringify({ binding: guideFormBinding(flow, returnTo), expires }), expires));
-      } catch { /* Only the optional OAuth start counter requires this receipt. */ }
+      } catch { guideStorageErrors.inc({ operation: "issue_form" }); }
       sendGuideCheck(res, "/auth/login?return_to=" + encodeURIComponent(returnTo), flow);
       return;
     }
@@ -1511,6 +1511,9 @@ export function createHttpServer(
     if ((url.pathname === "/guide-event" || url.pathname === "/guide-status") && req.method === "POST") {
       const step = req.headers["x-guide-step"];
       const started = Date.now();
+      if (req.headers["transfer-encoding"] !== undefined || (req.headers["content-length"] ?? "0") !== "0") {
+        res.writeHead(400, { Connection: "close" }); res.end(); return;
+      }
       let source: GuideSource | undefined;
       if (authRequired && req.headers.origin === new URL(baseUrl).origin &&
           step !== "withdraw" && step !== "status" && step !== "grant") {
@@ -1521,9 +1524,6 @@ export function createHttpServer(
           (url.pathname === "/guide-status") !== (step === "status") ||
           (!source && step !== "withdraw" && step !== "status" && step !== "grant")) {
         res.writeHead(403);
-      } else if (req.headers["transfer-encoding"] !== undefined || (req.headers["content-length"] ?? "0") !== "0") {
-        // Events are headers only. Reject even a declared but never sent body.
-        res.writeHead(400, { Connection: "close" });
       } else if (step === "status") {
         // Only expose whether the current account retains attribution.
         res.setHeader("Cache-Control", "private, no-store");
@@ -2587,6 +2587,7 @@ export function createHttpServer(
       // Signup uses its own single-use proof: a fresh insert, the same
       // authenticated session, the original browser flow and a live grant.
       // It must survive failure of the independent OAuth counter nonce.
+      let formUnavailable = false;
       const signup = scriptedLogin && /^[a-f0-9-]{36}$/.test(flow) ? candidate : undefined;
       if (signup && returnTo.startsWith("/oauth/authorize?")) {
         try {
@@ -2595,10 +2596,13 @@ export function createHttpServer(
           if (form && form.expires > Date.now() && form.binding === guideFormBinding(flow, returnTo)) {
             source = candidate;
           }
-        } catch { /* A missing or replayed form still signs in normally. */ }
+        } catch {
+          formUnavailable = true;
+          guideStorageErrors.inc({ operation: "consume_form" });
+        }
       }
       await loginTransactions.set(state, { browser, expires: Date.now() + 600000, returnTo, guide: signup, grantId: signup ? grantId : undefined, flow: signup ? flow : undefined });
-      let observation: "oauth_start" | "oauth_lookup_error" | undefined;
+      let observation: "oauth_start" | "oauth_lookup_error" | undefined = formUnavailable ? "oauth_lookup_error" : undefined;
       if (source && returnTo.startsWith("/oauth/authorize?")) {
         // Only count well-formed starts for a known client. Never resolve
         // remote metadata before login just to collect a metric.
@@ -2647,14 +2651,14 @@ export function createHttpServer(
         // A late transaction completion is not evidence of a live grant.
         // Only a browser that received this response can confirm the event.
         let receipt: string | undefined;
-        if (observation && source) {
+        if (observation && signup) {
           const id = randomUUID();
           const expires = Date.now() + GUIDE_WINDOW_MS;
           try {
             await guideDeadline(oauthStorage.saveBrowserTransaction("guide-form:event:" + id,
-              JSON.stringify({ source, observation, expires, grantId }), expires));
+              JSON.stringify({ source: signup, observation, expires, grantId }), expires));
             receipt = id;
-          } catch { /* Measurement must never prevent sign-in. */ }
+          } catch { guideStorageErrors.inc({ operation: "issue_receipt" }); }
         }
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         res.end(JSON.stringify({ url: oauthUrl, receipt }));

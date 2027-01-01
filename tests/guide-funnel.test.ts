@@ -2,7 +2,7 @@ import { it, expect, vi } from "vitest";
 import { createHttpServer, confirmedGuideSource } from "../src/server/http-server.js";
 import { OAuthStorage } from "../src/storage/oauth-storage.js";
 import { TelemetryStorage } from "../src/storage/telemetry-storage.js";
-import { guideSteps } from "../src/metrics.js";
+import { guideSteps, guideStorageErrors } from "../src/metrics.js";
 
 it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-phase %s)", { timeout: 15000 }, async twoPhase => {
   const origin = "https://alice.mctl.ai";
@@ -41,9 +41,12 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     await log("copy", cookie, "https://other.example");
     await log("copy", cookie, "null");
     expect((await log("untrusted")).status).toBe(400);
+    const bodyLookup = vi.spyOn(oauthStorage, "getBrowserTransaction");
     expect((await fetch(base + "/guide-event", {
       method: "POST", headers: { cookie, origin, "X-Guide-Step": "copy" }, body: "unexpected",
     })).status).toBe(400);
+    expect(bodyLookup).not.toHaveBeenCalled();
+    bodyLookup.mockRestore();
     expect(count("copy")).toBe(copy);
     expect(count("untrusted")).toBe(0);
     expect((await log("copy", "__Host-alice_guide_v2=ru-google")).status).toBe(403);
@@ -143,6 +146,15 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     await login(url, { ...opts, headers: { cookie, origin } });
     expect(count("oauth_start")).toBe(oauth);
     await login(url, opts, true);
+    expect(count("oauth_start")).toBe(oauth);
+    const operation = { operation: "consume_form" };
+    const errors = guideStorageErrors.get(operation);
+    const busyForm = vi.spyOn(oauthStorage, "consumeGuideForm");
+    for (let attempt = 0; attempt < 3; attempt++) busyForm.mockImplementationOnce(() => { throw Error("busy"); });
+    expect((await login(url, opts)).status).toBe(200);
+    busyForm.mockRestore();
+    expect(guideStorageErrors.get(operation)).toBe(errors + 1);
+    expect(count("oauth_lookup_error")).toBe(failures + 3);
     expect(count("oauth_start")).toBe(oauth);
     const saturated = vi.spyOn(oauthStorage, "consumeGuideForm").mockImplementationOnce(() => { throw Error("busy"); });
     const result = await login(url, opts);

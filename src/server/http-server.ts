@@ -1003,10 +1003,17 @@ export function createHttpServer(
   // At overload, share one capacity-only lookup across all cold callers
   // instead of rejecting a genuine session solely because the queue filled.
   let overflow: Promise<Set<string>> | undefined;
+  let previousSnapshot = Promise.resolve();
   function overflowHints() {
     if (!overflow) {
-      overflow = guideDeadline(oauthStorage.guideCapacitySnapshot!());
-      setTimeout(() => { overflow = undefined; }, 1000).unref();
+      // Join only a snapshot whose query has not started. Never serve
+      // negative hints from a time before this request's session existed.
+      overflow = previousSnapshot.then(async () => {
+        await new Promise(resolve => setTimeout(resolve, 25));
+        overflow = undefined;
+        return guideDeadline(oauthStorage.guideCapacitySnapshot!());
+      });
+      previousSnapshot = overflow.then(() => {}, () => {});
     }
     return overflow;
   }
@@ -1412,6 +1419,11 @@ export function createHttpServer(
       return;
     }
 
+    // The browser snapshots its own grant before dispatch. A newer
+    // cookie attached in transit must not supersede this explicit target.
+    const prior = req.headers["x-guide-grant"];
+    const withdrawalIds = new Set(prior === undefined ? [grantId, pendingGrant] :
+      typeof prior === "string" && /^[a-f0-9-]{36}$/.test(prior) ? [prior] : []);
     // Reject malformed withdrawals before charging the shared IP budget.
     if (url.pathname === "/guide-event" && req.headers["x-guide-step"] === "withdraw") {
       if (req.method !== "POST" || !authRequired || req.headers.origin !== new URL(baseUrl).origin) {
@@ -1420,9 +1432,10 @@ export function createHttpServer(
       if (req.headers["transfer-encoding"] !== undefined || (req.headers["content-length"] ?? "0") !== "0") {
         res.writeHead(400, { Connection: "close" }); res.end(); return;
       }
-      const prior = req.headers["x-guide-grant"];
-      if (!browserId(req) && !grantId && !pendingGrant &&
-          !(typeof prior === "string" && /^[a-f0-9-]{36}$/.test(prior))) {
+      if (prior !== undefined && prior !== "none" && (typeof prior !== "string" || !/^[a-f0-9-]{36}$/.test(prior))) {
+        res.writeHead(400); res.end(); return;
+      }
+      if (!browserId(req) && !Array.from(withdrawalIds).some(Boolean)) {
         // No row to mutate. No database work, delay or withdrawal budget.
         res.writeHead(204, { "X-Guide-Withdrawal": "browser" }); res.end(); return;
       }
@@ -1473,8 +1486,7 @@ export function createHttpServer(
 
       if (bucket === "withdraw") {
         const session = browserId(req);
-        const prior = req.headers["x-guide-grant"];
-        const ids = new Set([grantId, pendingGrant, typeof prior === "string" && /^[a-f0-9-]{36}$/.test(prior) ? prior : undefined]);
+        const ids = withdrawalIds;
         const keys = [session && "session:" + hashToken(session),
           ...Array.from(ids, id => id && "grant:" + hashToken(id))];
         validTokenKey = keys.find(k => k && (withdrawalTargets.get(k) || 0) > Date.now()) || null;
@@ -1581,8 +1593,7 @@ export function createHttpServer(
         }
       } else if (step === "withdraw") {
         try {
-          const prior = req.headers["x-guide-grant"];
-          const ids = new Set([grantId, pendingGrant, typeof prior === "string" && /^[a-f0-9-]{36}$/.test(prior) ? prior : undefined]);
+          const ids = withdrawalIds;
           for (const id of ids) {
             if (id) await guideDeadline(oauthStorage.deleteBrowserTransaction("guide-grant:" + id));
           }
@@ -2833,6 +2844,7 @@ export function createHttpServer(
 
           const webSessionId = randomUUID();
           await oauthStorage.saveWebSession(webSessionId, userId, Date.now() + 30 * 86400 * 1000);
+          rememberTarget("session:" + hashToken(webSessionId));
           res.appendHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
           if (loginFlow && loginGuide && registeredAt && loginReturnTo) {
             try {
@@ -2975,6 +2987,7 @@ export function createHttpServer(
 
           const webSessionId = randomUUID();
           await oauthStorage.saveWebSession(webSessionId, userId, Date.now() + 30 * 86400 * 1000);
+          rememberTarget("session:" + hashToken(webSessionId));
           res.appendHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
 
           res.writeHead(200, { "Content-Type": "application/json" });

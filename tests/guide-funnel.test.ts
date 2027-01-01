@@ -50,7 +50,14 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     expect((await log("copy")).status).toBe(204);
     expect(count("copy")).toBe(copy + 1);
     const retired = await grant();
-    const pendingCookie = "__Host-alice_guide_pending=" + retired.split(".")[1];
+    for (const target of ["none", retired.split(".")[1]]) {
+      const response = await fetch(base + "/guide-event", {
+        method: "POST", headers: { origin, cookie, "X-Guide-Step": "withdraw", "X-Guide-Grant": target },
+      });
+      expect(response.status).toBe(204);
+      expect((await log("view")).status).toBe(204);
+    }
+    const pendingCookie = "__Host-alice_guide_pending=" + (await grant()).split(".")[1];
     const withdrawal = await log("withdraw", pendingCookie);
     for (const step of ["view", "copy", "manual_copy", "window"]) {
       expect((await log(step, retired)).status).toBe(403);

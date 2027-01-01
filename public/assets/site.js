@@ -343,7 +343,7 @@
         // Dispatch keepalive in the click task. Wait for both the server
         // and the exclusive browser cleanup before confirming success.
         var response = window.fetch("/guide-event", {
-          method: "POST", headers: { "X-Guide-Step": "withdraw", ...(oldGrant ? { "X-Guide-Grant": oldGrant } : {}) }, keepalive: true,
+          method: "POST", headers: { "X-Guide-Step": "withdraw", "X-Guide-Grant": oldGrant || "none" }, keepalive: true,
           referrerPolicy: "origin", credentials: "same-origin",
           signal: controller.signal
         });
@@ -449,9 +449,8 @@
             }
           }
         } finally {
-          if (reserved()) {
-            try { window.localStorage.removeItem(reservationKey); } catch (_) {}
-          }
+          // Keep one bounded intent slot until withdrawal or replacement.
+          // A check followed by removal can erase a later tab's intent.
           if (updates) updates.postMessage("changed");
           syncConsent();
         }

@@ -81,7 +81,7 @@ describe("/auth/callback code exchange persistence", () => {
     }
   });
 
-  it.each(["ok", "error", "insert-timeout", "pending-timeout"])("offers attribution only on a confirmed insert (%s)", async mode => {
+  it.each(["ok", "error", "insert-timeout", "pending-timeout", "form-timeout"])("offers attribution only on a confirmed insert (%s)", async mode => {
     const failed = mode !== "ok";
     const storage = new OAuthStorage(":memory:");
     if (mode === "error") vi.spyOn(storage, "insertNewUser").mockImplementationOnce(() => { throw Error("offline"); });
@@ -91,7 +91,7 @@ describe("/auth/callback code exchange persistence", () => {
       vi.spyOn(storage, "saveBrowserTransaction").mockImplementation((key, value, expires) =>
         key.startsWith("guide-registration:") ? new Promise(() => {}) : save(key, value, expires));
     }
-    const port = 18897 + ["ok", "error", "insert-timeout", "pending-timeout"].indexOf(mode);
+    const port = 18897 + ["ok", "error", "insert-timeout", "pending-timeout", "form-timeout"].indexOf(mode);
     server = await startServer(port, true, storage);
     const origin = "http://localhost:" + port;
     const grant = await realFetch(origin + "/guide-event", {
@@ -99,7 +99,7 @@ describe("/auth/callback code exchange persistence", () => {
     });
     const cookie = "__Host-alice_guide_v2=ru-google." + grant.headers.get("x-guide-grant");
     const read = vi.spyOn(storage, "getBrowserTransaction");
-    if (mode === "ok") vi.spyOn(storage, "consumeGuideForm").mockImplementation(() => { throw Error("busy"); });
+    if (mode === "form-timeout") vi.spyOn(storage, "consumeGuideForm").mockImplementation(() => { throw Error("busy"); });
     for (const first of [true, false]) {
       const page = await realFetch(origin + "/auth/login?return_to=%2Foauth%2Fauthorize%3Fclient_id%3Dtest", { headers: { cookie, accept: "text/html" } });
       const flow = (await page.text()).match(/data-flow="([^"]+)"/)![1];

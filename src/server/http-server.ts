@@ -1069,6 +1069,9 @@ export function createHttpServer(
   }
   let startupHints = warmHints();
   const tokenLookupLimit = options.tokenLookupLimit ?? (Number.parseInt(process.env.RATE_LIMIT_TOKEN_LOOKUP || "", 10) || DEFAULT_TOKEN_LOOKUP_LIMIT);
+  // Bound aggregate work even if one client mints many valid grants.
+  const guideFormsByIp = new RateLimiter({ limit: limits.guide * 2 });
+  const guideEventsByIp = new RateLimiter({ limit: limits.guide * 2 });
   const statusLookups = new RateLimiter({ limit: Math.max(120, limits.guideStatus * 2) });
   const tokenLookupLimiter = new RateLimiter({ limit: tokenLookupLimit, windowMs: 60_000 });
   const proxyHops = options.trustProxyHops ?? trustProxyHopsFromEnv();
@@ -1439,7 +1442,8 @@ export function createHttpServer(
     if (url.pathname === "/auth/login" && req.method === "GET" && authRequired && clientSecret &&
         req.headers.accept?.includes("text/html") && !url.searchParams.has("skip_guide") &&
         grantId && !pendingGrant && guideSource(req.headers.cookie) && hasGrantCapacity(grantId) &&
-        limiters.guide.hit("form:" + hashToken(grantId)).allowed) {
+        limiters.guide.hit("form:" + hashToken(grantId)).allowed &&
+        guideFormsByIp.hit(clientAddress(req, proxyHops, ipHeader)).allowed) {
       // Browser history can replay a native form without re-running JS.
       // Issue a short-lived nonce and consume it atomically, across replicas.
       const flow = randomUUID();
@@ -1596,6 +1600,9 @@ export function createHttpServer(
           grantId && hasGrantCapacity(grantId) ? "grant:" + hashToken(grantId) : "lookup:" + ipKey;
       }
       let verdict = bucket === "withdraw" ? undefined : limiter.hit(validTokenKey || ipKey);
+      if (bucket === "guide" && verdict?.allowed && validTokenKey?.startsWith("grant:")) {
+        verdict = guideEventsByIp.hit(ipKey);
+      }
       if (statusSession && verdict?.allowed) {
         // A repeated stale session spends only its own quota. Keep a
         // separate bound on rotating unknown cookies before DB access.
@@ -2720,28 +2727,23 @@ export function createHttpServer(
         url.searchParams.get("guide_submit") === "1";
       let source: GuideSource | undefined;
       const scriptedLogin = guidedPost && req.headers["x-guide-login"] === "start";
-      // Signup uses its own single-use proof: a fresh insert, the same
-      // authenticated session, the original browser flow and a live grant.
-      // It must survive failure of the independent OAuth counter nonce.
+      // Only positive confirmation of a single-use form can carry signup
+      // attribution. Keep sign-in and storage error reporting independent.
       let formUnavailable = false;
-      let signup = scriptedLogin && /^[a-f0-9-]{36}$/.test(flow) ? candidate : undefined;
-      if (signup) {
+      if (candidate && scriptedLogin && /^[a-f0-9-]{36}$/.test(flow)) {
         try {
           if (!oauthStorage.consumeGuideForm) throw Error("Guide form consumption unavailable");
           const raw = await guideFormOperation(() => oauthStorage.consumeGuideForm!(flow));
           const form = raw && JSON.parse(raw);
           if (form && form.expires > Date.now() && form.binding === guideFormBinding(flow, returnTo)) {
             source = candidate;
-          } else {
-            // Definitive replay, expiry or binding mismatch. Continue login
-            // without carrying a signup claim into the callback.
-            signup = undefined;
           }
         } catch {
           formUnavailable = returnTo.startsWith("/oauth/authorize?");
           guideStorageErrors.inc({ operation: "consume_form" });
         }
       }
+      const signup = source;
       await loginTransactions.set(state, { browser, expires: Date.now() + 600000, returnTo, guide: signup, grantId: signup ? grantId : undefined, flow: signup ? flow : undefined });
       let observation: "oauth_start" | "oauth_lookup_error" | undefined = formUnavailable ? "oauth_lookup_error" : undefined;
       if (source && returnTo.startsWith("/oauth/authorize?")) {
@@ -2792,12 +2794,12 @@ export function createHttpServer(
         // A late transaction completion is not evidence of a live grant.
         // Only a browser that received this response can confirm the event.
         let receipt: string | undefined;
-        if (observation && signup && oauthStorage.consumeGuideForm) {
+        if (observation && candidate && oauthStorage.consumeGuideForm) {
           const id = randomUUID();
           const expires = Date.now() + GUIDE_WINDOW_MS;
           try {
             await guideDeadline(oauthStorage.saveBrowserTransaction("guide-form:event:" + id,
-              JSON.stringify({ source: signup, observation, expires, grantId }), expires));
+              JSON.stringify({ source: candidate, observation, expires, grantId }), expires));
             receipt = id;
           } catch { guideStorageErrors.inc({ operation: "issue_receipt" }); }
         }

@@ -185,6 +185,13 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     const replay = saved.mock.calls.find(([key]) => key.startsWith("login:"));
     expect(replay).toBeDefined();
     expect(replay![1]).not.toContain("ru-google");
+    saved.mockClear();
+    const busyReplay = vi.spyOn(oauthStorage, "consumeGuideForm").mockImplementation(() => { throw Error("busy"); });
+    expect((await fetch(lastAction, opts)).status).toBe(200);
+    const retry = saved.mock.calls.find(([key]) => key.startsWith("login:"));
+    expect(retry).toBeDefined();
+    expect(retry![1]).not.toContain("ru-google");
+    busyReplay.mockRestore();
     saved.mockRestore();
     expect(count("oauth_start")).toBe(oauth + 1);
     expect((await log("registration")).status).toBe(403);

@@ -3,6 +3,17 @@
 Versions follow semantic versioning; tags carry no `v` prefix. Full notes for
 every version are on the [Releases page](https://github.com/mctlhq/mctl-alice/releases).
 
+## [2.37.1](https://github.com/mctlhq/mctl-alice/compare/2.37.0...2.37.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **storage:** guard the clients a passed pool already has ([8a6a4df](https://github.com/mctlhq/mctl-alice/commit/8a6a4dfd5677e005c49f710f43c588377a80f94b))
+* **storage:** listen on every client for the life of its connection ([5d54ff0](https://github.com/mctlhq/mctl-alice/commit/5d54ff0c2dcbfcdca88323207a1b275e95f66061))
+* **storage:** refuse a pool that already has connections ([6e2cd4c](https://github.com/mctlhq/mctl-alice/commit/6e2cd4cb6945a06bed4da1853732a66a7dfa0795))
+* **storage:** survive a Postgres restart without exiting ([a35a8c0](https://github.com/mctlhq/mctl-alice/commit/a35a8c0fa4fce42b341ede2e5f23fe883f4cb4d3))
+* **storage:** survive a Postgres restart without exiting ([df4def3](https://github.com/mctlhq/mctl-alice/commit/df4def3ffff122ad2ca8dc8faf7934f98cafab21))
+
 ## [2.37.0](https://github.com/mctlhq/mctl-alice/compare/2.36.0...2.37.0) (2027-01-01)
 
 

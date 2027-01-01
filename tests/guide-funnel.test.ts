@@ -156,6 +156,19 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     expect(guideStorageErrors.get(operation)).toBe(errors + 1);
     expect(count("oauth_lookup_error")).toBe(failures + 3);
     expect(count("oauth_start")).toBe(oauth);
+    const consume = oauthStorage.consumeGuideForm.bind(oauthStorage);
+    const lost = vi.spyOn(oauthStorage, "consumeGuideForm").mockImplementationOnce(id => {
+      consume(id);
+      throw Error("lost commit acknowledgement");
+    });
+    expect((await login(url, opts)).status).toBe(200);
+    lost.mockRestore();
+    expect(count("oauth_lookup_error")).toBe(failures + 4);
+    Object.assign(oauthStorage, { consumeGuideForm: undefined });
+    expect((await login(url, opts)).status).toBe(200);
+    Object.assign(oauthStorage, { consumeGuideForm: consume });
+    expect(guideStorageErrors.get(operation)).toBe(errors + 3);
+    expect(count("oauth_start")).toBe(oauth);
     const saturated = vi.spyOn(oauthStorage, "consumeGuideForm").mockImplementationOnce(() => { throw Error("busy"); });
     const result = await login(url, opts);
     expect(saturated.mock.calls[0]).toEqual(saturated.mock.calls[1]);

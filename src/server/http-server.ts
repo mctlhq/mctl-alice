@@ -546,7 +546,13 @@ async function guideDeadline<T>(pending: T | Promise<T>, ms = 250): Promise<T> {
 async function guideFormOperation<T>(run: () => T | Promise<T>): Promise<T> {
   const until = Date.now() + 250;
   for (let attempt = 0; ; attempt++) {
-    try { return await guideDeadline(run(), Math.max(1, until - Date.now())); }
+    try {
+      const result = await guideDeadline(run(), Math.max(1, until - Date.now()));
+      // A delete may have committed before we lost the response. A miss
+      // after an error is ambiguous and cannot establish replay.
+      if (attempt && result === null) throw new Error("Unconfirmed guide form consumption");
+      return result;
+    }
     catch (error) {
       if (attempt >= 2 || until - Date.now() < 50) throw error;
       await new Promise(resolve => setTimeout(resolve, 25));
@@ -1571,8 +1577,9 @@ export function createHttpServer(
         const receipt = req.headers["x-guide-flow"];
         const until = started + 400;
         try {
+          if (!oauthStorage.consumeGuideForm) throw Error("Guide receipt consumption unavailable");
           const raw = typeof receipt === "string" && /^[a-f0-9-]{36}$/.test(receipt) &&
-            await guideDeadline(oauthStorage.consumeGuideForm?.("event:" + receipt));
+            await guideDeadline(oauthStorage.consumeGuideForm("event:" + receipt));
           const event = raw && JSON.parse(raw);
           if (event && event.source === source && event.grantId === grantId &&
               Date.now() < Math.min(event.expires, until) && !res.destroyed && !req.aborted &&
@@ -2591,7 +2598,8 @@ export function createHttpServer(
       const signup = scriptedLogin && /^[a-f0-9-]{36}$/.test(flow) ? candidate : undefined;
       if (signup && returnTo.startsWith("/oauth/authorize?")) {
         try {
-          const raw = await guideFormOperation(() => oauthStorage.consumeGuideForm?.(flow));
+          if (!oauthStorage.consumeGuideForm) throw Error("Guide form consumption unavailable");
+          const raw = await guideFormOperation(() => oauthStorage.consumeGuideForm!(flow));
           const form = raw && JSON.parse(raw);
           if (form && form.expires > Date.now() && form.binding === guideFormBinding(flow, returnTo)) {
             source = candidate;
@@ -2651,7 +2659,7 @@ export function createHttpServer(
         // A late transaction completion is not evidence of a live grant.
         // Only a browser that received this response can confirm the event.
         let receipt: string | undefined;
-        if (observation && signup) {
+        if (observation && signup && oauthStorage.consumeGuideForm) {
           const id = randomUUID();
           const expires = Date.now() + GUIDE_WINDOW_MS;
           try {

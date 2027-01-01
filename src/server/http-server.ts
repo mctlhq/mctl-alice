@@ -997,9 +997,28 @@ export function createHttpServer(
     if (withdrawalTargets.size >= 10000) withdrawalTargets.delete(withdrawalTargets.keys().next().value!);
     withdrawalTargets.set(key, Date.now() + 1800000);
   }
-  // Space out verification of cold credentials behind a shared IP, with
-  // a bounded wait. Previously verified targets never queue behind them.
-  const nextLookup = new Map<string, number>();
+  // Batch cold withdrawals after a restart. One bounded PostgreSQL read
+  // validates many targets without spending anyone's withdrawal quota.
+  type WithdrawalCheck = { session: string; ids: string[]; finish: (keys: Set<string> | null) => void };
+  const withdrawals: WithdrawalCheck[] = [];
+  let draining = false;
+  async function drainLookups() {
+    if (draining) return;
+    draining = true;
+    try {
+      while (withdrawals.length) {
+        await new Promise(resolve => setTimeout(resolve, 25));
+        const batch = withdrawals.splice(0, 256);
+        let verified: Set<string> | null = null;
+        try {
+          const sessions = [...new Set(batch.map(r => r.session).filter(Boolean))];
+          const grants = [...new Set(batch.flatMap(r => r.ids))];
+          verified = await guideDeadline(oauthStorage.guideTargets!(sessions, grants));
+        } catch { /* Report a storage outage to the whole batch. */ }
+        for (const item of batch) item.finish(verified);
+      }
+    } finally { draining = false; }
+  }
   const tokenLookupLimit = options.tokenLookupLimit ?? (Number.parseInt(process.env.RATE_LIMIT_TOKEN_LOOKUP || "", 10) || DEFAULT_TOKEN_LOOKUP_LIMIT);
   const tokenLookupLimiter = new RateLimiter({ limit: tokenLookupLimit, windowMs: 60_000 });
   const proxyHops = options.trustProxyHops ?? trustProxyHopsFromEnv();
@@ -1450,26 +1469,24 @@ export function createHttpServer(
           ...Array.from(ids, id => id && "grant:" + hashToken(id))];
         validTokenKey = keys.find(k => k && (withdrawalTargets.get(k) || 0) > Date.now()) || null;
         if (!validTokenKey) {
-          // Enforce a lookup budget before any query, including concurrent
-          // requests with made-up credentials. At most 20 starts/s per IP.
-          const now = Date.now();
-          const slot = Math.max(now, nextLookup.get(ipKey) || 0);
-          if (slot - now > 500) {
-            res.writeHead(429, { "Retry-After": "1" }); res.end(); return;
-          }
-          nextLookup.set(ipKey, slot + 50);
-          setTimeout(() => {
-            if (nextLookup.get(ipKey) === slot + 50) nextLookup.delete(ipKey);
-          }, slot + 50 - now).unref();
-          if (slot > now) await new Promise(resolve => setTimeout(resolve, slot - now));
-          if (req.aborted || res.destroyed) return;
           try {
-            const user = session && await guideDeadline(oauthStorage.getWebSession(session, Date.now() + 200));
-            if (user) validTokenKey = "session:" + hashToken(session);
-            else for (const id of ids) {
-              if (id && await guideDeadline(oauthStorage.getBrowserTransaction("guide-grant:" + id))) {
-                validTokenKey = "grant:" + hashToken(id);
-                break;
+            if (oauthStorage.guideTargets) {
+              if (withdrawals.length >= 1024) throw Error("Withdrawal queue full");
+              const verified = await guideDeadline(new Promise<Set<string> | null>(finish => {
+                withdrawals.push({ session, ids: Array.from(ids).filter((id): id is string => !!id), finish });
+                void drainLookups();
+              }), 750);
+              if (!verified) throw Error("Withdrawal verification unavailable");
+              validTokenKey = keys.find(k => k && verified.has(k)) || null;
+            } else {
+              // Embedded SQLite reads are synchronous and have no pool.
+              const user = session && await guideDeadline(oauthStorage.getWebSession(session, Date.now() + 200));
+              if (user) validTokenKey = "session:" + hashToken(session);
+              else for (const id of ids) {
+                if (id && await guideDeadline(oauthStorage.getBrowserTransaction("guide-grant:" + id))) {
+                  validTokenKey = "grant:" + hashToken(id);
+                  break;
+                }
               }
             }
             if (validTokenKey) rememberTarget(validTokenKey);

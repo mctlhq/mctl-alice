@@ -148,6 +148,7 @@ export interface IStorage {
   getUsageTotals(now?: number): Promise<UsageTotals> | UsageTotals;
   // Users & credentials
   insertNewUser?(user: UserRecord): boolean | Promise<boolean>;
+  guideTargets?(sessions: string[], grants: string[]): Promise<Set<string>>;
   guideStatus?(sessionId: string): string | Promise<string>;
   revokeGuideAttribution(sessionId: string): boolean | Promise<boolean>;
   prepareRegistration?(id: string, createdAt: number, until: number, proofExpires?: number): Promise<boolean>;

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
 import { PostgresStorage, PostgresTelemetryStorage } from "../src/storage/postgres-storage.js";
-import { secretDigest } from "../src/storage/crypto.js";
+import { hashToken, secretDigest } from "../src/storage/crypto.js";
 import { TelemetryStorage, ITelemetryStorage } from "../src/storage/telemetry-storage.js";
 import { authenticateRequest } from "../src/server/http-server.js";
 import http from "node:http";
@@ -24,6 +24,16 @@ describe.skipIf(!connectionString)("hosted isolation with real PostgreSQL", () =
     await storage.ready(); await history.ready();
   });
   afterAll(async () => { await storage.close(); await history.close(); await pool.end(); await admin.query(`DROP SCHEMA ${schema} CASCADE`); await admin.end(); });
+  it("finds a live session and grant among unknown withdrawal targets", async () => {
+    const now = Date.now();
+    await storage.saveUser({ id: "batch", yandexUid: "batch", createdAt: now, updatedAt: now });
+    await storage.saveWebSession("live-session", "batch", now + 60000);
+    await storage.saveBrowserTransaction("guide-grant:live", "{}", now + 60000);
+    const unknown = Array.from({ length: 150 }, () => randomUUID());
+    const targets = await storage.guideTargets([...unknown, "live-session"], ["missing", "live"]);
+    expect(targets).toEqual(new Set(["session:" + hashToken("live-session"), "grant:" + hashToken("live")]));
+  });
+
   it("validates owners, grants, decryption failures, disconnect and revocation", async () => {
     for (const id of ["alice", "bob"]) {
       await storage.saveUser({ id, yandexUid: id, createdAt: Date.now(), updatedAt: Date.now() });

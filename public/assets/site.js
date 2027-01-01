@@ -299,6 +299,7 @@
       } catch (_) { /* An unreadable grant cannot confirm withdrawal. */ }
       function clearGrant(acknowledged) {
         try {
+          if (activeGuideCookie()?.split(".")[1] !== oldGrant) return;
           if (backedUp || acknowledged) document.cookie = cookieName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";
           if (activeGuideCookie()) document.cookie = stopName + "1; Max-Age=1800; Path=/; Secure; SameSite=Lax";
         } catch (_) { /* Still withdraw from the account. */ }
@@ -307,8 +308,11 @@
       // this click but has not yet reserved a slot. Retry after cleanup
       // when the first attempt could not allocate storage at quota.
       previousWithdrawal = previousWithdrawal || !!withdrawalVersion() || withdrawalPending;
+      // Remove the previous revision BEFORE publishing a new baseline.
+      // A publisher that observes the new baseline owns its revision.
+      try { window.localStorage.removeItem(revisionKey); } catch (_) {}
       var attempt = markWithdrawal();
-      // Cancel publishers first. A writer that already passed its final
+      // Cancel old publishers before clearing the original credential. A writer that already passed its final
       // reservation check has written the cookie, so clearGrant removes it.
       // A later writer sees the cancellation and rolls its own write back.
       try { window.localStorage.removeItem(reservationKey); } catch (_) {}
@@ -316,11 +320,6 @@
       blockedMarker = sharedRevision(false);
       consent.checked = false;
       var sequence = ++latestWithdrawal;
-      // Stop admitting new readers even if both cookie writes were
-      // refused and this tab closes before the exclusive callback runs.
-      // Readers that already passed their final check own an in-flight
-      // operation. Drain those before confirming withdrawal.
-      try { window.localStorage.removeItem(revisionKey); } catch (_) {}
       if (!attempt) attempt = markWithdrawal();
       function removeGrant() {
         if (sequence !== latestWithdrawal || attempt !== withdrawalVersion()) return;

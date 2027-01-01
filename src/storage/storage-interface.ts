@@ -150,7 +150,7 @@ export interface IStorage {
   insertNewUser?(user: UserRecord): boolean | Promise<boolean>;
   guideStatus?(sessionId: string): string | Promise<string>;
   revokeGuideAttribution(sessionId: string): boolean | Promise<boolean>;
-  prepareRegistration?(id: string, createdAt: number, until: number): Promise<boolean>;
+  prepareRegistration?(id: string, createdAt: number, until: number, proofExpires?: number): Promise<boolean>;
   attributeRegistration?(id: string, createdAt: number, source: GuideSource, until: number, connected: () => boolean): boolean | Promise<boolean>;
   saveUser(user: UserRecord): Promise<boolean | void> | void;
   getUser(userId: string): Promise<UserRecord | null> | (UserRecord | null);

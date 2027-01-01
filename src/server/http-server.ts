@@ -991,6 +991,8 @@ export function createHttpServer(
     (Object.keys(limits) as RateLimitBucket[]).map((bucket) => [bucket, new RateLimiter({ limit: limits[bucket], windowMs: 60_000 })]),
   ) as Record<RateLimitBucket, RateLimiter>;
   const tokenLookupLimit = options.tokenLookupLimit ?? (Number.parseInt(process.env.RATE_LIMIT_TOKEN_LOOKUP || "", 10) || DEFAULT_TOKEN_LOOKUP_LIMIT);
+  // Bound unknown credential lookups separately from actual withdrawals.
+  const withdrawalLookups = new RateLimiter({ limit: Math.max(120, limits.withdraw * 4) });
   const tokenLookupLimiter = new RateLimiter({ limit: tokenLookupLimit, windowMs: 60_000 });
   const proxyHops = options.trustProxyHops ?? trustProxyHopsFromEnv();
   const ipHeader = (options.clientIpHeader ?? clientIpHeaderFromEnv()).toLowerCase();
@@ -1432,6 +1434,27 @@ export function createHttpServer(
         }
       }
 
+      if (bucket === "withdraw") {
+        const session = browserId(req);
+        const prior = req.headers["x-guide-grant"];
+        const ids = new Set([grantId, pendingGrant, typeof prior === "string" && /^[a-f0-9-]{36}$/.test(prior) ? prior : undefined]);
+        // Only verified targets get independent capacity. Random strings
+        // cannot allocate limiter keys or exhaust another account's quota.
+        const lookup = withdrawalLookups.hit(ipKey);
+        if (!lookup.allowed) {
+          res.writeHead(429, { "Retry-After": String(lookup.retryAfterSec) }); res.end(); return;
+        }
+        try {
+          const user = session && await guideDeadline(oauthStorage.getWebSession(session, Date.now() + 200));
+          if (user) validTokenKey = "user:" + hashToken(user.userId);
+          else for (const id of ids) {
+            if (id && await guideDeadline(oauthStorage.getBrowserTransaction("guide-grant:" + id))) {
+              validTokenKey = "grant:" + hashToken(id);
+              break;
+            }
+          }
+        } catch { res.writeHead(503); res.end(); return; }
+      }
       const verdict = validTokenKey
         ? limiters[bucket].hit(validTokenKey)
         : limiters[bucket].hit(ipKey);
@@ -1553,7 +1576,7 @@ export function createHttpServer(
             const ms = remaining();
             if (step === "registration" && oauthStorage.prepareRegistration) {
               const prepared = await guideDeadline(
-                oauthStorage.prepareRegistration(pending.userId, pending.createdAt, until), ms);
+                oauthStorage.prepareRegistration(pending.userId, pending.createdAt, until, pending.expires), ms);
               res.writeHead(prepared ? 202 : 409);
               res.end();
               return;

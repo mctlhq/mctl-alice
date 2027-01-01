@@ -176,8 +176,11 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     expect((await log("registration", cookie + session)).status).toBe(409);
     contention.mockRestore();
     if (twoPhase) {
-      Object.assign(oauthStorage, { prepareRegistration: async () => true });
+      const prepare = vi.fn(async (_id: string, _created: number, _until: number, _expires: number) => true);
+      Object.assign(oauthStorage, { prepareRegistration: prepare });
       expect((await log("registration", cookie + session)).status).toBe(202);
+      expect(prepare.mock.calls[0][3]).toBe(expires);
+      expect(prepare.mock.calls[0][2]).toBeLessThan(expires);
       expect(oauthStorage["db"].prepare("SELECT guide_source FROM users").get()).toEqual({ guide_source: null });
     } else {
       expect((await log("registration_confirm", cookie + session)).status).toBe(400);
@@ -232,8 +235,8 @@ it("reserves no source until a fresh browser receipt and rejects stale claims", 
     guideQuery: query,
   });
   const until = Date.now() + 500;
-  expect(await store.prepareRegistration("fixture", 1, until)).toBe(true);
-  expect(query.mock.calls[0][1]).toEqual(["fixture", 1, until]);
+  expect(await store.prepareRegistration("fixture", 1, until, until + 300)).toBe(true);
+  expect(query.mock.calls[0][1]).toEqual(["fixture", 1, until, until + 300]);
   expect(query.mock.calls[0][0]).not.toContain("SET guide_source");
   const claim = (connected: boolean, deadline = until) =>
     store.attributeRegistration("fixture", 1, "ru-google", deadline, () => connected);

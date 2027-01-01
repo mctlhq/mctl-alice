@@ -316,14 +316,14 @@ export class PostgresStorage implements IStorage {
 
   // Reserve only a deadline. No source is stored or counted if the browser
   // never receives the response, even across a database or process restart.
-  async prepareRegistration(id: string, createdAt: number, until: number): Promise<boolean> {
+  async prepareRegistration(id: string, createdAt: number, until: number, proofExpires = until): Promise<boolean> {
     if (Date.now() >= until) return false;
     const result = await this.guideQuery(`WITH available AS MATERIALIZED (
       SELECT id FROM users WHERE id = $1 AND created_at = $2 AND guide_source IS NULL AND NOT guide_revoked
       FOR UPDATE SKIP LOCKED
-    ) UPDATE users SET guide_pending_until = to_timestamp($3::double precision / 1000)
+    ) UPDATE users SET guide_pending_until = to_timestamp($4::double precision / 1000)
       FROM available WHERE users.id = available.id AND clock_timestamp() < to_timestamp($3::double precision / 1000)`,
-      [id, createdAt, until], until, false);
+      [id, createdAt, until, proofExpires], until, false);
     return result.rowCount === 1;
   }
 

@@ -137,6 +137,14 @@ describe("rate limits over HTTP", () => {
     });
     expect((await revoke()).status).toBe(204);
     expect((await revoke()).status).toBe(429);
+    const db = servers.at(-1)!.storage;
+    db.saveUser({ id: "real", yandexUid: "real", createdAt: 1, updatedAt: 1 });
+    db.saveWebSession("other", "real", Date.now() + 60000);
+    const actual = await fetch(base + "/guide-event", {
+      method: "POST", headers: { ...headers, Cookie: "mctl_session=other" },
+    });
+    expect(actual.headers.get("x-guide-withdrawal")).toBe("account");
+    expect(db.guideStatus("other")).toBe("revoked");
   });
 
   it("answers 429 with Retry-After once a bucket is over budget", async () => {

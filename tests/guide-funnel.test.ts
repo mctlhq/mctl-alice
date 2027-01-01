@@ -50,7 +50,8 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     expect((await log("copy")).status).toBe(204);
     expect(count("copy")).toBe(copy + 1);
     const retired = await grant();
-    const withdrawal = await log("withdraw", retired);
+    const pendingCookie = "__Host-alice_guide_pending=" + retired.split(".")[1];
+    const withdrawal = await log("withdraw", pendingCookie);
     for (const step of ["view", "copy", "manual_copy", "window"]) {
       expect((await log(step, retired)).status).toBe(403);
     }
@@ -157,6 +158,9 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     expect((await fetch(base + "/guide-event", {
       method: "POST", headers: { origin, cookie: cookie + session, "X-Guide-Step": "registration", "X-Guide-Flow": crypto.randomUUID() },
     })).status).toBe(403);
+    const busy = vi.spyOn(oauthStorage, "getBrowserTransaction").mockImplementationOnce(() => { throw Error("busy"); });
+    expect((await log("registration", cookie + session)).status).toBe(503);
+    busy.mockRestore();
     let resume!: () => void;
     const delayed = vi.spyOn(oauthStorage, "getWebSession").mockImplementationOnce(() =>
       new Promise(resolve => { resume = () => resolve({ userId: user.id }); }) as never);

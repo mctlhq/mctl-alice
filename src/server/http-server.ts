@@ -1324,14 +1324,15 @@ export function createHttpServer(
     }
 
     const grantId = /(?:^|;\s*)__Host-alice_guide_v2=(?:ru|en)-(?:google|other|unknown)\.([a-f0-9-]{36})(?=;|$)/.exec(req.headers.cookie || "")?.[1];
-    async function activeSource() {
+    const pendingGrant = /(?:^|;\s*)__Host-alice_guide_pending=([a-f0-9-]{36})(?=;|$)/.exec(req.headers.cookie || "")?.[1];
+    async function activeSource(strict = false) {
       const label = guideSource(req.headers.cookie);
-      if (!label || !grantId) return undefined;
+      if (!label || !grantId || pendingGrant) return undefined;
       try {
         const raw = await guideDeadline(oauthStorage.getBrowserTransaction("guide-grant:" + grantId));
         const grant = raw && JSON.parse(raw);
         if (grant && grant.expires > Date.now() && grant.label === label) return label;
-      } catch { /* No analytics on a failed lookup. */ }
+      } catch (error) { if (strict) throw error; }
       return undefined;
     }
     function guideFormBinding(flow: string, returnTo: string) {
@@ -1429,7 +1430,12 @@ export function createHttpServer(
     if ((url.pathname === "/guide-event" || url.pathname === "/guide-status") && req.method === "POST") {
       const step = req.headers["x-guide-step"];
       const started = Date.now();
-      const source = step === "withdraw" || step === "status" || step === "grant" ? undefined : await activeSource();
+      let source: GuideSource | undefined;
+      if (authRequired && req.headers.origin === new URL(baseUrl).origin &&
+          step !== "withdraw" && step !== "status" && step !== "grant") {
+        try { source = await activeSource(true); }
+        catch { res.writeHead(503); res.end(); return; }
+      }
       if (!authRequired || req.headers.origin !== new URL(baseUrl).origin ||
           (url.pathname === "/guide-status") !== (step === "status") ||
           (!source && step !== "withdraw" && step !== "status" && step !== "grant")) {
@@ -1450,7 +1456,7 @@ export function createHttpServer(
         }
       } else if (step === "grant") {
         const label = req.headers["x-guide-source"];
-        if (grantId || typeof label !== "string" || !/^(en|ru)-(google|other|unknown)$/.test(label)) {
+        if (pendingGrant || grantId || typeof label !== "string" || !/^(en|ru)-(google|other|unknown)$/.test(label)) {
           res.writeHead(400);
         } else {
           const id = randomUUID();
@@ -1464,7 +1470,7 @@ export function createHttpServer(
       } else if (step === "withdraw") {
         try {
           const prior = req.headers["x-guide-grant"];
-          const ids = new Set([grantId, typeof prior === "string" && /^[a-f0-9-]{36}$/.test(prior) ? prior : undefined]);
+          const ids = new Set([grantId, pendingGrant, typeof prior === "string" && /^[a-f0-9-]{36}$/.test(prior) ? prior : undefined]);
           for (const id of ids) {
             if (id) await guideDeadline(oauthStorage.deleteBrowserTransaction("guide-grant:" + id));
           }

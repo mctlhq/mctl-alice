@@ -287,7 +287,7 @@ it.each([":marker", ":renewed", null])("post-registration attribution checks the
     sessionStorage: { getItem: () => "flow::marker", removeItem() {} },
     localStorage: { getItem: (key: string) => key === "alice-guide-consent-revision" ? marker : null },
     location: { replace: (href: string) => steps.push(href) },
-    fetch: async (_: string, opts: { headers: Record<string, string> }) => { steps.push(opts.headers["X-Guide-Step"]); return { status: steps.length <= 4 ? 409 : steps.length === 5 ? 202 : 204 }; },
+    fetch: async (_: string, opts: { headers: Record<string, string> }) => { steps.push(opts.headers["X-Guide-Step"]); return { status: steps.length === 1 ? 503 : steps.length <= 4 ? 409 : steps.length === 5 ? 202 : 204 }; },
   };
   const document = { cookie: "", getElementById: (id: string) => id === "guide-login" ? null : { href: "continue", dataset: { flow: "flow" } } };
   await vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"), { window, document, setTimeout, clearTimeout, AbortController });
@@ -354,9 +354,14 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   if (quota) {
     data.set("alice-withdrawal", "!1234567890123456");
   }
+  const oldId = crypto.randomUUID();
+  cookies.set("__Host-alice_guide_v2", "__Host-alice_guide_v2=ru-google." + oldId);
   const first = openTab();
   await first.handlers.change();
   expect(first.warning.hidden).toBe(false);
+  expect(cookies.has("__Host-alice_guide_v2")).toBe(false);
+  expect(cookies.get("__Host-alice_guide_pending")).toBe("__Host-alice_guide_pending=" + oldId);
+  expect(openTab().warning.hidden).toBe(false);
   cookies.clear();
   unavailable = true;
   const offline = openTab();

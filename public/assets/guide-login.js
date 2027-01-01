@@ -27,7 +27,7 @@
         var retry = cookies.find(function (c) { return c.startsWith("__Host-alice_retry=!"); });
         var version = window.localStorage.getItem("alice-withdrawal") || "";
         if (retry) version += "~" + retry.split("=")[1];
-        if (!marker.startsWith(version + ":")) return false;
+        if (cookies.some(function (c) { return c.startsWith("__Host-alice_guide_pending="); }) || !marker.startsWith(version + ":")) return false;
         return !cookies.includes("__Host-alice_guide_stop=1") && marker === window.localStorage.getItem(revision);
       };
       await window.navigator.locks.request(revision, { mode: "shared", ifAvailable: true }, async function (lock) {
@@ -66,7 +66,7 @@
               window.sessionStorage.removeItem(key);
               break;
             }
-            if (response.status !== 409) break;
+            if (response.status !== 409 && response.status !== 503) break;
             await new Promise(function (resolve) { setTimeout(resolve, 30); });
           }
         } finally {

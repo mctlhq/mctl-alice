@@ -1558,15 +1558,20 @@ export function createHttpServer(
         }
       } else if (step === "withdraw") {
         try {
-          const ids = withdrawalIds;
-          for (const id of ids) {
-            if (id) await guideDeadline(oauthStorage.deleteBrowserTransaction("guide-grant:" + id));
+          // Attempt every target independently, including after a lock
+          // timeout. Only acknowledge when every operation completed.
+          let incomplete = false;
+          for (const id of withdrawalIds) {
+            if (!id) continue;
+            try { await guideDeadline(oauthStorage.deleteBrowserTransaction("guide-grant:" + id)); }
+            catch { incomplete = true; }
           }
           const session = browserId(req);
-          const revoked = session && await oauthStorage.revokeGuideAttribution(session);
+          const revoked = session && await guideDeadline(oauthStorage.revokeGuideAttribution(session), 3200);
           // A revoked row cannot be claimed again. Expiry also removes the
           // temporary registration if this best-effort cleanup fails.
           if (revoked) void pendingRegistration.delete(session).catch(() => {});
+          if (incomplete) throw Error("Grant removal incomplete");
           // No transaction or database connection is held during the drain.
           await new Promise(resolve => setTimeout(resolve, GUIDE_WINDOW_MS + 300));
           res.writeHead(204, { "X-Guide-Withdrawal": revoked ? "account" : "browser" });
@@ -1589,6 +1594,9 @@ export function createHttpServer(
           } else res.writeHead(403);
         } catch { res.writeHead(503); }
       } else if (source && (step === "registration" || step === "registration_confirm")) {
+        if (!oauthStorage.attributeRegistration) {
+          res.writeHead(503); res.end(); return;
+        }
         // SQLite claims synchronously in one registration request. Only
         // storage with a prepare phase accepts a separate confirmation.
         if (step === "registration_confirm" && !oauthStorage.prepareRegistration) {
@@ -1620,7 +1628,7 @@ export function createHttpServer(
               res.end();
               return;
             }
-            const attached = await guideDeadline(oauthStorage.attributeRegistration?.(
+            const attached = await guideDeadline(oauthStorage.attributeRegistration(
               pending.userId, pending.createdAt, source, until, () => !res.destroyed && !req.aborted), ms);
             if (attached) {
               // The conditional UPDATE is the one-time claim. A cleanup
@@ -2817,7 +2825,7 @@ export function createHttpServer(
           await oauthStorage.saveWebSession(webSessionId, userId, Date.now() + 30 * 86400 * 1000);
           rememberTarget("session:" + hashToken(webSessionId));
           res.appendHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
-          if (loginFlow && loginGuide && registeredAt && loginReturnTo) {
+          if (loginFlow && loginGuide && registeredAt && loginReturnTo && oauthStorage.attributeRegistration) {
             try {
               await guideDeadline(pendingRegistration.set(webSessionId, {
                 // Start before sending the page, strictly before the browser

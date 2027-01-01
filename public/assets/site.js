@@ -323,17 +323,19 @@
         if (sequence !== latestWithdrawal || attempt !== withdrawalVersion()) return;
         if (attempt && sharedRevision(false)) return;
         try { window.localStorage.removeItem(revisionKey); } catch (_) {}
-        if (!oldGrant || readGuideCookie()?.split(".")[1] !== oldGrant) return;
-        if (oldGrant && !pendingGrant()) {
-          document.cookie = pendingName + oldGrant + "; Max-Age=1800; Path=/; Secure; SameSite=Lax";
-        }
-        backedUp = !oldGrant || pendingGrant() === oldGrant;
+        try {
+          if (!oldGrant || readGuideCookie()?.split(".")[1] !== oldGrant) return;
+          if (!pendingGrant()) {
+            document.cookie = pendingName + oldGrant + "; Max-Age=1800; Path=/; Secure; SameSite=Lax";
+          }
+          backedUp = pendingGrant() === oldGrant;
+        } catch (_) { /* Keep the original until the server acknowledges. */ }
         clearGrant();
       }
       var removal;
       try {
         removal = locks ? locks.request(revisionKey, { mode: "exclusive" }, removeGrant) : removeGrant();
-      } catch (_) { removeGrant(); }
+      } catch (_) { /* Preserve the cookie and dispatch account withdrawal. */ }
       function stillCurrent() {
         // An unreadable marker cannot prove this response belongs to the
         // current withdrawal, even if both reads failed in the same way.

@@ -204,6 +204,10 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     delayed.mockRestore();
     await new Promise(resolve => setImmediate(resolve));
     expect(oauthStorage["db"].prepare("SELECT guide_source FROM users").get()).toEqual({ guide_source: null });
+    const write = oauthStorage.attributeRegistration;
+    Object.assign(oauthStorage, { attributeRegistration: undefined });
+    expect((await log("registration", cookie + session)).status).toBe(503);
+    Object.assign(oauthStorage, { attributeRegistration: write });
     const contention = vi.spyOn(oauthStorage, "attributeRegistration").mockReturnValueOnce(false);
     expect((await log("registration", cookie + session)).status).toBe(409);
     contention.mockRestore();
@@ -235,6 +239,10 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     const active = await log("status", session.slice(2));
     expect(active.headers.get("cache-control")).toContain("no-store");
     expect(active.headers.get("x-guide-status")).toBe("active");
+    const blockedDelete = vi.spyOn(oauthStorage, "deleteBrowserTransaction").mockImplementationOnce(() => { throw Error("locked"); });
+    expect((await log("withdraw", cookie + session)).status).toBe(503);
+    blockedDelete.mockRestore();
+    expect(oauthStorage.guideStatus("fixture-session")).toBe("revoked");
     const removal = await log("withdraw", session.slice(2));
     expect((await log("status", session.slice(2))).headers.get("x-guide-status")).toBe("revoked");
     expect(removal.status).toBe(204);

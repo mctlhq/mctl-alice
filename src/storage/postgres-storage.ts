@@ -43,6 +43,10 @@ export const SECRET_COLUMNS: ReadonlyArray<readonly [string, string]> = [
 
 export interface PostgresStorageOptions {
   connectionString?: string;
+  /**
+   * The store listens on every client this pool hands out from now on. A client
+   * the caller already holds stays the caller's: it took it, it handles it.
+   */
   pool?: pg.Pool;
   ssl?: boolean | object;
   /**

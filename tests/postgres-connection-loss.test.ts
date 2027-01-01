@@ -193,8 +193,12 @@ it("listens on the clients a passed pool already has, idle and checked out", asy
   server.terminateAll();
 
   // Both early clients, plus none lost: an unheard 'error' would end the run.
-  await vi.waitFor(() => expect(lines().filter((l) => l.includes("connection error: 57P01")).length).toBeGreaterThanOrEqual(2));
-  held.release();
+  try {
+    await vi.waitFor(() => expect(lines().filter((l) => l.includes("connection error: 57P01")).length).toBeGreaterThanOrEqual(2));
+  } finally {
+    // pool.end() in teardown waits for every checked-out client.
+    held.release();
+  }
 });
 
 describe("connection lost while a client is checked out", () => {
@@ -247,5 +251,49 @@ describe("connection lost while a client is checked out", () => {
     await expect(run()).rejects.toThrow();
     expect(lines().some((l) => l.includes("connection error: 57P01"))).toBe(true);
     await expect(run()).resolves.not.toThrow();
+  });
+});
+
+describe("a ROLLBACK that fails too", () => {
+  /** A pool whose client fails the first statement inside a transaction, then the ROLLBACK. */
+  function brokenPool() {
+    let failing = false;
+    let inTransaction = false;
+    const release = vi.fn();
+    const query = vi.fn(async (text: string) => {
+      if (failing && text === "ROLLBACK") throw new Error("rollback failed");
+      if (failing && inTransaction) throw new Error("original failure");
+      if (text === "BEGIN") inTransaction = true;
+      return { rows: [{ n: "0" }], rowCount: 0 };
+    });
+    const pool = { query, connect: vi.fn(async () => ({ query, release })), on: vi.fn() } as any;
+    return { pool, release, fail: () => { failing = true; inTransaction = false; } };
+  }
+
+  const transactions: Array<[string, (pool: pg.Pool, fail: () => void) => Promise<unknown>]> = [
+    ["table initialisation", (pool, fail) => {
+      fail();
+      return new PostgresStorage({ pool }).ready();
+    }],
+    ["deleteUser", async (pool, fail) => {
+      const store = new PostgresStorage({ pool });
+      await store.ready();
+      fail();
+      return store.deleteUser("usr_1");
+    }],
+    ["insertSamples", async (pool, fail) => {
+      const store = new PostgresTelemetryStorage({ pool });
+      await store.ready();
+      fail();
+      return store.insertSamples([{ deviceId: "d", deviceName: "n", metric: "power", value: 1, timestamp: 1 }]);
+    }],
+  ];
+
+  it.each(transactions)("keeps the original error of %s and destroys the client", async (_name, run) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { pool, release, fail } = brokenPool();
+
+    await expect(run(pool, fail)).rejects.toThrow("original failure");
+    expect(release).toHaveBeenLastCalledWith(true);
   });
 });

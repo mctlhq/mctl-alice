@@ -1,6 +1,6 @@
 import { BrowserTransactions } from "../storage/browser-transactions.js";
 import { CredentialDecryptionError, type OAuthTokenRecord } from "../storage/storage-interface.js";
-import { getKeyring, secretLookupKeys } from "../storage/crypto.js";
+import { getEncryptionKey, getKeyring, secretLookupKeys } from "../storage/crypto.js";
 import { VERSION } from "../version.js";
 import { isLocalOrigin } from "./origin.js";
 import { FORM_BODY_LIMIT, MCP_BODY_LIMIT, PayloadTooLargeError, parseRequestBody, readRequestBody, sendPayloadTooLarge } from "./request-body.js";
@@ -18,7 +18,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID, createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import {
@@ -998,16 +998,45 @@ export function createHttpServer(
   ) as Record<RateLimitBucket, RateLimiter>;
   // Only grant issuance or an authenticated status read populates this
   // bounded fast path. It controls request capacity, never authorization.
-  const withdrawalTargets = new Map<string, number>();
+  const sessionLifetime = 30 * 86400 * 1000;
+  // A signed capacity hint survives a rolling restart or cache eviction.
+  // It never authenticates a request. The original session is still
+  // checked in storage on every status read and revocation.
+  const capacityCookie = "__Host-alice_session_capacity";
+  function capacityTag(id: string, expires: string) {
+    const ring = getKeyring();
+    const key = ring.activeId ? ring.keys.get(ring.activeId)! : getEncryptionKey();
+    return createHmac("sha256", key).update(JSON.stringify(["alice:guide-capacity:v1", id, expires])).digest("hex");
+  }
+  function issueCapacity(res: http.ServerResponse, id: string) {
+    if (!authRequired) return;
+    try {
+      const expires = String(Date.now() + sessionLifetime);
+      const value = expires + "." + capacityTag(id, expires);
+      res.appendHeader("Set-Cookie", capacityCookie + "=" + value + "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=2592000");
+    } catch { /* Optional limiter hints never block authentication. */ }
+  }
+  function hasCapacity(req: http.IncomingMessage, id: string): boolean {
+    try {
+      const value = parseCookies(req)[capacityCookie] || "";
+      const match = /^(\d{13})\.([a-f0-9]{64})$/.exec(value);
+      return !!match && Number(match[1]) > Date.now() &&
+        timingSafeEqual(Buffer.from(match[2]), Buffer.from(capacityTag(id, match[1])));
+    } catch { return false; }
+  }
+  const sessionTargets = new Map<string, number>();
+  const grantTargets = new Map<string, number>();
   function rememberTarget(key: string) {
+    const session = key.startsWith("session:");
+    const withdrawalTargets = session ? sessionTargets : grantTargets;
     withdrawalTargets.delete(key);
     if (withdrawalTargets.size >= 10000) withdrawalTargets.delete(withdrawalTargets.keys().next().value!);
-    withdrawalTargets.set(key, Date.now() + 1800000);
+    withdrawalTargets.set(key, Date.now() + (session ? sessionLifetime : 1800000));
   }
   // One independent startup read warms the limiter after a rollout.
   // Arbitrary withdrawal requests can never schedule database lookups
   // before admission. These are capacity hints, never authentication.
-  const startupExpiry = Date.now() + 1800000;
+  const startupExpiry = Date.now() + sessionLifetime;
   let warming = true;
   let retryWarmup: ReturnType<typeof setTimeout> | undefined;
   async function warmHints(delay = 1000): Promise<Set<string> | null> {
@@ -1420,9 +1449,9 @@ export function createHttpServer(
     function accountSnapshot(salt: string, session: string) {
       return salt + "." + hashToken(JSON.stringify(["guide-status", salt, session]));
     }
-    if (url.pathname === "/guide-status") {
+    if (url.pathname === "/guide-status" || url.pathname === "/guide-event") {
       if (req.method !== "POST") { res.writeHead(405); res.end(); return; }
-      if (!authRequired || req.headers.origin !== new URL(baseUrl).origin || req.headers["x-guide-step"] !== "status") {
+      if (!authRequired || req.headers.origin !== new URL(baseUrl).origin || (url.pathname === "/guide-status") !== (req.headers["x-guide-step"] === "status")) {
         res.writeHead(403); res.end(); return;
       }
       if (req.headers["transfer-encoding"] !== undefined || (req.headers["content-length"] ?? "0") !== "0") {
@@ -1444,12 +1473,6 @@ export function createHttpServer(
     let unknownCapacity = false;
     // Reject malformed withdrawals before charging the shared IP budget.
     if (url.pathname === "/guide-event" && req.headers["x-guide-step"] === "withdraw") {
-      if (req.method !== "POST" || !authRequired || req.headers.origin !== new URL(baseUrl).origin) {
-        res.writeHead(403); res.end(); return;
-      }
-      if (req.headers["transfer-encoding"] !== undefined || (req.headers["content-length"] ?? "0") !== "0") {
-        res.writeHead(400, { Connection: "close" }); res.end(); return;
-      }
       if (prior !== undefined && prior !== "none" && (typeof prior !== "string" || !/^[a-f0-9-]{36}$/.test(prior))) {
         res.writeHead(400); res.end(); return;
       }
@@ -1518,7 +1541,8 @@ export function createHttpServer(
         function admit(kind: "session" | "grant", id: string) {
           const key = kind + ":" + hashToken(id);
           const secret = kind === "session" ? id : "guide-grant:" + id;
-          const known = (withdrawalTargets.get(key) || 0) > Date.now() ||
+          const known = (kind === "session" && hasCapacity(req, id)) ||
+            ((kind === "session" ? sessionTargets : grantTargets).get(key) || 0) > Date.now() ||
             secretLookupKeys(secret).some(k => hints?.has(kind + ":" + hashToken(k)));
           const charge = known ? key : ipKey;
           if (!decisions.has(charge)) {
@@ -1543,7 +1567,7 @@ export function createHttpServer(
         // A repeated stale session spends only its own quota. Keep a
         // separate bound on rotating unknown cookies before DB access.
         const hints = Date.now() < startupExpiry ? await startupHints : undefined;
-        if ((withdrawalTargets.get(validTokenKey!) || 0) <= Date.now() &&
+        if (!hasCapacity(req, statusSession) && (sessionTargets.get(validTokenKey!) || 0) <= Date.now() &&
             !secretLookupKeys(statusSession).some(k => hints?.has("session:" + hashToken(k)))) {
           verdict = statusLookups.hit(ipKey);
         }
@@ -1590,7 +1614,10 @@ export function createHttpServer(
           const session = browserId(req);
           if (session && !oauthStorage.guideStatus) throw new Error("Guide status unavailable");
           const status = session ? await guideDeadline(oauthStorage.guideStatus!(session)) : "signed-out";
-          if (session && status !== "signed-out") rememberTarget("session:" + hashToken(session));
+          if (session && status !== "signed-out") {
+            rememberTarget("session:" + hashToken(session));
+            if (!hasCapacity(req, session)) issueCapacity(res, session);
+          }
           res.writeHead(204, { "X-Guide-Status": status });
         } catch {
           res.writeHead(503);
@@ -2586,7 +2613,7 @@ export function createHttpServer(
         await closeSessions(user.id);
       }
       res.writeHead(302, {
-        "Set-Cookie": clearSessionCookie,
+        "Set-Cookie": [clearSessionCookie, capacityCookie + "=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0"],
         Location: scenariosLeft ? "/?deleted=true&scenarios_left=true" : "/?deleted=true",
       });
       res.end();
@@ -2596,7 +2623,7 @@ export function createHttpServer(
     if (url.pathname === "/account/logout" && req.method === "POST") {
       const sessionId = parseCookies(req)["mctl_session"];
       if (sessionId) await oauthStorage.deleteWebSession(sessionId);
-      res.writeHead(302, { "Set-Cookie": clearSessionCookie, Location: "/" });
+      res.writeHead(302, { "Set-Cookie": [clearSessionCookie, capacityCookie + "=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0"], Location: "/" });
       res.end();
       return;
     }
@@ -2885,6 +2912,7 @@ export function createHttpServer(
           await oauthStorage.saveWebSession(webSessionId, userId, Date.now() + 30 * 86400 * 1000);
           rememberTarget("session:" + hashToken(webSessionId));
           res.appendHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
+          issueCapacity(res, webSessionId);
           if (loginFlow && loginGuide && registeredAt && loginReturnTo && oauthStorage.attributeRegistration) {
             try {
               await guideDeadline(pendingRegistration.set(webSessionId, {
@@ -3028,6 +3056,7 @@ export function createHttpServer(
           await oauthStorage.saveWebSession(webSessionId, userId, Date.now() + 30 * 86400 * 1000);
           rememberTarget("session:" + hashToken(webSessionId));
           res.appendHeader("Set-Cookie", `mctl_session=${webSessionId}; Path=/; HttpOnly; SameSite=Lax; ${authRequired ? "Secure; " : ""}Max-Age=2592000`);
+          issueCapacity(res, webSessionId);
 
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ status: "ok", speakers: speakerNames }));

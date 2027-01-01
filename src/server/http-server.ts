@@ -521,6 +521,11 @@ const CORS_EXPOSE_HEADERS = "Mcp-Session-Id, WWW-Authenticate";
 
 // Read only a closed set of optional labels, including on the QR flow.
 // Malformed analytics input must never interfere with sign-in.
+// A confirmation sent before withdrawal must expire before withdrawal
+// is acknowledged, even if its tab closes or a proxy delays delivery.
+// Stay inside the browser's 750ms event budget.
+const LOGIN_RECEIPT_MS = 500;
+
 export function guideSource(cookie = ""): GuideSource | undefined {
   if (/(?:^|;\s*)__Host-alice_guide_stop=1(?=;|$)/.test(cookie)) return undefined;
   const value = /(?:^|;\s*)__Host-alice_guide_v2=((?:ru|en)-(?:google|other|unknown))(?=;|$)/.exec(cookie)?.[1];
@@ -1438,6 +1443,8 @@ export function createHttpServer(
           // A revoked row cannot be claimed again. Expiry also removes the
           // temporary registration if this best-effort cleanup fails.
           if (revoked) void pendingRegistration.delete(session).catch(() => {});
+          // No transaction or database connection is held during the drain.
+          await new Promise(resolve => setTimeout(resolve, LOGIN_RECEIPT_MS + 100));
           res.writeHead(204, { "X-Guide-Withdrawal": revoked ? "account" : "browser" });
         } catch {
           res.writeHead(503);
@@ -2512,7 +2519,7 @@ export function createHttpServer(
         let receipt: string | undefined;
         if (observation && source) {
           const id = randomUUID();
-          const expires = Date.now() + 5000;
+          const expires = Date.now() + LOGIN_RECEIPT_MS;
           try {
             await guideDeadline(oauthStorage.saveBrowserTransaction("guide-form:event:" + id,
               JSON.stringify({ source, observation, expires }), expires));

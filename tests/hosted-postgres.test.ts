@@ -49,6 +49,11 @@ describe.skipIf(!connectionString)("hosted isolation with real PostgreSQL", () =
     await storage.saveBrowserTransaction("prune-tx-new", "{}", now + 60000);
     // Written directly: saving through storage would itself sweep expired rows.
     await pool.query("INSERT INTO browser_transactions VALUES ($1, $2, $3)", ["prune-tx-old", "{}", now - 1000]);
+    // An abandoned guide never reaches the login transaction sweep.
+    const form = "guide-form:" + randomUUID();
+    await storage.saveBrowserTransaction(form, "{}", Date.now() + 60000);
+    const aged = await pool.query("UPDATE browser_transactions SET expires_at=$1 WHERE key=$2", [now - 1, secretDigest(form)]);
+    expect(aged.rowCount).toBe(1);
     await storage.pruneExpired();
     const tokens = await pool.query("SELECT COUNT(*)::int AS n FROM oauth_tokens WHERE user_id = 'prune'");
     expect(tokens.rows[0].n).toBe(1);

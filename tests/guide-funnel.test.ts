@@ -55,7 +55,7 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     const opts = { headers: { cookie, origin, "X-Guide-Login": "start" }, method: "POST", redirect: "manual" } as const;
     const browser = { headers: { cookie, accept: "text/html" }, redirect: "manual" } as const;
     let lastAction = "";
-    const login = async (address: string, options: RequestInit) => {
+    const login = async (address: string, options: RequestInit, delayed = false) => {
       const target = encodeURIComponent(address.slice(base.length));
       const page = await fetch(base + "/auth/login?return_to=" + target, browser);
       const id = (await page.text()).match(/data-flow="([^"]+)"/)![1];
@@ -70,7 +70,8 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
           const before = count("oauth_start");
           await new Promise(resolve => setImmediate(resolve));
           expect(count("oauth_start")).toBe(before);
-          expect((await confirm()).status).toBe(204);
+          if (delayed) expect((await log("withdraw")).status).toBe(204);
+          expect((await confirm()).status).toBe(delayed ? 403 : 204);
           expect((await confirm()).status).toBe(403);
         }
       }
@@ -120,6 +121,8 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
     await login(url, { ...opts, headers: { ...opts.headers, cookie: stopped } });
     expect(count("oauth_start")).toBe(oauth);
     await login(url, { ...opts, headers: { cookie, origin } });
+    expect(count("oauth_start")).toBe(oauth);
+    await login(url, opts, true);
     expect(count("oauth_start")).toBe(oauth);
     const result = await login(url, opts);
     expect(new URL((await result.json()).url).origin).toBe("https://oauth.yandex.ru");

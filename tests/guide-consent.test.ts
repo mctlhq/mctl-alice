@@ -27,6 +27,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
       return cookie;
     },
     set cookie(value: string) {
+      if (value.includes("Max-Age=0") && value.startsWith("__Host-alice_guide_v2=")) deletes++;
       if (value.includes("Max-Age=0") && intent) deleteBeforeCancellation = true;
       if (refuseDelete) return;
       if (mode === "throws") throw new Error("blocked");
@@ -40,6 +41,7 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
   let intent = "";
   let withdrawal = "";
   let deleteBeforeCancellation = false;
+  let deletes = 0;
   let refuseDelete = false;
   let withdrawals = 0;
   let exclusive = 0;
@@ -101,7 +103,9 @@ it.each(["allowed", "ignored", "throws", "unreadable", "quota"])("guide consent 
     expect(warning.hidden).toBe(false);
     refuseDelete = false;
     cookie = "";
+    const beforeAbsentWithdrawal = deletes;
     await change();
+    expect(deletes).toBe(beforeAbsentWithdrawal);
     defer = true;
     input.checked = true;
     await change();

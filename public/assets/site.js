@@ -42,9 +42,9 @@
     } catch (_) { return null; }
   }
   function readGuideCookie() {
-      return document.cookie.split(/;\s*/).find(function (entry) {
-        return /^__Host-alice_guide_v2=(en|ru)-(google|other|unknown)\.[a-f0-9-]{36}$/.test(entry);
-      });
+    return document.cookie.split(/;\s*/).find(function (entry) {
+      return /^__Host-alice_guide_v2=(en|ru)-(google|other|unknown)\.[a-f0-9-]{36}$/.test(entry);
+    });
   }
   function activeGuideCookie() {
     try { return readGuideCookie(); } catch (_) { return undefined; }
@@ -309,6 +309,9 @@
         backedUp = !oldGrant || pendingGrant() === oldGrant;
       } catch (_) { /* An unreadable grant cannot confirm withdrawal. */ }
       function clearGrant(acknowledged) {
+        // Two absent values do not identify a credential. In particular,
+        // never expire a cookie which a new opt-in might be writing.
+        if (!oldGrant) return;
         try {
           if (activeGuideCookie()?.split(".")[1] !== oldGrant) return;
           if (backedUp || acknowledged) document.cookie = cookieName + "; Max-Age=0; Path=/; Secure; SameSite=Lax";

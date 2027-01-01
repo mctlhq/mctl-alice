@@ -114,6 +114,7 @@
     var latestWithdrawal = 0;
     var withdrawalPending = false;
     var confirmedWithdrawal = null;
+    var previousWithdrawal = false;
     function markWithdrawal() {
       try {
         // Reserve less storage than the removed grant. Replacing an existing
@@ -212,7 +213,7 @@
           // A different session can never verify a previous withdrawal.
           // Retain neutral guidance across reloads without persisting an
           // account identifier or claiming that an earlier attempt failed.
-          var history = version && version !== confirmedWithdrawal;
+          var history = previousWithdrawal || (version && version !== confirmedWithdrawal);
           var failure = withdrawalPending || (cookiePresent && !consent.checked);
           warning.hidden = !failure && !history;
           warning.textContent = failure || !history ? retryText : document.documentElement.lang === "ru"
@@ -276,6 +277,7 @@
       // Invalidate even a publisher that read its baseline just before
       // this click but has not yet reserved a slot. Retry after cleanup
       // when the first attempt could not allocate storage at quota.
+      previousWithdrawal = previousWithdrawal || !!withdrawalVersion() || withdrawalPending;
       var attempt = markWithdrawal();
       // Cancel publishers first. A writer that already passed its final
       // reservation check has written the cookie, so clearGrant removes it.

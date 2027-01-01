@@ -237,9 +237,10 @@ it.each(["success", "offline", "server error", "pending"])("dispatches each copy
   }]));
 });
 
-it.each(["active", "pending", "fallback", "withdrawn", "blocked", "busy", "renewed"])("login checks %s consent under lock", async mode => {
+it.each(["active", "pending", "fallback", "withdrawn", "blocked", "busy", "renewed", "revoked-at-response"])("login checks %s consent under lock", async mode => {
   const actions: string[] = [];
   let locked = false;
+  let revoked = false;
   let hiddenAtLock: boolean | undefined;
   const window = {
     navigator: { locks: { request: async (_: string, _opts: object, run: (lock: object | null) => Promise<void>) => {
@@ -253,14 +254,14 @@ it.each(["active", "pending", "fallback", "withdrawn", "blocked", "busy", "renew
     localStorage: { getItem(key: string) {
       if (key === "alice-withdrawal") return mode === "pending" ? "!pending" : null;
       if (mode === "blocked") throw Error("blocked");
-      if (mode === "withdrawn") return null;
+      if (mode === "withdrawn" || revoked) return null;
       return mode === "renewed" && locked ? ":new" : ":local";
     } },
     location: { replace: (href: string) => actions.push(href) },
     fetch: async () => {
-      await new Promise(resolve => setTimeout(resolve, 2));
       actions.push(locked ? "locked" : "unlocked");
-      return { ok: true, json: async () => ({ url: "https://oauth.yandex.ru/authorize" }) };
+      revoked = mode === "revoked-at-response";
+      return { ok: true, json: async () => ({ url: "https://oauth.yandex.ru/authorize", receipt: "one" }) };
     },
   };
   const next = { dataset: { fallback: "skip" }, hidden: false };
@@ -268,7 +269,7 @@ it.each(["active", "pending", "fallback", "withdrawn", "blocked", "busy", "renew
   await vm.runInNewContext(readFileSync(new URL("../public/assets/guide-login.js", import.meta.url), "utf8"),
     { window, document, setTimeout, clearTimeout, AbortController, URL });
   if (hiddenAtLock !== undefined) expect(hiddenAtLock).toBe(true);
-  expect(actions).toEqual(mode === "active" ? ["locked", "https://oauth.yandex.ru/authorize"] : ["skip"]);
+  expect(actions).toEqual(mode === "revoked-at-response" ? ["locked", "https://oauth.yandex.ru/authorize"] : mode === "active" ? ["locked", "locked", "https://oauth.yandex.ru/authorize"] : ["skip"]);
 });
 
 it.each([":marker", ":renewed", null])("post-registration attribution checks the original grant (%s)", async marker => {
@@ -400,7 +401,8 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   success = true;
   const other = openTab();
   await other.handlers.change();
-  expect(other.warning.hidden).toBe(true);
+  expect(other.warning.hidden).toBe(false);
+  expect(other.warning).toMatchObject({ textContent: expect.stringContaining("исходный аккаунт") });
   await first.handlers.focus();
   expect(first.warning.hidden).toBe(false);
   cookies.clear();

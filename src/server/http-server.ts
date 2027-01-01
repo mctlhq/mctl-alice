@@ -1442,6 +1442,20 @@ export function createHttpServer(
         } catch {
           res.writeHead(503);
         }
+      } else if (source && step === "login_confirm") {
+        const receipt = req.headers["x-guide-flow"];
+        const until = Date.now() + 400;
+        try {
+          const raw = typeof receipt === "string" && /^[a-f0-9-]{36}$/.test(receipt) &&
+            await guideDeadline(oauthStorage.consumeGuideForm?.("event:" + receipt));
+          const event = raw && JSON.parse(raw);
+          if (event && event.source === source && Date.now() < Math.min(event.expires, until) &&
+              !res.destroyed && !req.aborted &&
+              (event.observation === "oauth_start" || event.observation === "oauth_lookup_error")) {
+            guideSteps.inc({ source, step: event.observation });
+            res.writeHead(204);
+          } else res.writeHead(403);
+        } catch { res.writeHead(503); }
       } else if (source && (step === "registration" || step === "registration_confirm")) {
         // SQLite claims synchronously in one registration request. Only
         // storage with a prepare phase accepts a separate confirmation.
@@ -2447,6 +2461,7 @@ export function createHttpServer(
         } catch { /* A missing or replayed form still signs in normally. */ }
       }
       await loginTransactions.set(state, { browser, expires: Date.now() + 600000, returnTo, guide: source, flow: source ? flow : undefined });
+      let observation: "oauth_start" | "oauth_lookup_error" | undefined;
       if (source && returnTo.startsWith("/oauth/authorize?")) {
         // Only count well-formed starts for a known client. Never resolve
         // remote metadata before login just to collect a metric.
@@ -2479,11 +2494,11 @@ export function createHttpServer(
               }),
             ]);
             if (allowed && !res.destroyed && !req.aborted) {
-              guideSteps.inc({ source, step: "oauth_start" });
+              observation = "oauth_start";
             }
           } catch {
             // Distinguish missing observations from rejected requests.
-            if (!res.destroyed && !req.aborted) guideSteps.inc({ source, step: "oauth_lookup_error" });
+            if (!res.destroyed && !req.aborted) observation = "oauth_lookup_error";
           } finally {
             clearTimeout(timer);
           }
@@ -2492,8 +2507,20 @@ export function createHttpServer(
       res.setHeader("Set-Cookie", `mctl_login=${browser}; Path=/; ${baseUrl.startsWith("https:") ? "Secure; " : ""}HttpOnly; SameSite=Lax; Max-Age=600`);
       const oauthUrl = buildOAuthUrl(clientId, redirectUri, responseType, state);
       if (scriptedLogin) {
+        // A late transaction completion is not evidence of a live grant.
+        // Only a browser that received this response can confirm the event.
+        let receipt: string | undefined;
+        if (observation && source) {
+          const id = randomUUID();
+          const expires = Date.now() + 5000;
+          try {
+            await guideDeadline(oauthStorage.saveBrowserTransaction("guide-form:event:" + id,
+              JSON.stringify({ source, observation, expires }), expires));
+            receipt = id;
+          } catch { /* Measurement must never prevent sign-in. */ }
+        }
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-        res.end(JSON.stringify({ url: oauthUrl }));
+        res.end(JSON.stringify({ url: oauthUrl, receipt }));
         return;
       }
       if (guidedPost) {

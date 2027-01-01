@@ -579,7 +579,8 @@ export class PostgresStorage implements IStorage {
     const sql = "INSERT INTO browser_transactions VALUES ($1,$2,$3) ON CONFLICT (key) DO UPDATE SET payload=EXCLUDED.payload, expires_at=EXCLUDED.expires_at";
     const values = [secretDigest(key), encryptToken(payload, key), expiresAt];
     if (key.startsWith("guide-registration:") || key.startsWith("guide-form:")) {
-      // Ordinary login transactions already sweep expired rows. Avoid a
+      // ExpiredRecordPruner calls pruneExpired even for abandoned forms.
+      // Ordinary login transactions also sweep expired rows. Avoid a
       // table-wide cleanup on the optional attribution path.
       await this.guideQuery(sql, values, Math.min(expiresAt, Date.now() + 200), false);
       return;

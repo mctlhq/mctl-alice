@@ -60,7 +60,21 @@ it.each([false, true])("counts opted-in steps and signed-out OAuth starts (two-p
       const page = await fetch(base + "/auth/login?return_to=" + target, browser);
       const id = (await page.text()).match(/data-flow="([^"]+)"/)![1];
       lastAction = base + "/auth/login?guide_submit=1&guide_flow=" + id + "&return_to=" + target;
-      return fetch(lastAction, options);
+      const response = await fetch(lastAction, options);
+      if (response.headers.get("content-type") === "application/json") {
+        const { receipt } = await response.clone().json();
+        if (receipt) {
+          const confirm = () => fetch(base + "/guide-event", {
+            method: "POST", headers: { cookie, origin, "X-Guide-Step": "login_confirm", "X-Guide-Flow": receipt },
+          });
+          const before = count("oauth_start");
+          await new Promise(resolve => setImmediate(resolve));
+          expect(count("oauth_start")).toBe(before);
+          expect((await confirm()).status).toBe(204);
+          expect((await confirm()).status).toBe(403);
+        }
+      }
+      return response;
     };
     const redirect = await fetch(url, browser);
     const entry = base + redirect.headers.get("location");

@@ -22,14 +22,14 @@
       // registration confirmation under the same shared lock.
       // Skip if the lock is busy and bound the wait before continuing login.
       var revision = "alice-guide-consent-revision";
-      function granted() {
+      var granted = function () {
         var cookies = document.cookie.split(/;\s*/);
         var retry = cookies.find(function (c) { return c.startsWith("__Host-alice_retry=!"); });
         var version = window.localStorage.getItem("alice-withdrawal") || "";
         if (retry) version += "~" + retry.split("=")[1];
         if (!marker.startsWith(version + ":")) return false;
         return !cookies.includes("__Host-alice_guide_stop=1") && marker === window.localStorage.getItem(revision);
-      }
+      };
       await window.navigator.locks.request(revision, { mode: "shared", ifAvailable: true }, async function (lock) {
         if (!lock || !granted()) return;
         if (form) {
@@ -37,15 +37,13 @@
           if (!granted()) return;
           // Native form history can resend an offline submission without
           // checking consent again. Only this script can start a measured
-          // login. A withdrawal must wait for this response before it
-          // confirms the end of in-flight OAuth measurements.
+          // login. The response is not measured until a second check.
           var loginController = new AbortController();
           loginTimer = setTimeout(function () { loginController.abort(); }, 30000);
           loginRequest = window.fetch(form.action, {
             method: "POST", credentials: "same-origin", redirect: "error",
             headers: { "X-Guide-Login": "start" }, signal: loginController.signal
           });
-          await loginRequest;
           return;
         }
         var flow = document.getElementById("continue-login").dataset.flow;
@@ -82,8 +80,24 @@
   try {
     var response = await loginRequest;
     if (!response.ok) throw Error("Sign-in unavailable");
-    var target = new URL((await response.json()).url);
+    var result = await response.json();
+    var target = new URL(result.url);
     if (target.origin !== "https://oauth.yandex.ru") throw Error("Unexpected login destination");
+    if (result.receipt) {
+      try {
+        await window.navigator.locks.request(revision, { mode: "shared", ifAvailable: true }, async function (lock) {
+          if (!lock || !granted()) return;
+          var ack = new AbortController();
+          var timeout = setTimeout(function () { ack.abort(); }, 750);
+          try {
+            await window.fetch("/guide-event", {
+              method: "POST", headers: { "X-Guide-Step": "login_confirm", "X-Guide-Flow": result.receipt },
+              credentials: "same-origin", referrerPolicy: "origin", signal: ack.signal
+            });
+          } finally { clearTimeout(timeout); }
+        });
+      } catch (_) { /* Optional confirmation never owns the redirect. */ }
+    }
     window.location.replace(target.href);
   } catch (_) {
     // Never spend another login slot automatically after a slow response.

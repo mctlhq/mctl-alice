@@ -304,6 +304,7 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   const requests: string[] = [];
   let account = "A";
   let signedOut = false;
+  let bound = "";
   let unavailable = false;
   let success = false;
   let slow = false;
@@ -339,9 +340,10 @@ it.each([false, true])("keeps the failed attempt separate from another account a
         setItem: (k: string, value: string) => { if (quota) throw Error("full"); data.set(k, value); } },
       location: { origin: "https://alice.mctl.ai" },
       addEventListener: (key: string, fn: () => Promise<void>) => { handlers[key] = fn; },
-      fetch: async (url: string) => {
+      fetch: async (url: string, options: { headers: Record<string, string> }) => {
         if (url === "/guide-status" && unavailable) return { status: 503 };
-        if (url === "/guide-status") return { status: 204, headers: { get: () => signedOut ? "signed-out" : account === "A" ? "active" : "revoked" } };
+        if (url === "/guide-status") return { status: 204, headers: { get: (key: string) => key === "X-Guide-Account" ? "binding-" + account : signedOut ? "signed-out" : account === "A" ? "active" : "revoked" } };
+        bound = options.headers["X-Guide-Account"];
         requests.push(account);
         if (triggerRace) race = true;
         if (success) return { status: 204, headers: { get: () => signedOut ? "browser" : "account" } };
@@ -361,7 +363,10 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   const oldId = crypto.randomUUID();
   cookies.set("__Host-alice_guide_v2", "__Host-alice_guide_v2=ru-google." + oldId);
   const first = openTab();
+  await first.handlers.pageshow();
+  await first.handlers.blur();
   await first.handlers.change();
+  expect(bound).toBe("binding-A");
   expect(first.warning.hidden).toBe(false);
   expect(cookies.has("__Host-alice_guide_v2")).toBe(false);
   expect(cookies.get("__Host-alice_guide_pending")).toBe("__Host-alice_guide_pending=" + oldId);

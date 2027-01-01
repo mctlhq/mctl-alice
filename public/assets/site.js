@@ -149,6 +149,10 @@
     var blockedMarker;
     var warning = document.getElementById("guide-withdraw-warning");
     var retryText = warning && warning.textContent;
+    var accountMismatch = false;
+    var accountRetryText = document.documentElement.lang === "ru"
+      ? "Аккаунт сменился или его не удалось проверить. Войдите в исходный аккаунт, проверьте статус и повторите отзыв."
+      : "Account changed or could not be verified. Sign in to the original account, check its status, then retry withdrawal.";
     var retry = document.getElementById("guide-withdraw-retry");
     var withdrawalStatus = document.getElementById("guide-withdraw-status");
     var locks = window.navigator && window.navigator.locks;
@@ -161,7 +165,8 @@
     if (refreshButton) refreshButton.addEventListener("click", refreshAccount);
     function invalidateAccount() {
       accountRevision++;
-      accountSnapshot = undefined;
+      // Expire the displayed text only. The opaque binding remains safe
+      // across blur and slow status reads: another session cannot use it.
       clearTimeout(statusExpiry);
       if (accountState) accountState.textContent = fallbackMessage;
     }
@@ -236,8 +241,8 @@
           // account identifier or claiming that an earlier attempt failed.
           var history = previousWithdrawal || (version && version !== confirmedWithdrawal);
           var failure = withdrawalPending || pendingGrant() || (cookiePresent && !consent.checked);
-          warning.hidden = !failure && !history;
-          warning.textContent = failure || !history ? retryText : document.documentElement.lang === "ru"
+          warning.hidden = !accountMismatch && !failure && !history;
+          warning.textContent = accountMismatch ? accountRetryText : failure || !history ? retryText : document.documentElement.lang === "ru"
             ? "В этом браузере ранее отзывали согласие. Если отзыв не был подтверждён, войдите в исходный аккаунт и повторите его. Проверка другого аккаунта не подтверждает удаление."
             : "Withdrawal was requested here before. If unconfirmed, sign in to the original account and retry. Checking another account cannot confirm removal.";
         }
@@ -288,6 +293,7 @@
     window.addEventListener("pagehide", function () { consentRevision++; });
     async function withdrawGuide() {
       withdrawn = true;
+      accountMismatch = false;
       var snapshot = accountSnapshot || "browser";
       invalidateAccount();
       // Cancel both prior states before publishing the new baseline. A
@@ -379,6 +385,7 @@
           signal: controller.signal
         });
         var result = (await Promise.all([response, removal]))[0];
+        if (result.status === 409 && sequence === latestWithdrawal) accountMismatch = true;
         // An inconclusive snapshot permits account withdrawal only. Never
         // let a later ambient cookie pick the target or claim full success.
         if (!capturedTarget || !stillCurrent()) return;

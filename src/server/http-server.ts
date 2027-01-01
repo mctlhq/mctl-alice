@@ -1515,6 +1515,10 @@ export function createHttpServer(
         if (withdrawalSession && !admit("session", withdrawalSession)) withdrawalSession = "";
         for (const id of withdrawalIds) if (id && !admit("grant", id)) withdrawalIds.delete(id);
       }
+      if (bucket === "guideStatus" && browserId(req)) {
+        const key = "session:" + hashToken(browserId(req));
+        if ((withdrawalTargets.get(key) || 0) > Date.now()) validTokenKey = key;
+      }
       const verdict = bucket === "withdraw" ? undefined : limiter.hit(validTokenKey || ipKey);
       if (verdict && !verdict.allowed) {
         rateLimited.inc({ bucket });

@@ -1,6 +1,6 @@
 import type http from "node:http";
 
-export type RateLimitBucket = "register" | "token" | "authorize" | "login" | "qr" | "qrstatus" | "account" | "mcp" | "dialogs" | "guide" | "withdraw";
+export type RateLimitBucket = "register" | "token" | "authorize" | "login" | "qr" | "qrstatus" | "account" | "mcp" | "dialogs" | "guide" | "guideStatus" | "withdraw";
 
 export type RateLimitResult = { allowed: true } | { allowed: false; retryAfterSec: number };
 
@@ -129,7 +129,8 @@ export function trustProxyHopsFromEnv(): number {
 export function rateLimitBucket(pathname: string, method: string | undefined, accept = "", guideStep?: string): RateLimitBucket | null {
   // A burst of optional analytics must never consume the withdrawal budget.
   if (pathname === "/guide-event" && method === "POST" && guideStep === "withdraw") return "withdraw";
-  if (pathname === "/guide-event" || pathname === "/guide-status") return "guide";
+  if (pathname === "/guide-status") return "guideStatus";
+  if (pathname === "/guide-event") return "guide";
   if (pathname === "/oauth/register") return "register";
   if (pathname === "/oauth/token" || pathname === "/oauth/revoke") return "token";
   if (pathname === "/oauth/authorize") return "authorize";
@@ -158,6 +159,7 @@ export const DEFAULT_RATE_LIMITS: Record<RateLimitBucket, number> = {
   mcp: 300,
   dialogs: 120,
   guide: 90,
+  guideStatus: 90,
   withdraw: 30,
 };
 

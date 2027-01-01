@@ -58,7 +58,7 @@ describe("RateLimiter", () => {
 describe("route buckets and client address", () => {
   it("maps routes, and never limits health checks", () => {
     expect(rateLimitBucket("/guide-event", "POST")).toBe("guide");
-    expect(rateLimitBucket("/guide-status", "POST")).toBe("guide");
+    expect(rateLimitBucket("/guide-status", "POST")).toBe("guideStatus");
     expect(rateLimitBucket("/guide-event", "POST", "", "withdraw")).toBe("withdraw");
     expect(rateLimitBucket("/healthz", "GET")).toBeNull();
     expect(rateLimitBucket("/readyz", "GET")).toBeNull();
@@ -120,7 +120,7 @@ describe("rate limits over HTTP", () => {
   });
 
   it("limits guide events independently of withdrawals", async () => {
-    const base = await start({ authRequired: true, rateLimits: { guide: 2, withdraw: 1 } });
+    const base = await start({ authRequired: true, rateLimits: { guide: 1, withdraw: 1 } });
     const db = servers.at(-1)!.storage;
     db.saveUser({ id: "real", yandexUid: "real", createdAt: 1, updatedAt: 1 });
     db.saveWebSession("other", "real", Date.now() + 60000);
@@ -131,7 +131,11 @@ describe("rate limits over HTTP", () => {
     const request = (step: string) => fetch(base + (step === "status" ? "/guide-status" : "/guide-event"),
       { method: "POST", headers: { "X-Guide-Step": step } });
     expect((await request("status")).status).toBe(403);
+    expect((await request("view")).status).toBe(403);
     expect((await request("view")).status).toBe(429);
+    expect((await fetch(base + "/guide-status", { method: "POST", headers: {
+      Origin: "http://127.0.0.1", "X-Guide-Step": "status", Cookie: "mctl_session=other",
+    } })).status).toBe(204);
     expect((await request("withdraw")).status).toBe(403);
     const headers = { Origin: "http://127.0.0.1", "X-Guide-Step": "withdraw" };
     const withdraw = (method: string, body?: string) => fetch(base + "/guide-event", { method, headers, body });

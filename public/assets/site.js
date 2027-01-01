@@ -214,7 +214,11 @@
         }
         var storedGrant = window.localStorage.getItem(revisionKey);
         var current = storedGrant && storedGrant.startsWith(version + ":") ? storedGrant : null;
-        if (current && current !== blockedMarker) withdrawn = false;
+        if (current && current !== blockedMarker) {
+          if (withdrawalPending) previousWithdrawal = true;
+          withdrawalPending = false;
+          withdrawn = false;
+        }
         var cookiePresent = document.cookie.split(/;\s*/).some(function (entry) {
           return /^__Host-alice_guide_v2=(en|ru)-(google|other|unknown)\.[a-f0-9-]{36}$/.test(entry);
         });

@@ -990,6 +990,16 @@ export function createHttpServer(
   const limiters = Object.fromEntries(
     (Object.keys(limits) as RateLimitBucket[]).map((bucket) => [bucket, new RateLimiter({ limit: limits[bucket], windowMs: 60_000 })]),
   ) as Record<RateLimitBucket, RateLimiter>;
+  // Only grant issuance or an authenticated status read populates this
+  // bounded fast path. It controls request capacity, never authorization.
+  const withdrawalTargets = new Map<string, number>();
+  function rememberTarget(key: string) {
+    if (withdrawalTargets.size >= 10000) withdrawalTargets.delete(withdrawalTargets.keys().next().value!);
+    withdrawalTargets.set(key, Date.now() + 1800000);
+  }
+  // Space out verification of cold credentials behind a shared IP, with
+  // a bounded wait. Previously verified targets never queue behind them.
+  const nextLookup = new Map<string, number>();
   const tokenLookupLimit = options.tokenLookupLimit ?? (Number.parseInt(process.env.RATE_LIMIT_TOKEN_LOOKUP || "", 10) || DEFAULT_TOKEN_LOOKUP_LIMIT);
   const tokenLookupLimiter = new RateLimiter({ limit: tokenLookupLimit, windowMs: 60_000 });
   const proxyHops = options.trustProxyHops ?? trustProxyHopsFromEnv();
@@ -1436,23 +1446,35 @@ export function createHttpServer(
         const session = browserId(req);
         const prior = req.headers["x-guide-grant"];
         const ids = new Set([grantId, pendingGrant, typeof prior === "string" && /^[a-f0-9-]{36}$/.test(prior) ? prior : undefined]);
-        // Only verified targets get independent capacity. Random strings
-        // cannot allocate limiter keys or exhaust another account's quota.
-        // Back off during bursts without reserving a shared slot.
-        // The short guide queries refuse a saturated database queue.
-        try {
-          if (!limiters.withdraw.peek(ipKey).allowed) {
-            await new Promise(resolve => setTimeout(resolve, 100));
+        const keys = [session && "session:" + hashToken(session),
+          ...Array.from(ids, id => id && "grant:" + hashToken(id))];
+        validTokenKey = keys.find(k => k && (withdrawalTargets.get(k) || 0) > Date.now()) || null;
+        if (!validTokenKey) {
+          // Enforce a lookup budget before any query, including concurrent
+          // requests with made-up credentials. At most 20 starts/s per IP.
+          const now = Date.now();
+          const slot = Math.max(now, nextLookup.get(ipKey) || 0);
+          if (slot - now > 500) {
+            res.writeHead(429, { "Retry-After": "1" }); res.end(); return;
           }
-          const user = session && await guideDeadline(oauthStorage.getWebSession(session, Date.now() + 200));
-          if (user) validTokenKey = "user:" + hashToken(user.userId);
-          else for (const id of ids) {
-            if (id && await guideDeadline(oauthStorage.getBrowserTransaction("guide-grant:" + id))) {
-              validTokenKey = "grant:" + hashToken(id);
-              break;
+          nextLookup.set(ipKey, slot + 50);
+          setTimeout(() => {
+            if (nextLookup.get(ipKey) === slot + 50) nextLookup.delete(ipKey);
+          }, slot + 50 - now).unref();
+          if (slot > now) await new Promise(resolve => setTimeout(resolve, slot - now));
+          if (req.aborted || res.destroyed) return;
+          try {
+            const user = session && await guideDeadline(oauthStorage.getWebSession(session, Date.now() + 200));
+            if (user) validTokenKey = "session:" + hashToken(session);
+            else for (const id of ids) {
+              if (id && await guideDeadline(oauthStorage.getBrowserTransaction("guide-grant:" + id))) {
+                validTokenKey = "grant:" + hashToken(id);
+                break;
+              }
             }
-          }
-        } catch { res.writeHead(503); res.end(); return; }
+            if (validTokenKey) rememberTarget(validTokenKey);
+          } catch { res.writeHead(503); res.end(); return; }
+        }
       }
       const verdict = validTokenKey
         ? limiters[bucket].hit(validTokenKey)
@@ -1499,6 +1521,7 @@ export function createHttpServer(
           const session = browserId(req);
           if (session && !oauthStorage.guideStatus) throw new Error("Guide status unavailable");
           const status = session ? await guideDeadline(oauthStorage.guideStatus!(session)) : "signed-out";
+          if (session && status !== "signed-out") rememberTarget("session:" + hashToken(session));
           res.writeHead(204, { "X-Guide-Status": status });
         } catch {
           res.writeHead(503);
@@ -1513,6 +1536,7 @@ export function createHttpServer(
           try {
             await guideDeadline(oauthStorage.saveBrowserTransaction("guide-grant:" + id,
               JSON.stringify({ label, expires }), expires));
+            rememberTarget("grant:" + hashToken(id));
             res.writeHead(204, { "Cache-Control": "no-store", "X-Guide-Grant": id });
           } catch { res.writeHead(503); }
         }

@@ -429,11 +429,16 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   expect(other.result.hidden).toBe(false);
   expect(other.result.textContent).toContain("войдите и повторите отзыв");
   // A second tab opts back in while this one is in the background.
+  success = false;
+  const pendingTab = openTab();
+  await pendingTab.handlers.change();
   const fallback = cookies.get("__Host-alice_retry")?.split("=")[1];
   const baseline = (data.get("alice-withdrawal") || "") + (fallback ? "~" + fallback : "");
   data.set("alice-guide-consent-revision", baseline + ":" + crypto.randomUUID());
   cookies.set("__Host-alice_guide_v2", "__Host-alice_guide_v2=ru-google.aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
   await other.handlers.focus();
+  await pendingTab.handlers.focus();
+  expect(pendingTab.input.checked).toBe(true);
   await unreadable.handlers.focus();
   expect(unreadable.input.checked).toBe(true);
   await first.handlers.focus();

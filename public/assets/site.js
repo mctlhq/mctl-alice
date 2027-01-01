@@ -120,6 +120,7 @@
     // never be inferred from a browser receipt, cookie expiry or another login.
     var latestWithdrawal = 0;
     var withdrawalPending = false;
+    var withdrawingVersion = null;
     var confirmedWithdrawal = null;
     var previousWithdrawal = false;
     function markWithdrawal() {
@@ -205,6 +206,12 @@
       try {
         var version = withdrawalVersion();
         if (version === null) throw Error("Consent storage unavailable");
+        if (withdrawalPending && withdrawingVersion && version !== withdrawingVersion) {
+          // Another tab superseded this attempt. Its new consent state
+          // controls the checkbox, but never confirms our account removal.
+          previousWithdrawal = true;
+          withdrawalPending = false;
+        }
         var storedGrant = window.localStorage.getItem(revisionKey);
         var current = storedGrant && storedGrant.startsWith(version + ":") ? storedGrant : null;
         if (current && current !== blockedMarker) withdrawn = false;
@@ -326,6 +333,7 @@
         // current withdrawal, even if both reads failed in the same way.
         return attempt !== null && sequence === latestWithdrawal && attempt === withdrawalVersion();
       }
+      withdrawingVersion = attempt;
       withdrawalPending = true;
       if (warning) warning.hidden = false;
       var controller = new AbortController();

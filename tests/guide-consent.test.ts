@@ -434,6 +434,9 @@ it.each([false, true])("keeps the failed attempt separate from another account a
   data.set("alice-guide-consent-revision", baseline + ":" + crypto.randomUUID());
   cookies.set("__Host-alice_guide_v2", "__Host-alice_guide_v2=ru-google.aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
   await other.handlers.focus();
+  await first.handlers.focus();
+  expect(first.input.checked).toBe(true);
+  expect(first.result.hidden).toBe(true);
   expect(other.input.checked).toBe(true);
   expect(other.result.hidden).toBe(true);
 });
